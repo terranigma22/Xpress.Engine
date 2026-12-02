@@ -29,6 +29,11 @@ public sealed class CopyTests
         var result = await job.Completion.WaitAsync(Timeout, Ct);
 
         Assert.Equal(new JobResult(10, 0, 0, 0), result);
+        Assert.All(engine.GetSnapshot().Targets, t =>
+        {
+            Assert.True(t.BytesPerSecond >= 0);
+            Assert.True(t.CurrentBytesPerSecond >= 0);
+        });
         Assertions.SameTree(show, Path.Combine(a.Path, "Show"));
         Assertions.SameTree(show, Path.Combine(b.Path, "Show"));
         Assertions.NoPartials(a.Path);

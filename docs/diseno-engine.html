@@ -136,7 +136,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <div class="card"><span class="pill acc">Target</span><p>Un destino. Se registra con un <code>TargetConfig</code> que dice cómo leer (compartido, o aislado con su propio trozo), cómo escribir, la verificación y el driver.</p></div>
 <div class="card"><span class="pill acc">CopyJob</span><p>"Estos ficheros, a estos destinos, con estas opciones" (estructura, omitir idénticos).</p></div>
 <div class="card"><span class="pill acc">Transfer</span><p>Un fichero hacia un destino. Tiene id estable, estado, bytes y reintentos.</p></div>
-<div class="card"><span class="pill acc">Events</span><p><code>FileStarted</code>, <code>Progress</code>, <code>FileCompleted</code>, <code>FileFailed</code>, <code>TargetFinished</code>… y snapshots 4 veces por segundo.</p></div>
+<div class="card"><span class="pill acc">Events</span><p><code>FileStarted</code>, <code>FileCompleted</code>, <code>FileFailed</code>, <code>JobFinished</code>… y snapshots con la velocidad <b>media</b> real de cada destino (sin contar pausas) y su ETA.</p></div>
 </div>
 
 <h2 id="arquitectura">Arquitectura</h2>
@@ -150,7 +150,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <div class="layer"><b>FanOut</b><span>reparte cada trozo a N destinos usando buffers del pool por referencia</span></div>
 <div class="layer"><b>Writers</b><span>uno por destino; escribe en .part y renombra al terminar</span></div>
 <div class="layer"><b>Control</b><span>PauseGate, cancelación por nivel, reintentos y watchdog</span></div>
-<div class="layer"><b>Journal · Telemetry</b><span>reanudar tras un corte; velocidad y ETA</span></div>
+<div class="layer"><b>Journal · Telemetry</b><span>reanudar tras un corte; velocidad media real y ETA</span></div>
 <div class="layer client"><b>Enchufables</b><span>ITargetDriver (MTP…), ISourceReader, IPriorityStrategy, IJobJournal, IFileFilter, IVerifier</span></div>
 </div>
 
@@ -354,7 +354,7 @@ engine.AddFiles(job, <span class="s">@"D:\Pelis\Estreno.mkv"</span>);   <span cl
 <span class="tb">╰─ [espacio] pausar [c] cancelar [+/-] prioridad [&lt;/&gt;] lecturas [q] salir         ╯</span></div>
 </div>
 <ul>
-<li>Lista de destinos con barra, velocidad, ETA y modo de lectura, y una marca cuando un destino está en deuda.</li>
+<li>Lista de destinos con barra, velocidad media, ETA y modo de lectura, y una marca cuando un destino está en deuda.</li>
 <li>Últimos ficheros completados o con error.</li>
 <li>Teclas para probar en vivo pausa, cancelación, prioridad, añadir ficheros y subir o bajar las lecturas en paralelo del origen (<code>&lt;</code> y <code>&gt;</code>).</li>
 <li>Los perfiles (disco, memoria, red) se leen de un JSON pequeño del propio cliente TUI.</li>
@@ -373,6 +373,7 @@ engine.AddFiles(job, <span class="s">@"D:\Pelis\Estreno.mkv"</span>);   <span cl
 <tr><td>Pausa por sondeo y CTS nuevo por trozo</td><td><code>PauseGate</code> asíncrono y tokens por nivel</td></tr>
 <tr><td>NO_BUFFERING con memoria no alineada</td><td><code>NativeMemory.AlignedAlloc</code></td></tr>
 <tr><td>Bucle de escritura copiado tres veces</td><td>Un pipeline y drivers</td></tr>
+<tr><td>Velocidad de los últimos segundos, que salta con la caché del sistema</td><td>Velocidad media real del tiempo de trabajo (sin contar pausas); la ETA sale de ella</td></tr>
 <tr><td>Toasts, voz y ViewModels dentro del motor</td><td>Solo eventos</td></tr>
 </table>
 

@@ -155,7 +155,7 @@ IRenderable Render(EngineSnapshot snapshot, int sel, TimeSpan elapsed, bool fini
     table.AddColumn(new TableColumn("Modo").NoWrap());
     table.AddColumn(new TableColumn("Progreso").NoWrap());
     table.AddColumn(new TableColumn("%").RightAligned().NoWrap());
-    table.AddColumn(new TableColumn("Velocidad").RightAligned().NoWrap());
+    table.AddColumn(new TableColumn("Media").RightAligned().NoWrap());
     table.AddColumn(new TableColumn("ETA").RightAligned().NoWrap());
     table.AddColumn(new TableColumn("Ficheros").RightAligned().NoWrap());
     table.AddColumn(new TableColumn("Ahora").NoWrap());

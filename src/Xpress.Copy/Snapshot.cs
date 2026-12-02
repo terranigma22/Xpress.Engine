@@ -19,9 +19,12 @@ public sealed record TargetSnapshot(
     int FilesFailed,
     int FilesSkipped,
     double BytesPerSecond,
+    double CurrentBytesPerSecond,
     TimeSpan? Eta,
     IReadOnlyList<RunningFile> Running)
 {
+    // BytesPerSecond: velocidad media real (la que conviene mostrar; la ETA sale de ella).
+    // CurrentBytesPerSecond: velocidad instantánea; salta mucho con la caché del sistema.
     public double Percent => BytesTotal == 0 ? (FilesTotal == FilesDone ? 100 : 0) : 100.0 * BytesDone / BytesTotal;
 }
 

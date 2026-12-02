@@ -62,14 +62,48 @@ public sealed class Target
     internal void AddRunningBytes(long bytes) => Interlocked.Add(ref _runningBytes, bytes);
     internal void AddWritten(long bytes) => Interlocked.Add(ref _written, bytes);
 
-    /// <summary>Velocidad de escritura (bytes/s), media móvil exponencial.</summary>
-    internal double Speed { get; private set; }
+    // Acumuladores de la media. Solo los toca el bucle de telemetría.
+    private TimeSpan _workingTime;
+    private long _workingBytes;
 
-    internal void UpdateSpeed(TimeSpan interval, bool active)
+    /// <summary>Tiempo de trabajo mínimo antes de publicar una media, para no mostrar números absurdos al empezar.</summary>
+    internal static readonly TimeSpan MinimumAverageWindow = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Velocidad media real (bytes/s): bytes escritos entre el tiempo que el destino lleva con
+    /// trabajo pendiente y sin pausar. Es la que se muestra y la que da la ETA: las ráfagas de la
+    /// caché del sistema y los parones al volcarla se compensan.
+    /// </summary>
+    internal double AverageSpeed { get; private set; }
+
+    /// <summary>Velocidad instantánea (media móvil exponencial de cada intervalo). Salta mucho.</summary>
+    internal double CurrentSpeed { get; private set; }
+
+    /// <param name="interval">Tiempo desde la última llamada.</param>
+    /// <param name="writing">Hay al menos un fichero en curso hacia este destino.</param>
+    /// <param name="paused">El destino está pausado: ese tiempo no cuenta para la media.</param>
+    /// <param name="idle">No le queda nada por copiar: la media se reinicia para el próximo trabajo.</param>
+    internal void UpdateSpeed(TimeSpan interval, bool writing, bool paused, bool idle)
     {
         var written = Interlocked.Read(ref _written);
-        var instant = (written - _lastWritten) / interval.TotalSeconds;
+        var delta = written - _lastWritten;
         _lastWritten = written;
-        Speed = !active ? 0 : Speed == 0 ? instant : 0.3 * instant + 0.7 * Speed;
+
+        var instant = delta / interval.TotalSeconds;
+        CurrentSpeed = !writing ? 0 : CurrentSpeed == 0 ? instant : 0.3 * instant + 0.7 * CurrentSpeed;
+
+        if (idle)
+        {
+            _workingTime = TimeSpan.Zero;
+            _workingBytes = 0;
+            AverageSpeed = 0;
+            return;
+        }
+
+        // El tiempo esperando al lector compartido también cuenta: así la ETA es realista.
+        // El tiempo en pausa no cuenta: pausar no debe bajar la media.
+        if (!paused) _workingTime += interval;
+        _workingBytes += delta;
+        AverageSpeed = _workingTime >= MinimumAverageWindow ? _workingBytes / _workingTime.TotalSeconds : 0;
     }
 }

@@ -47,6 +47,9 @@ var foto = engine.GetSnapshot();                                                
 - **Para PCs modestos:** 512 MB para el reparto compartido, 200 MB por destino aislado y 1 GB
   de RAM siempre libre para el sistema (en Windows y Linux).
 - **Omite** los ficheros que ya están en el destino con el mismo tamaño y fecha (±100 s).
+- **Velocidad media real:** el snapshot da la media de cada destino (bytes escritos entre el
+  tiempo de trabajo, sin contar pausas) y la ETA sale de ella. Así no salta con la caché del
+  sistema. La instantánea sigue disponible en `CurrentBytesPerSecond`.
 
 El diseño completo, con las fases siguientes, está en `docs/diseno-engine.html`.
 

@@ -109,10 +109,11 @@ public sealed class CopyEngine : IAsyncDisposable
             {
                 var done = t.CompletedBytes + t.RunningBytes;
                 var remaining = Math.Max(0, t.TotalBytes - done);
-                TimeSpan? eta = t.Speed > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.Speed) : null;
+                // La ETA sale de la media, no de la instantánea: así no salta con la caché del sistema.
+                TimeSpan? eta = t.AverageSpeed > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.AverageSpeed) : null;
                 return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.Priority,
                     done, t.TotalBytes, t.FilesDone, t.FilesTotal, t.FilesFailed, t.FilesSkipped,
-                    t.Speed, eta,
+                    t.AverageSpeed, t.CurrentSpeed, eta,
                     [.. t.Running.Select(r => new RunningFile(r.Id, r.File.RelativePath, r.BytesWritten, r.File.Length))]);
             }).ToList();
             return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity);
@@ -399,7 +400,10 @@ public sealed class CopyEngine : IAsyncDisposable
                 lock (Sync)
                 {
                     foreach (var target in _targets)
-                        target.UpdateSpeed(Options.TelemetryInterval, active: target.Running.Count > 0);
+                        target.UpdateSpeed(Options.TelemetryInterval,
+                            writing: target.Running.Count > 0,
+                            paused: target.IsPaused,
+                            idle: target.Running.Count == 0 && target.FilesDone == target.FilesTotal);
                 }
             }
         }
