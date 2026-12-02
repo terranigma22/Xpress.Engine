@@ -1,0 +1,110 @@
+# Xpress Copy Engine: reglas para agentes
+
+Motor de copia multi-destino, extraído del Copier de Xpress Suite. Su objetivo: que cualquiera
+pueda crear un copiador escribiendo solo su interfaz, con la potencia de Xpress y sin cuellos
+de botella.
+
+- Diseño completo: `docs/diseno-engine.html`.
+- Estudio del motor original: `docs/estudio-copier.html`.
+- Plan aprobado: `docs/plan-engine.md`.
+
+Léelos antes de cambiar el comportamiento del engine.
+
+Toda comunicación con el usuario es en español. Los nombres de código y los mensajes de
+excepción van en inglés o en español, según el fichero que se toque; los comentarios, en
+español.
+
+## Estructura
+
+| Carpeta | Qué es |
+|---|---|
+| `src/Xpress.Copy` | El engine (`net11.0`), sin dependencias externas: solo BCL |
+| `tests/Xpress.Copy.Tests` | Tests de integración, xunit v3, con carpetas temporales reales |
+| `samples/Xpress.Copy.Tui` | Copiador de terminal (Spectre.Console) para probar el engine a mano |
+| `docs/` | Diseño y estudio |
+
+Dentro del engine:
+- API pública en la raíz de `src/Xpress.Copy`: `CopyEngine`, `Target`, `CopyJob`, `Source`,
+  opciones, eventos y snapshots.
+- Piezas internas en `Internal/`.
+
+## Principios (no negociables)
+
+1. **El engine no sabe qué es un dispositivo.** Nada de WMI, letras de unidad, USB, teléfonos ni
+   tipos de disco. Recibe rutas (o drivers) y copia. Detectar, expulsar y formatear son features
+   del cliente.
+2. **El engine no decide cómo tratar un destino.** Lectura compartida o aislada, modo de
+   escritura, verificación y RAM se configuran en `TargetConfig`, `Source` y `EngineOptions`.
+   El engine ejecuta exactamente lo configurado. No mide, no deduce y no cambia nada en silencio.
+   Si una configuración es imposible, lanza un error claro al añadirla.
+3. **Potente pero fácil por defecto.** Todo tiene un valor por defecto fijo, documentado y
+   pensado para PCs modestos. `CopyEngine.Create()` y
+   `engine.Copy(origen, to: [destinos])` deben funcionar sin configurar nada. Al añadir un
+   ajuste: siempre con valor por defecto, y se actualiza la tabla de "Valores por defecto" de
+   `docs/diseno-engine.html`.
+4. **La seguridad manda.** Ante cualquier duda, se copia el fichero entero.
+   - Se escribe en `.xpart` y se renombra solo cuando está completo y verificado.
+   - Un fichero con su nombre final siempre está completo.
+5. **Un solo lector por origen.** Todas las lecturas de un `Source` pasan por su lector
+   compartido. Ningún escritor compartido lee el origen por su cuenta. Los destinos aislados
+   tienen su propio lector por diseño.
+6. **Tamaño de trozo.** En modo compartido lo fija el `Source`, uno para todos sus destinos.
+   Solo un destino aislado tiene el suyo (`Read.Isolated(chunk)`).
+7. **Sin UI dentro del engine.** Ni toasts, ni sonidos, ni ViewModels, ni `Dispatcher`, ni
+   estáticos globales ni service locator. El engine solo publica eventos y snapshots.
+
+## Reglas de código
+
+- **Buffers:** se fija el contador de referencias de un bloque **antes** de publicarlo
+  (`Block.SetReferences`). Todo bloque alquilado se libera exactamente una vez por destino.
+  Cualquier camino de error o cancelación debe vaciar los canales y liberar.
+- **Esperas:** pausa con `PauseGate` y esperas con `CancellationToken`; nada de sondeo con
+  `Task.Delay` en los bucles de copia. Única excepción: la reserva de RAM libre del sistema
+  (`KeepFreeRam`).
+- **Asincronía:** nada de `async void`, ni `.Result` / `.Wait()`, ni `Task.Run` envolviendo
+  código que ya es asíncrono. Toda tarea lanzada se espera en algún sitio.
+- **Errores:** ningún `catch` vacío. Un error de un fichero se convierte en reintento
+  (`FileRetrying`) o en fallo (`FileFailed`). Nunca tumba el engine ni a los demás destinos.
+- **Estado compartido:** las colas y los estados de transferencia se tocan solo bajo
+  `CopyEngine.Sync`, y los contadores de bytes con `Interlocked`.
+- **Identidad:** una transferencia se identifica por su `Id`, nunca por un hash de la ruta.
+- **API pública:** cualquier cambio a la API pública actualiza el "Ejemplo mínimo" de
+  `docs/diseno-engine.html` si le afecta.
+- **Rendimiento:** antes de declarar una mejora de rendimiento, se mide con la TUI
+  (`--bench`) o con un test. No se acepta "debería ser más rápido".
+
+## Fases
+
+E1 (núcleo + TUI) es la fase actual. Quedan para fases posteriores, así que **no se implementan
+sin pedirlo**:
+- la política de deuda del destino lento (`SlowTargetPolicy.Debt`);
+- la reanudación por puntos de control (`Resume.Checkpoint`);
+- la escritura sin caché (`Unbuffered`, en un paquete `Xpress.Copy.Windows`);
+- las lecturas en paralelo por origen (`MaxParallelReads`);
+- la verificación por hash y los drivers (MTP).
+
+## Verificar antes de dar algo por terminado
+
+```bash
+dotnet build Xpress.Copy.slnx
+```
+
+```bash
+dotnet test tests/Xpress.Copy.Tests
+```
+
+```bash
+dotnet run --project samples/Xpress.Copy.Tui -- <origen> <destino1> [iso:<destino2> ...]
+```
+
+- Los tests usan carpetas temporales reales y comprueban el contenido byte a byte.
+- Todo comportamiento nuevo lleva su test: copia, cancelación, pausa, errores, valores por
+  defecto.
+- Un test que falla no se borra ni se salta para que pase.
+
+## Commits
+
+- Formato: `feat|fix|refactor|test|docs(scope): descripción en español` (máx. 72 caracteres),
+  línea en blanco y una lista de puntos con guion.
+- Scopes: `engine`, `tui`, `tests`, `docs`.
+- Commit o push solo cuando el usuario lo pida.

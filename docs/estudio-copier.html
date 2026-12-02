@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estudio del motor de copia de Xpress Copier</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--text:#e6e8ee;--muted:#9aa3b2;--accent:#5aa9ff;--ok:#3ecf8e;--warn:#f0b429;--bad:#ff6b6b;--violet:#a78bfa}
+@media (prefers-color-scheme: light){:root{--bg:#f6f7f9;--card:#fff;--line:#e3e6ec;--text:#1c2230;--muted:#5b6475;--accent:#1f6fd1;--ok:#178a5b;--warn:#a56a00;--bad:#c53030;--violet:#6d4fd6}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:960px;margin:0 auto;padding:40px 24px 80px}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:20px;margin:40px 0 12px;padding-top:8px;border-top:1px solid var(--line)}h3{font-size:16px;margin:20px 0 8px}
+.lead{color:var(--muted);margin:0 0 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.metric b{display:block;font-size:24px}.metric span{color:var(--muted);font-size:13px}
+code{font-family:ui-monospace,Consolas,monospace;font-size:13px;background:var(--line);padding:1px 5px;border-radius:4px}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:6px;margin-right:6px;border:1px solid currentColor}
+.bad{color:var(--bad)}.warn{color:var(--warn)}.ok{color:var(--ok)}.acc{color:var(--accent)}.vio{color:var(--violet)}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:500}
+ul{padding-left:20px}li{margin:4px 0}
+.flow{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.box{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 14px;text-align:center;min-width:150px}
+.box small{display:block;color:var(--muted)}.arrow{color:var(--muted);font-size:20px}
+footer{margin-top:48px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>Estudio del motor de copia de Xpress Copier</h1>
+<p class="lead">Cómo copia hoy Xpress Suite Copier, que es la fuente de la verdad. Es el punto de partida para diseñar el nuevo Xpress Copy Engine. Fecha: 2026-12-02. Revisado por el autor de la suite.</p>
+
+<div class="grid">
+<div class="card metric"><b>3.851</b><span>líneas en DeviceProcessViewModel</span></div>
+<div class="card metric"><b>2.400</b><span>líneas en DeviceProcess, que además es un ViewModel</span></div>
+<div class="card metric"><b>7 MB / 2 MB</b><span>trozo para discos / para memorias y teléfonos</span></div>
+<div class="card metric"><b>0</b><span>verificaciones de integridad tras copiar</span></div>
+</div>
+
+<h2>1. Dos formas de leer el origen</h2>
+<p>El Copier usa dos estrategias de lectura, y es una decisión de diseño, no un defecto:</p>
+<div class="card">
+<h3><span class="tag acc">compartida</span>Destinos de disco: internos, externos y red</h3>
+<div class="flow">
+<div class="box"><b>ReaderProcess</b><small>1 por origen, 7 MB</small></div><span class="arrow">→</span>
+<div class="box"><b>FileChannel</b><small>uno por destino</small></div><span class="arrow">→</span>
+<div class="box"><b>WriterProcess</b><small>disco 1, disco 2, red…</small></div>
+</div>
+<ul>
+<li>Cada fichero se lee <b>una sola vez</b> y cada trozo se reparte a todos los destinos de disco.</li>
+<li>Los buffers salen del <code>ArrayPool</code> y se comparten con un contador de referencias (<code>SectionOwner</code>): los bytes no se copian por destino.</li>
+<li>El lector elige qué fichero leer primero:
+  <ol>
+  <li>los de dispositivos con prioridad manual;</li>
+  <li>la prioridad automática (porcentaje, velocidad media o bytes restantes);</li>
+  <li>el fichero con más destinos;</li>
+  <li>los destinos que no tienen ningún canal abierto.</li>
+  </ol></li>
+</ul>
+</div>
+<div class="card">
+<h3><span class="tag vio">aislada</span>Memorias USB y teléfonos</h3>
+<ul>
+<li>Cada dispositivo lee el origen por su cuenta, con trozos de 2 MB (<code>MemoryWriterProcess</code>, <code>CellWriterProcess</code>).</li>
+<li>Así una memoria lenta nunca frena al lector compartido de los discos. Además, cuando varias memorias leen el mismo fichero, casi siempre sale de la caché del sistema.</li>
+<li>Los teléfonos se escriben por MTP/WPD (COM), y las operaciones sobre un mismo teléfono se hacen de una en una.</li>
+</ul>
+</div>
+
+<h2>2. Escritura de un fichero</h2>
+<div class="card"><ul>
+<li><b>Discos internos:</b>
+  <ul>
+  <li>Escriben sin caché (<code>FILE_FLAG_NO_BUFFERING</code>), rellenando el último trozo hasta 1 MB.</li>
+  <li>Al terminar, recortan el relleno con <code>SetFileInformationByHandle</code> (P/Invoke).</li>
+  </ul></li>
+<li><b>Discos externos:</b> usan <code>RandomAccess.WriteAsync</code> con caché.</li>
+<li><b>Ficheros de 1 MB o menos:</b> no pasan por el lector; cada destino hace su propio <code>File.Copy</code>.</li>
+<li><b>Omitir:</b> se salta un fichero si el destino ya tiene el mismo tamaño y una fecha a ±100 s. Si no, se borra y se vuelve a copiar.</li>
+<li><b>Metadatos:</b> solo se conserva la fecha de modificación.</li>
+<li><b>Errores y reintentos:</b>
+  <ul>
+  <li>Cada fichero tiene 2 reintentos.</li>
+  <li>Un watchdog cancela si pasan 60 s sin progreso.</li>
+  <li>El error 1392 lanza <code>chkdsk</code>.</li>
+  <li>El error 0x70 (disco lleno) bloquea el destino.</li>
+  </ul></li>
+</ul></div>
+
+<h2>3. Orquestación, pausa y velocidad</h2>
+<div class="card"><ul>
+<li>Cada lector y cada escritor corre en su propio bucle <code>Task.Run</code>. No hay planificador global.</li>
+<li>Lo que frena el ritmo es la RAM (<code>ProcessRAM</code>, <code>FreeRAM</code>) y el tamaño de cada canal, que puede llegar a ocupar un fichero entero.</li>
+<li>La pausa son varios flags (<code>Pause</code>, <code>AutoPause</code>, <code>ManualPause</code>, <code>DropAutoPause</code>…) que se consultan con <code>Task.Delay</code> cada 10 ms a 1 s.</li>
+<li>La velocidad es una media móvil de 3 muestras por segundo. La ETA es bytes restantes / velocidad.</li>
+<li>Soltar ficheros, crear lectores y el lector UNC temporal están en <code>DeviceProcessViewModel</code>.</li>
+</ul></div>
+
+<h2>4. Persistencia</h2>
+<div class="card"><ul>
+<li>La <code>Session</code> se crea al detectar el dispositivo.</li>
+<li>El pago, los totales y los ficheros se guardan <b>solo cuando termina</b> el escritor, con un máximo de 2000 ficheros (los más grandes).</li>
+<li>Para reanudar se guarda la cola de cada dispositivo en JSON (<code>copier_backups/día/</code>) y el conjunto en la clave <code>devices_process</code>. Al reanudar se comprueban el tamaño y la fecha de cada fichero en destino.</li>
+</ul></div>
+
+<h2>5. Problemas detectados en el motor</h2>
+<table>
+<tr><th>Tipo</th><th>Problema</th><th>Dónde</th></tr>
+<tr><td><span class="tag bad">bug</span></td><td>Carrera en el contador de buffers: <code>Acquire()</code> se llama después de meter el trozo en el canal. Un escritor rápido puede devolver el buffer al pool mientras otro destino aún lo usa.</td><td><code>FileChannel.cs:43-46</code></td></tr>
+<tr><td><span class="tag bad">bug</span></td><td>Al cancelar un fichero se quita la cabeza de la cola, no el fichero cancelado.</td><td><code>WriterProcess.cs:478, 548</code></td></tr>
+<tr><td><span class="tag bad">bug</span></td><td><code>OpenForWriting</code> compara con <code>IntPtr.Zero</code> en vez de con <code>INVALID_HANDLE_VALUE</code>.</td><td><code>WinFileIO.cs:401</code></td></tr>
+<tr><td><span class="tag warn">riesgo</span></td><td>No hay flush ni verificación. Si se retira una memoria pronto, puede quedar un fichero marcado como completado pero corrupto.</td><td>escritores</td></tr>
+<tr><td><span class="tag warn">riesgo</span></td><td>La identidad de cada fichero es un hash de 32 bits de la ruta. Se recalcula con SHA256 en cada llamada y se usa en búsquedas lineales.</td><td><code>StringHelper.cs:66-83</code></td></tr>
+<tr><td><span class="tag warn">riesgo</span></td><td>NO_BUFFERING se usa con arrays no alineados a sector.</td><td><code>WriterProcess.cs:751-915</code></td></tr>
+<tr><td><span class="tag warn">rendimiento</span></td><td>En la lectura compartida, cuando la RAM se agota, todos los discos se frenan al ritmo del más lento: el lector espera a cada canal por turnos.</td><td><code>ReaderProcess.cs:761-771</code></td></tr>
+<tr><td><span class="tag warn">rendimiento</span></td><td>Se crean dos <code>CancellationTokenSource</code> por cada trozo y nunca se liberan. La pausa funciona por sondeo.</td><td>lector y escritores</td></tr>
+<tr><td><span class="tag acc">acoplamiento</span></td><td>El lector y los escritores heredan <code>ObservableObject</code>. Usan un service locator estático y <code>UIValues</code>, y lanzan toasts, sonidos y voz.</td><td><code>Process/*</code></td></tr>
+<tr><td><span class="tag acc">duplicado</span></td><td>El bucle de escritura está casi igual en Disk, Memory y Cell. <code>Write_NoBuffer</code> y <code>Write_Buffer</code> son iguales en un ~90 %. Hay código muerto en <code>Core/Helpers/Files</code>, <code>QFileChannel</code> y <code>DeviceChannels</code>.</td><td>varios</td></tr>
+</table>
+
+<h2>6. Lo que ata el motor a Windows</h2>
+<div class="card"><ul>
+<li><b>Escritura:</b> NO_BUFFERING, <code>SetFileInformationByHandle</code> y <code>GetDiskFreeSpaceEx</code>.</li>
+<li><b>Mantenimiento:</b> <code>chkdsk</code> y <code>diskpart</code>.</li>
+<li><b>Teléfonos:</b> WPD/COM.</li>
+<li><b>Fuera del motor, pero mezclado con él:</b> detección con WMI cada 2 s, el registro de USB, SetupAPI para los puertos y la expulsión, y el <code>Dispatcher</code> de WPF dentro de <code>AddReaders</code>.</li>
+</ul></div>
+
+<h2>7. Qué hay alrededor (fuera del alcance del engine)</h2>
+<p>Estas son features añadidas para los clientes. Se montarán encima del engine y no forman parte de él: interfaz y widget, buscador con Everything, continuar serie, matrices, clonar lista, pagos y cobros, sesiones y estadísticas, turnos, licencia, integración con el shell, publicidad, formatear, expulsar, alias y puertos.</p>
+
+<footer>Todos los derechos reservados © Xpress Suite — Creado por Alexis Amaro Placeres</footer>
+</main>
+</body>
+</html>

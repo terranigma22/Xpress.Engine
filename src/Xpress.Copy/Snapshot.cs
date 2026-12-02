@@ -1,0 +1,28 @@
+namespace Xpress.Copy;
+
+/// <summary>Foto del engine en un instante, para pintar una interfaz.</summary>
+public sealed record EngineSnapshot(
+    IReadOnlyList<TargetSnapshot> Targets,
+    long SharedRamInUse,
+    long SharedRamCapacity);
+
+public sealed record TargetSnapshot(
+    int Id,
+    string Root,
+    bool IsIsolated,
+    bool IsPaused,
+    int Priority,
+    long BytesDone,
+    long BytesTotal,
+    int FilesDone,
+    int FilesTotal,
+    int FilesFailed,
+    int FilesSkipped,
+    double BytesPerSecond,
+    TimeSpan? Eta,
+    IReadOnlyList<RunningFile> Running)
+{
+    public double Percent => BytesTotal == 0 ? (FilesTotal == FilesDone ? 100 : 0) : 100.0 * BytesDone / BytesTotal;
+}
+
+public sealed record RunningFile(long TransferId, string Name, long BytesWritten, long Length);

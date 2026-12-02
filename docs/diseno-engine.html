@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xpress Copy Engine: documentación de diseño</title>
+<style>
+:root{--bg:#0d0f14;--card:#151922;--card2:#1b2030;--line:#262c3b;--text:#e7eaf1;--muted:#97a0b3;--accent:#5aa9ff;--ok:#3ecf8e;--warn:#f0b429;--bad:#ff6b6b;--violet:#a78bfa;--mono:ui-monospace,"Cascadia Code",Consolas,monospace}
+@media (prefers-color-scheme: light){:root{--bg:#f5f6f9;--card:#fff;--card2:#f0f2f7;--line:#e1e5ec;--text:#1a2030;--muted:#5a6478;--accent:#1f6fd1;--ok:#178a5b;--warn:#a56a00;--bad:#c53030;--violet:#6d4fd6}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif}
+.layout{display:grid;grid-template-columns:220px minmax(0,1fr);max-width:1180px;margin:0 auto;gap:40px;padding:0 24px}
+nav{position:sticky;top:0;align-self:start;padding:40px 0;font-size:14px}
+nav a{display:block;color:var(--muted);text-decoration:none;padding:4px 0 4px 12px;border-left:2px solid var(--line)}
+nav a:hover{color:var(--text);border-left-color:var(--accent)}
+nav .brand{font-weight:600;color:var(--text);border:none;padding:0 0 12px}
+main{padding:40px 0 100px;min-width:0}
+header.hero{padding:24px 0 8px}
+.eyebrow{color:var(--accent);font-family:var(--mono);font-size:13px;letter-spacing:.04em}
+h1{font-size:38px;line-height:1.15;margin:8px 0 12px}
+h2{font-size:24px;margin:64px 0 8px;scroll-margin-top:24px}
+h3{font-size:17px;margin:24px 0 6px}
+.lead{font-size:17px;color:var(--muted);max-width:680px}
+p{max-width:720px}
+.muted{color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:16px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.card h3{margin-top:0}
+.pill{display:inline-block;font-family:var(--mono);font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid currentColor;margin:0 6px 6px 0}
+.acc{color:var(--accent)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.vio{color:var(--violet)}
+code{font-family:var(--mono);font-size:13px;background:var(--card2);padding:1px 6px;border-radius:5px}
+pre{font-family:var(--mono);font-size:13px;line-height:1.6;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;overflow-x:auto;margin:14px 0}
+pre .k{color:var(--violet)}pre .s{color:var(--ok)}pre .c{color:var(--muted)}pre .t{color:var(--accent)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:860px){.layout{grid-template-columns:1fr}nav{display:none}.split{grid-template-columns:1fr}}
+.check li::marker{content:"✓  ";color:var(--ok)}.cross li::marker{content:"✕  ";color:var(--bad)}
+ul{padding-left:20px}li{margin:5px 0}
+/* arquitectura */
+.arch{display:grid;gap:10px;margin:16px 0}
+.layer{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:var(--card);display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
+.layer b{min-width:130px;font-family:var(--mono);font-size:14px}
+.layer span{color:var(--muted);font-size:14px}
+.layer.client{border-style:dashed}
+.layer.eng{border-color:var(--accent)}
+/* pasos */
+.steps{counter-reset:s;display:grid;gap:10px;margin:14px 0}
+.step{counter-increment:s;display:grid;grid-template-columns:36px 1fr;gap:12px;align-items:start}
+.step::before{content:counter(s);width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--card2);border:1px solid var(--line);font-family:var(--mono);font-size:13px}
+/* buffers */
+.blocks{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.block{width:74px;height:54px;border-radius:10px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;font-family:var(--mono);font-size:12px;transition:all .3s}
+.block.used{border-color:var(--accent);color:var(--accent)}
+.block.n3{background:color-mix(in srgb,var(--accent) 28%,var(--card))}
+.block.n2{background:color-mix(in srgb,var(--accent) 18%,var(--card))}
+.block.n1{background:color-mix(in srgb,var(--accent) 9%,var(--card))}
+button{font:inherit;font-size:14px;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:7px 14px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+/* simulador */
+.sim{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin:16px 0}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 20px;margin-bottom:18px}
+.controls label{font-size:13px;color:var(--muted);display:flex;justify-content:space-between}
+.controls output{color:var(--text);font-family:var(--mono)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.row{display:grid;grid-template-columns:120px 1fr 90px;gap:10px;align-items:center;margin:6px 0;font-size:13px}
+.track{position:relative;height:22px;background:var(--card2);border-radius:6px;overflow:hidden}
+.seg{position:absolute;top:0;bottom:0;border-radius:6px}
+.seg.own{background:var(--ok)}.seg.slowed{background:var(--bad)}.seg.ram{background:var(--muted);opacity:.55}.seg.debt{background:var(--violet)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.verdict{margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--card2);font-size:14px}
+.simtitle{font-weight:600;margin:14px 0 4px;font-size:14px}
+/* terminal */
+.term{background:#0a0c10;color:#d7dce5;border-radius:14px;border:1px solid #232838;font-family:var(--mono);font-size:13px;line-height:1.55;overflow:hidden;margin:16px 0}
+.term .bar{background:#161a24;padding:8px 12px;display:flex;gap:6px;align-items:center}
+.term .dot{width:11px;height:11px;border-radius:50%}
+.term .body{padding:14px 18px;white-space:pre;overflow-x:auto}
+.tg{color:#3ecf8e}.ty{color:#f0b429}.tb{color:#5aa9ff}.tv{color:#a78bfa}.tm{color:#6b7385}.tr{color:#ff6b6b}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0}
+td,th{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500}
+.phase{display:grid;grid-template-columns:56px 1fr;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.phase b{font-family:var(--mono);color:var(--accent)}
+.note{border:1px solid color-mix(in srgb,var(--warn) 40%,var(--line));padding:10px 14px;background:color-mix(in srgb,var(--warn) 7%,var(--card));border-radius:10px;margin:14px 0;font-size:14px}
+footer{margin-top:72px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+<a class="brand" href="#top">Xpress Copy Engine</a>
+<a href="#que-es">Qué es</a>
+<a href="#conceptos">Conceptos</a>
+<a href="#arquitectura">Arquitectura</a>
+<a href="#decisiones">Cómo decide</a>
+<a href="#buffers">Buffers compartidos</a>
+<a href="#paralelo">Lecturas en paralelo</a>
+<a href="#lento">El destino lento</a>
+<a href="#seguridad">Escritura segura</a>
+<a href="#corte">Si se corta a mitad</a>
+<a href="#valores">Valores por defecto</a>
+<a href="#uso">Ejemplo mínimo</a>
+<a href="#tui">Primera UI: TUI</a>
+<a href="#mejoras">Mejoras sobre hoy</a>
+<a href="#fases">Fases</a>
+</nav>
+
+<main id="top">
+<header class="hero">
+<div class="eyebrow">DISEÑO · BORRADOR v1 · 2026-12-02</div>
+<h1>Copiar a muchos destinos a la vez, sin cuellos de botella.</h1>
+<p class="lead">Xpress Copy Engine es el motor de copia de Xpress Copier, extraído, limpio y modular. Con él, cualquiera puede crear su propio copiador escribiendo solo la interfaz.</p>
+</header>
+
+<h2 id="que-es">Qué es y qué no es</h2>
+<div class="split">
+<div class="card"><h3 class="ok">Es</h3><ul class="check">
+<li>Una librería .NET sin dependencias externas, para Windows, macOS y Linux.</li>
+<li>Copia de N orígenes a N destinos, con lectura compartida o aislada.</li>
+<li>Control total en vivo: pausar, cancelar un fichero, prioridades, añadir destinos.</li>
+<li>Escritura segura, reintentos y reanudación.</li>
+<li>Eventos de progreso, para que cada cliente pinte lo que quiera.</li>
+</ul></div>
+<div class="card"><h3 class="bad">No es</h3><ul class="cross">
+<li>No sabe qué es una USB, un teléfono, WMI ni una letra de unidad.</li>
+<li>No decide cómo leer o escribir un destino: eso lo configura el cliente.</li>
+<li>No tiene base de datos, pagos, sesiones ni licencia.</li>
+<li>No tiene interfaz, toasts ni sonidos.</li>
+<li>No hace detección de dispositivos, formateo ni expulsión.</li>
+</ul></div>
+</div>
+
+<h2 id="conceptos">Conceptos</h2>
+<p class="muted">El engine se maneja con estas cinco piezas.</p>
+<div class="grid">
+<div class="card"><span class="pill acc">Source</span><p>De dónde se lee: rutas, o un <code>ISourceReader</code>. Su configuración fija el tamaño de trozo del lector compartido, el mismo para todos los destinos compartidos.</p></div>
+<div class="card"><span class="pill acc">Target</span><p>Un destino. Se registra con un <code>TargetConfig</code> que dice cómo leer (compartido, o aislado con su propio trozo), cómo escribir, la verificación y el driver.</p></div>
+<div class="card"><span class="pill acc">CopyJob</span><p>"Estos ficheros, a estos destinos, con estas opciones" (estructura, omitir idénticos).</p></div>
+<div class="card"><span class="pill acc">Transfer</span><p>Un fichero hacia un destino. Tiene id estable, estado, bytes y reintentos.</p></div>
+<div class="card"><span class="pill acc">Events</span><p><code>FileStarted</code>, <code>Progress</code>, <code>FileCompleted</code>, <code>FileFailed</code>, <code>TargetFinished</code>… y snapshots 4 veces por segundo.</p></div>
+</div>
+
+<h2 id="arquitectura">Arquitectura</h2>
+<p class="muted">De arriba abajo: el cliente habla con la fachada y todo lo demás es interno o se enchufa.</p>
+<div class="arch">
+<div class="layer client"><b>Tu app</b><span>TUI, WPF, Avalonia, web, servicio… configura los destinos y escucha eventos</span></div>
+<div class="layer eng"><b>CopyEngine</b><span>fachada pública: AddTarget, Copy, Pause, CancelFile, Events</span></div>
+<div class="layer"><b>Planner</b><span>expande los orígenes a ficheros, aplica la estructura, omite los idénticos y comprueba el espacio</span></div>
+<div class="layer"><b>Scheduler</b><span>decide qué leer ahora (IPriorityStrategy) y respeta el presupuesto de RAM</span></div>
+<div class="layer"><b>Readers</b><span>un lector compartido por origen, con hasta N lecturas en paralelo, y lectores propios para los destinos aislados</span></div>
+<div class="layer"><b>FanOut</b><span>reparte cada trozo a N destinos usando buffers del pool por referencia</span></div>
+<div class="layer"><b>Writers</b><span>uno por destino; escribe en .part y renombra al terminar</span></div>
+<div class="layer"><b>Control</b><span>PauseGate, cancelación por nivel, reintentos y watchdog</span></div>
+<div class="layer"><b>Journal · Telemetry</b><span>reanudar tras un corte; velocidad y ETA</span></div>
+<div class="layer client"><b>Enchufables</b><span>ITargetDriver (MTP…), ISourceReader, IPriorityStrategy, IJobJournal, IFileFilter, IVerifier</span></div>
+</div>
+
+<h2 id="decisiones">Cómo decide el engine</h2>
+<p>El engine solo toma decisiones de <b>orden y ritmo</b>. Las decisiones de <b>cómo</b> tratar un destino son del cliente.</p>
+
+<h3>¿Quién decide qué?</h3>
+<table>
+<tr><th>Decisión</th><th>Quién</th><th>Dónde</th></tr>
+<tr><td>Lectura compartida o aislada</td><td><span class="pill vio">cliente</span></td><td><code>TargetConfig.Read</code></td></tr>
+<tr><td>Escritura con buffer, sin caché o write-through</td><td><span class="pill vio">cliente</span></td><td><code>TargetConfig.WriteMode</code></td></tr>
+<tr><td>Tamaño de trozo compartido</td><td><span class="pill vio">cliente</span></td><td>En el origen (<code>Source.Chunk</code>): uno solo para todos los destinos compartidos</td></tr>
+<tr><td>Tamaño de trozo aislado</td><td><span class="pill vio">cliente</span></td><td>En el destino (<code>Read.Isolated(chunk)</code>): solo existe si lee aislado</td></tr>
+<tr><td>Verificar o no</td><td><span class="pill vio">cliente</span></td><td><code>TargetConfig.Verify</code></td></tr>
+<tr><td>Cuántas lecturas en paralelo admite un origen</td><td><span class="pill vio">cliente</span></td><td><code>Source.MaxParallelReads</code>, cambiable en caliente</td></tr>
+<tr><td>Qué fichero se lee ahora</td><td><span class="pill acc">engine</span></td><td>Scheduler + <code>IPriorityStrategy</code> elegida por el cliente</td></tr>
+<tr><td>Cuánta RAM puede usar cada parte</td><td><span class="pill vio">cliente</span></td><td><code>SharedRam</code>, <code>Read.Isolated(maxRam)</code>, <code>KeepFreeRam</code></td></tr>
+<tr><td>Cuándo esperar por RAM</td><td><span class="pill acc">engine</span></td><td>Al llegar a esos límites</td></tr>
+<tr><td>Cuándo pagar la deuda de un destino lento</td><td><span class="pill acc">engine</span></td><td>Scheduler, si <code>SlowTargetPolicy.Debt</code></td></tr>
+</table>
+
+<h3>¿Qué fichero lee ahora el lector compartido?</h3>
+<p class="muted">Es el mismo orden que usa hoy el Copier, ahora como estrategia intercambiable:</p>
+<div class="steps">
+<div class="step"><div><b>Prioridad manual.</b> Si el cliente subió la prioridad de un destino, sus ficheros van primero.</div></div>
+<div class="step"><div><b>Prioridad automática.</b> El destino con menor porcentaje, menor velocidad media o menos bytes restantes, según la estrategia elegida.</div></div>
+<div class="step"><div><b>El fichero con más destinos.</b> Una sola lectura alimenta a más escritores.</div></div>
+<div class="step"><div><b>Destinos ociosos.</b> Primero los que no tienen ningún trozo en cola, para que nadie esté parado.</div></div>
+<div class="step"><div><b>Deuda pendiente.</b> Solo si está activada; ver "El destino lento".</div></div>
+</div>
+
+<h2 id="buffers">Buffers compartidos por referencia</h2>
+<p>Al arrancar se reserva un pool de bloques de memoria que se reutilizan siempre. Cada bloque leído se entrega <b>a la vez</b> a todos los destinos compartidos, sin copiar los bytes. Un contador dice cuántos destinos faltan por escribirlo, y al llegar a 0 el bloque vuelve al pool.</p>
+<div class="blocks" id="blocks"></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<button onclick="bufRead()">Leer un trozo (entrega a 3 destinos)</button>
+<button onclick="bufWrite()">Un destino termina de escribir</button>
+<button onclick="bufReset()">Reiniciar</button>
+</div>
+<p class="muted" id="bufmsg" style="font-size:14px">Pool: 8 bloques libres.</p>
+<div class="note"><b>Corrección respecto a hoy:</b> el contador se fija <b>antes</b> de entregar el bloque. Hoy se incrementa después y un escritor muy rápido puede devolver el bloque al pool mientras otro destino aún lo usa (<code>FileChannel.cs:43-46</code>).</div>
+
+<h3>¿Quién fija el tamaño del trozo?</h3>
+<div class="split">
+<div class="card"><h3><span class="pill acc">compartido</span>lo fija el lector</h3><p>El bloque es uno y se entrega igual a todos, así que su tamaño es del lector del origen (<code>Source.Chunk</code>, por ejemplo 7 MB). Un destino compartido no puede pedir otro tamaño: obligaría a trocear o copiar los bytes, que es justo lo que el reparto evita. Por eso <code>Read.Shared()</code> no admite tamaño de trozo.</p></div>
+<div class="card"><h3><span class="pill vio">aislado</span>lo fija el destino</h3><p>El destino tiene su propio lector, así que elige su tamaño: <code>Read.Isolated(chunk: 2.MB())</code>. No afecta a nadie más.</p></div>
+</div>
+<p class="muted">Validación al añadir un destino compartido: si escribe sin caché, el trozo del lector tiene que ser múltiplo del tamaño de sector del destino. Si no lo es, el engine rechaza el destino con un error claro, sin ajustar el trozo por su cuenta.</p>
+
+<h2 id="paralelo">Lecturas en paralelo por origen</h2>
+<p>Un origen puede leer <b>varios ficheros a la vez</b>. Cuántos, lo decide el cliente con <code>MaxParallelReads</code>, y lo puede cambiar <b>en caliente</b> mientras copia.</p>
+<div class="grid">
+<div class="card"><span class="pill ok">NVMe / SSD</span><p>Rinde más con varias lecturas a la vez. Con 20 destinos, los que esperan porque el fichero actual no es para ellos o porque llegaron a su tope de RAM pasan a ser atendidos por otra lectura. Valor típico: 2 a 4.</p></div>
+<div class="card"><span class="pill bad">Disco mecánico</span><p>Varias lecturas a la vez obligan al cabezal a saltar y bajan la velocidad de todos. Valor típico: 1.</p></div>
+<div class="card"><span class="pill warn">Red</span><p>Depende del servidor: a veces 2 o 3 flujos rinden más que uno. Se prueba y se ajusta en caliente.</p></div>
+</div>
+<h3>Cómo lo aplica el engine</h3>
+<div class="steps">
+<div class="step"><div><b>Cada lectura es un fichero.</b> Se lee secuencialmente y se reparte a sus destinos compartidos, igual que con una sola lectura.</div></div>
+<div class="step"><div><b>El Scheduler llena los huecos.</b> Mientras haya menos de N lecturas activas, elige el siguiente fichero por el orden de prioridades, buscando primero los destinos que están esperando.</div></div>
+<div class="step"><div><b>La RAM manda.</b> Todas las lecturas comparten el mismo pool de bloques y el límite de <code>SharedRam</code>: subir N no consume más memoria de la permitida.</div></div>
+<div class="step"><div><b>Subir N en caliente</b> arranca lecturas nuevas al momento.</div></div>
+<div class="step"><div><b>Bajar N en caliente</b> no corta nada: las lecturas que sobran terminan su fichero actual y no se inicia otra hasta quedar por debajo de N.</div></div>
+</div>
+<p class="muted">El engine no ajusta N por su cuenta, pero publica por origen las lecturas activas y la velocidad de cada una. Con eso, un cliente puede ofrecer un modo automático si quiere.</p>
+<pre><span class="k">var</span> job = engine.Copy(<span class="t">Source</span>.Paths(<span class="s">@"N:\Biblioteca"</span>), to: destinos);   <span class="c">// por defecto: 1 lectura</span>
+
+job.Source.MaxParallelReads = <span class="s">4</span>;   <span class="c">// en caliente: el NVMe aguanta más</span></pre>
+
+<h2 id="lento">El destino lento y la deuda</h2>
+<p>Esto <b>solo pasa con lectura compartida</b>, es decir, entre destinos de disco: internos, externos o red. Las memorias y los teléfonos leen aislados y no frenan a nadie.</p>
+<p><b>Regla de oro:</b> todas las lecturas de un origen pasan por su único lector, y nunca hay más lecturas a la vez que <code>MaxParallelReads</code>. Ningún escritor lee por su cuenta. En un disco mecánico (N = 1), dos lecturas a la vez se estorban por los saltos de cabezal.</p>
+<div class="split">
+<div class="card"><h3><span class="pill warn">Wait</span>lo que pasa hoy</h3><p>Mientras hay RAM, el lento acumula en memoria. Cuando la RAM se llena, el lector solo puede avanzar cuando el lento libera un bloque, y <b>todos van a su velocidad</b>.</p></div>
+<div class="card"><h3><span class="pill vio">Debt</span>propuesta</h3><p>Cuando la RAM se llena, el lector apunta "a este destino le falta el fichero X desde el byte N" y <b>sigue con los rápidos</b>. Después, ese mismo lector paga la deuda con bloques grandes y seguidos, contando como una de sus N lecturas. Con N = 1 la paga cuando los rápidos no le necesitan; con N mayor, en paralelo.</p></div>
+</div>
+
+<div class="sim">
+<div class="simtitle">Simulador: un fichero hacia un destino rápido y uno lento</div>
+<div class="controls">
+<div><label>Tamaño del fichero <output id="oF"></output></label><input type="range" id="F" min="1" max="50" value="4" step="1"></div>
+<div><label>RAM para el reparto <output id="oR"></output></label><input type="range" id="R" min="0.25" max="8" value="1" step="0.25"></div>
+<div><label>Lectura del origen <output id="oO"></output></label><input type="range" id="O" min="20" max="1000" value="150" step="10"></div>
+<div><label>Destino rápido <output id="oA"></output></label><input type="range" id="A" min="10" max="1000" value="120" step="10"></div>
+<div><label>Destino lento <output id="oS"></output></label><input type="range" id="S" min="5" max="500" value="20" step="5"></div>
+</div>
+<div class="simtitle">Wait (hoy)</div>
+<div class="row"><span>Rápido</span><div class="track" id="wA"></div><span id="twA"></span></div>
+<div class="row"><span>Lento</span><div class="track" id="wS"></div><span id="twS"></span></div>
+<div class="simtitle">Debt (propuesta)</div>
+<div class="row"><span>Rápido</span><div class="track" id="dA"></div><span id="tdA"></span></div>
+<div class="row"><span>Lento</span><div class="track" id="dS"></div><span id="tdS"></span></div>
+<div class="legend"><span><i style="background:var(--ok)"></i>a su velocidad</span><span><i style="background:var(--bad)"></i>frenado por el lento</span><span><i style="background:var(--muted)"></i>vaciando lo que tenía en RAM</span><span><i style="background:var(--violet)"></i>deuda releída por el mismo lector</span></div>
+<div class="verdict" id="verdict"></div>
+</div>
+<div class="note">Es un modelo simplificado: no cuenta los saltos de cabezal al alternar ficheros (con bloques grandes son unos 10 ms frente a ~400 ms de lectura). <b>Wait sigue siendo el valor por defecto</b> hasta que una prueba real con disco mecánico, SSD y red demuestre que la deuda gana.</div>
+
+<h2 id="seguridad">Escritura segura</h2>
+<div class="steps">
+<div class="step"><div>Se escribe en <code>Capítulo 05.mkv.xpart</code>.</div></div>
+<div class="step"><div>Al terminar: flush (si <code>WriteMode.WriteThrough</code>) y verificación (si <code>Verify</code> es <code>Size</code> o <code>Hash</code>).</div></div>
+<div class="step"><div>Se renombra a <code>Capítulo 05.mkv</code> y se fija la fecha original.</div></div>
+<div class="step"><div>Se anota en el journal. Si se corta la luz o se retira el dispositivo, al reanudar se sabe qué está completo y se continúa desde el <code>.xpart</code>.</div></div>
+</div>
+<p class="muted">Un fichero con su nombre final siempre está completo, así que retirar un dispositivo a mitad no deja ficheros rotos con apariencia de copiados.</p>
+
+<h3 id="corte">Si se corta a mitad de un fichero</h3>
+<p><b>Una pausa no es un corte.</b> Al pausar, el fichero sigue abierto y al continuar sigue desde el mismo byte. Esta sección trata de los cortes de verdad: se desconecta el dispositivo, se va la luz, falla la escritura o se cierra el programa.</p>
+<p><b>Regla principal: ante cualquier duda, se copia el fichero entero.</b> Un fichero corrupto que parece bueno es peor que tardar un poco más.</p>
+<div class="split">
+<div class="card"><h3><span class="pill ok">Restart</span>por defecto</h3><p>Se borra el <code>.xpart</code> y se copia el fichero completo, como hoy en Xpress. Es simple y seguro. Con capítulos de 1–2 GB, recopiar cuesta segundos.</p></div>
+<div class="card"><h3><span class="pill vio">Checkpoint</span>opcional, por destino</h3><p>Para ficheros grandes o destinos lentos (una película de 50 GB a la red), reanuda desde el último punto de control seguro en lugar de empezar de cero. Se activa con <code>Resume = Resume.Checkpoint(every: 1.GB())</code>.</p></div>
+</div>
+<p class="simtitle">Por qué no se reanuda "desde donde se quedó"</p>
+<ul>
+<li>Lo último escrito puede seguir en la caché del sistema sin haber llegado al dispositivo. El fichero dice tener esos bytes, pero en el disco puede haber basura o ceros.</li>
+<li>El tamaño del <code>.xpart</code> no sirve de pista: se reserva el tamaño final al empezar.</li>
+</ul>
+<p class="simtitle">Cómo funciona Checkpoint de forma segura</p>
+<div class="steps">
+<div class="step"><div><b>Punto de control.</b> Cada tramo (por defecto 1 GB) el engine fuerza a que lo escrito llegue físicamente al dispositivo (flush) y solo después anota en el journal "hasta el byte N es seguro". Un flush por GB apenas se nota; uno por trozo sí sería caro.</div></div>
+<div class="step"><div><b>Al reanudar,</b> comprueba que el origen no cambió (mismo tamaño y fecha) y que el <code>.xpart</code> existe y llega al menos hasta N. Si algo falla, Restart.</div></div>
+<div class="step"><div><b>Prueba del tramo anterior.</b> Lee los últimos 16 MB antes de N en el origen y en el destino y los compara. Si no coinciden, Restart.</div></div>
+<div class="step"><div><b>Continúa desde N</b> y escribe el resto del fichero.</div></div>
+<div class="step"><div><b>Verificación final más estricta.</b> Un fichero reanudado siempre se verifica también con hash del tramo de unión, aunque el destino tenga <code>Verify = Size</code>. Si no cuadra, se borra y se copia entero.</div></div>
+</div>
+<p class="muted">Si el journal no se pudo escribir, si el sistema no confirma el flush o si el driver del destino no soporta escribir desde una posición (por ejemplo, algunos teléfonos por MTP), ese destino usa Restart aunque tenga Checkpoint configurado, y el engine lo avisa con un evento.</p>
+
+<h2 id="valores">Valores por defecto</h2>
+<p>Todo tiene un valor por defecto: <b>solo se escribe lo que se quiere cambiar</b>. Los valores son fijos y documentados, iguales para cualquier destino. El engine no los deduce del dispositivo. Por defecto se elige siempre lo que funciona en cualquier sitio y es seguro; lo más agresivo se activa a mano.</p>
+<table>
+<tr><th>Ajuste</th><th>Por defecto</th><th>Por qué</th></tr>
+<tr><td><code>EngineOptions.SharedRam</code></td><td>512 MB</td><td>Toda la RAM del reparto compartido (discos), sumando todas sus lecturas. Es el <code>ProcessRAM</code> de Xpress.</td></tr>
+<tr><td><code>Read.Isolated(maxRam)</code></td><td>200 MB por destino</td><td>Lo que hoy usa cada memoria o teléfono en Xpress (99 trozos de 2 MB).</td></tr>
+<tr><td><code>EngineOptions.KeepFreeRam</code></td><td>1 GB</td><td>RAM que siempre se deja libre al sistema. Si baja de ahí, se pausan las lecturas nuevas hasta que se libere. Es el <code>FreeRAM</code> de Xpress.</td></tr>
+<tr><td><code>Source.Chunk</code></td><td>7 MB</td><td>El tamaño probado en producción por Xpress para discos.</td></tr>
+<tr><td><code>Source.MaxParallelReads</code></td><td>1</td><td>Seguro en disco mecánico; en NVMe se sube.</td></tr>
+<tr><td><code>TargetConfig.Read</code></td><td><code>Shared()</code></td><td>Lee una vez para todos.</td></tr>
+<tr><td><code>Read.Isolated()</code> sin tamaño</td><td>2 MB</td><td>El tamaño que usa hoy Xpress para memorias y teléfonos.</td></tr>
+<tr><td><code>Read.Shared()</code> sin retraso</td><td>64 MB</td><td>Retraso máximo de un destino compartido antes de aplicar la política del lento.</td></tr>
+<tr><td><code>TargetConfig.WriteMode</code></td><td><code>Buffered</code></td><td>Funciona en cualquier destino y sistema; <code>Unbuffered</code> se activa a mano.</td></tr>
+<tr><td><code>TargetConfig.Verify</code></td><td><code>Size</code></td><td>Comprobar el tamaño final no cuesta nada.</td></tr>
+<tr><td>Escritura con <code>.xpart</code></td><td>activada</td><td>Un fichero con su nombre final siempre está completo.</td></tr>
+<tr><td><code>SlowTargetPolicy</code></td><td><code>Wait</code></td><td>El comportamiento actual, hasta que el benchmark demuestre otra cosa.</td></tr>
+<tr><td><code>CopyOptions.Structure</code></td><td><code>KeepFolder</code></td><td>Se copia la carpeta seleccionada con lo que contiene.</td></tr>
+<tr><td><code>CopyOptions.SkipIdentical</code></td><td>activado (mismo tamaño y fecha ±100 s)</td><td>La regla que usa hoy Xpress.</td></tr>
+<tr><td><code>TargetConfig.Resume</code></td><td><code>Restart</code></td><td>Tras un corte se copia el fichero entero: lo más seguro. <code>Checkpoint</code> se activa a mano.</td></tr>
+<tr><td>Reintentos y watchdog</td><td>2 reintentos, 60 s sin progreso</td><td>Los valores actuales de Xpress.</td></tr>
+<tr><td><code>IPriorityStrategy</code></td><td>el orden de Xpress</td><td>Manual, automática, más destinos, destinos ociosos.</td></tr>
+</table>
+
+<div class="note"><b>Pensado para PCs con pocos recursos.</b> Por defecto el engine usa como mucho 512 MB para los discos y 200 MB por cada memoria, y nunca deja al sistema con menos de 1 GB libre. Con 20 memorias el tope teórico serían 4 GB, pero la reserva de 1 GB libre pausa las lecturas antes de que el PC se quede sin memoria. En una máquina con mucha RAM, se suben los valores a mano.</div>
+
+<h2 id="uso">Ejemplo mínimo</h2>
+<p class="muted">Lo mínimo para copiar a dos destinos, sin configurar nada:</p>
+<pre><span class="k">using</span> Xpress.Copy;
+
+<span class="k">var</span> engine = <span class="t">CopyEngine</span>.Create();
+<span class="k">var</span> job = engine.Copy(<span class="s">@"D:\Series\The Show"</span>, to: [<span class="s">@"E:\"</span>, <span class="s">@"G:\"</span>]);
+
+<span class="k">await</span> job.Completion;</pre>
+
+<p class="muted">Cambiando solo lo necesario, y escuchando eventos:</p>
+<pre><span class="k">var</span> engine = <span class="t">CopyEngine</span>.Create(<span class="k">new</span> <span class="t">EngineOptions</span> { SharedRam = <span class="s">768</span>.MB() });   <span class="c">// el resto, por defecto</span>
+
+<span class="k">var</span> externo = engine.AddTarget(<span class="s">@"E:\"</span>);                                            <span class="c">// todo por defecto</span>
+<span class="k">var</span> usb     = engine.AddTarget(<span class="s">@"G:\"</span>, <span class="k">new</span> <span class="t">TargetConfig</span> { Read = <span class="t">Read</span>.Isolated() });   <span class="c">// solo cambia la lectura</span>
+
+<span class="k">var</span> job = engine.Copy(<span class="s">@"D:\Series\The Show\T01"</span>, to: [externo, usb]);
+
+<span class="k">await foreach</span> (<span class="k">var</span> e <span class="k">in</span> engine.Events)
+{
+    <span class="k">switch</span> (e)
+    {
+        <span class="k">case</span> <span class="t">FileCompleted</span> f: Console.WriteLine(<span class="s">$"✓ {f.Target.Root} {f.Path}"</span>); <span class="k">break</span>;
+        <span class="k">case</span> <span class="t">FileFailed</span> f:    Console.WriteLine(<span class="s">$"✕ {f.Path}: {f.Reason}"</span>);    <span class="k">break</span>;
+        <span class="k">case</span> <span class="t">JobFinished</span>:     <span class="k">return</span>;
+    }
+}
+
+<span class="c">// En cualquier momento, desde la UI:</span>
+usb.Pause();  usb.Resume();  externo.Priority = <span class="s">10</span>;  job.CancelFile(fileId);
+job.Source.MaxParallelReads = <span class="s">3</span>;
+engine.AddFiles(job, <span class="s">@"D:\Pelis\Estreno.mkv"</span>);   <span class="c">// ficheros en vivo</span></pre>
+
+<h2 id="tui">Primera UI: una TUI para probar</h2>
+<p>Antes de la interfaz real, una app de terminal sencilla y bonita, hecha con <b>Spectre.Console</b>. Funciona igual en Windows, macOS y Linux y sirve para probar el engine con discos reales y ver si hay cuellos de botella.</p>
+<div class="term">
+<div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="tm" style="margin-left:10px">xcopy-tui</span></div>
+<div class="body"><span class="tb">╭─ Xpress Copy Engine ─────────────────────────────────────────── RAM 1.2/2.0 GB ─╮</span>
+<span class="tb">│</span> Origen  <span class="tv">D:\Series\The Show\T01</span>   lector compartido <span class="tg">148 MB/s</span>  lecturas <span class="ty">1/1</span>       <span class="tb">│</span>
+<span class="tb">├─────────────────────────────────────────────────────────────────────────────────┤</span>
+<span class="tb">│</span> <span class="tg">●</span> E:\  disco     <span class="tg">██████████████████░░░░░░</span>  76%  <span class="tg">121 MB/s</span>  ETA 00:38  <span class="tm">shared</span>     <span class="tb">│</span>
+<span class="tb">│</span> <span class="ty">●</span> \\pc2 red      <span class="ty">██████░░░░░░░░░░░░░░░░░░</span>  24%   <span class="ty">19 MB/s</span>  ETA 04:12  <span class="tv">deuda</span>      <span class="tb">│</span>
+<span class="tb">│</span> <span class="tg">●</span> G:\  memoria   <span class="tg">███████████░░░░░░░░░░░░░</span>  45%   <span class="tg">31 MB/s</span>  ETA 01:50  <span class="tm">isolated</span>   <span class="tb">│</span>
+<span class="tb">│</span> <span class="tm">‖</span> H:\  memoria   <span class="tm">████░░░░░░░░░░░░░░░░░░░░</span>  17%   <span class="tm">pausado</span>               <span class="tm">isolated</span> <span class="tb">│</span>
+<span class="tb">├─────────────────────────────────────────────────────────────────────────────────┤</span>
+<span class="tb">│</span> <span class="tg">✓</span> E:\  The Show S01E04.mkv                                         1.4 GB       <span class="tb">│</span>
+<span class="tb">│</span> <span class="tg">✓</span> G:\  The Show S01E02.mkv                                         1.1 GB       <span class="tb">│</span>
+<span class="tb">│</span> <span class="tr">✕</span> H:\  The Show S01E03.mkv   reintento 1/2: dispositivo ocupado                 <span class="tb">│</span>
+<span class="tb">╰─ [espacio] pausar [c] cancelar [+/-] prioridad [&lt;/&gt;] lecturas [q] salir         ╯</span></div>
+</div>
+<ul>
+<li>Lista de destinos con barra, velocidad, ETA y modo de lectura, y una marca cuando un destino está en deuda.</li>
+<li>Últimos ficheros completados o con error.</li>
+<li>Teclas para probar en vivo pausa, cancelación, prioridad, añadir ficheros y subir o bajar las lecturas en paralelo del origen (<code>&lt;</code> y <code>&gt;</code>).</li>
+<li>Los perfiles (disco, memoria, red) se leen de un JSON pequeño del propio cliente TUI.</li>
+<li>Modo <code>--bench</code>: copia un set fijo y guarda las velocidades, para compararlas con el Copier actual.</li>
+</ul>
+
+<h2 id="mejoras">Mejoras de raíz sobre el motor actual</h2>
+<table>
+<tr><th>Hoy en el Copier</th><th>En el engine</th></tr>
+<tr><td>Carrera en el contador de buffers</td><td>El contador se fija antes de publicar el trozo</td></tr>
+<tr><td>Con la RAM llena, el disco lento frena a todos</td><td>Política <code>Wait</code> o <code>Debt</code>, a validar con benchmark</td></tr>
+<tr><td>Compartida o aislada, decidido dentro del motor según el tipo de dispositivo</td><td>Lo decide el cliente en <code>TargetConfig</code></td></tr>
+<tr><td>Ficheros "completados" sin flush</td><td><code>.xpart</code> y renombrado; flush y verificación opcionales</td></tr>
+<tr><td>Cancelar quita la cabeza de la cola</td><td>Cancelación por id de transferencia</td></tr>
+<tr><td>Hash de 32 bits como identidad</td><td>Id estable</td></tr>
+<tr><td>Pausa por sondeo y CTS nuevo por trozo</td><td><code>PauseGate</code> asíncrono y tokens por nivel</td></tr>
+<tr><td>NO_BUFFERING con memoria no alineada</td><td><code>NativeMemory.AlignedAlloc</code></td></tr>
+<tr><td>Bucle de escritura copiado tres veces</td><td>Un pipeline y drivers</td></tr>
+<tr><td>Toasts, voz y ViewModels dentro del motor</td><td>Solo eventos</td></tr>
+</table>
+
+<h2 id="fases">Fases</h2>
+<div class="phase"><b>E0</b><div><b>Estudio y diseño.</b> Este documento y el estudio del Copier.</div></div>
+<div class="phase"><b>E1</b><div><b>Esqueleto.</b> Un origen a un destino, API y eventos, más la TUI mínima. Tests con carpetas temporales.</div></div>
+<div class="phase"><b>E2</b><div><b>Reparto.</b> Lectura compartida y aislada, pool de buffers, lecturas en paralelo por origen y política Wait/Debt. Test con destino lento simulado.</div></div>
+<div class="phase"><b>E3</b><div><b>Control en vivo.</b> Pausa, cancelar fichero, prioridades, destinos y ficheros en vivo.</div></div>
+<div class="phase"><b>E4</b><div><b>Robustez.</b> <code>.xpart</code>, reintentos, watchdog, journal, verificación y reanudación (Restart y Checkpoint). Tests de corte a mitad: desconexión simulada, proceso matado y origen modificado.</div></div>
+<div class="phase"><b>E5</b><div><b>Rendimiento.</b> Driver de Windows sin caché, ficheros pequeños y RAM. Benchmark con la TUI contra el Copier actual.</div></div>
+<div class="phase"><b>E6</b><div><b>Para otros.</b> README y ejemplos: que alguien sin contexto cree su copiador.</div></div>
+
+<footer>Todos los derechos reservados © Xpress Suite — Creado por Alexis Amaro Placeres</footer>
+</main>
+</div>
+
+<script>
+const blocksEl=document.getElementById('blocks'),msg=document.getElementById('bufmsg');
+let pool=[];
+function bufReset(){pool=Array.from({length:8},(_,i)=>({id:i+1,n:0}));drawBuf('Pool: 8 bloques libres.')}
+function drawBuf(t){blocksEl.innerHTML=pool.map(b=>`<div class="block ${b.n?'used n'+b.n:''}">#${b.id}<br>${b.n?b.n+' pend.':'libre'}</div>`).join('');msg.textContent=t}
+function bufRead(){const b=pool.find(x=>!x.n);if(!b){drawBuf('No hay bloques libres: el lector espera a que un destino libere uno (presupuesto de RAM).');return}b.n=3;drawBuf(`Bloque #${b.id} leído y entregado a 3 destinos a la vez. Contador = 3.`)}
+function bufWrite(){const b=pool.find(x=>x.n);if(!b){drawBuf('No hay bloques en uso.');return}b.n--;drawBuf(b.n?`Un destino escribió el bloque #${b.id}. Faltan ${b.n}.`:`El último destino escribió el bloque #${b.id}: vuelve al pool, listo para reutilizarse.`)}
+bufReset();
+
+const $=id=>document.getElementById(id);
+const fmt=s=>{s=Math.round(s);const m=Math.floor(s/60),r=s%60;return m?`${m}m ${String(r).padStart(2,'0')}s`:`${r}s`};
+function seg(el,parts,total){el.innerHTML=parts.filter(p=>p[1]>0).map(([cls,dur,start])=>`<div class="seg ${cls}" style="left:${start/total*100}%;width:${dur/total*100}%"></div>`).join('')}
+function sim(){
+  const F=+$('F').value*1024,R=+$('R').value*1024,O=+$('O').value;let A=+$('A').value,S=+$('S').value;
+  $('oF').textContent=$('F').value+' GB';$('oR').textContent=$('R').value+' GB';$('oO').textContent=O+' MB/s';$('oA').textContent=A+' MB/s';$('oS').textContent=S+' MB/s';
+  A=Math.min(A,O);S=Math.min(S,A);
+  const tSown=F/S;
+  let t1=A>S?R/(A-S):Infinity, b1=A*t1;
+  let wA,wParts,dA,dSend,dSparts,extra=0;
+  if(b1>=F){wA=F/A;wParts=[['own',wA,0]];dA=wA;dSend=tSown;dSparts=[['own',tSown,0]];}
+  else{
+    wA=t1+(F-b1)/S;wParts=[['own',t1,0],['slowed',wA-t1,t1]];
+    dA=F/A;
+    const drainEnd=t1+R/S;
+    if(dA<=drainEnd){dSend=tSown;dSparts=[['own',t1,0],['ram',drainEnd-t1,t1],['debt',dSend-drainEnd,drainEnd]];}
+    else{dSend=dA+(F-b1)/S;dSparts=[['own',t1,0],['ram',R/S,t1],['debt',dSend-dA,dA]];}
+    extra=F-b1;
+  }
+  const total=Math.max(wA,tSown,dA,dSend)*1.02;
+  seg($('wA'),wParts,total);seg($('wS'),[['own',tSown,0]],total);
+  seg($('dA'),[['own',dA,0]],total);seg($('dS'),dSparts,total);
+  $('twA').textContent=fmt(wA);$('twS').textContent=fmt(tSown);$('tdA').textContent=fmt(dA);$('tdS').textContent=fmt(dSend);
+  const v=$('verdict');
+  if(!extra) v.innerHTML='La RAM alcanza para todo el fichero: <b>las dos políticas son iguales</b> y se lee una sola vez. Es el caso más común con ficheros pequeños o mucha RAM.';
+  else v.innerHTML=`Con deuda, el rápido termina en <b>${fmt(dA)}</b> en lugar de <b>${fmt(wA)}</b>. El lento termina en ${fmt(dSend)} frente a ${fmt(tSown)}. Coste: releer <b>${(extra/1024).toFixed(1)} GB</b> con el mismo lector, sin lecturas simultáneas.`;
+}
+['F','R','O','A','S'].forEach(id=>$(id).addEventListener('input',sim));sim();
+</script>
+</body>
+</html>

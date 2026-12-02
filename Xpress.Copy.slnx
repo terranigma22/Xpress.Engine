@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Xpress.Copy/Xpress.Copy.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Xpress.Copy.Tests/Xpress.Copy.Tests.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Xpress.Copy.Tui/Xpress.Copy.Tui.csproj" />
+  </Folder>
+</Solution>
