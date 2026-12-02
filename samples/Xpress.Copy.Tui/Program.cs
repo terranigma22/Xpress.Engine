@@ -37,7 +37,16 @@ var source = Source.Paths(parsed.Source);
 if (parsed.ChunkMb is int chunk) source = source with { Chunk = chunk.MB() };
 
 using var quit = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    // Ctrl-C: se cancela la copia de forma ordenada (los .xpart se borran) en vez de matar el proceso.
+    e.Cancel = true;
+    quit.Cancel();
+};
 var log = new ConcurrentQueue<string>();
+var clock = new Stopwatch();
+// Cuándo terminó su último fichero cada destino (para medir cada uno por separado).
+var finishedAt = new ConcurrentDictionary<int, TimeSpan>();
 var listening = new TaskCompletionSource();
 var listener = Task.Run(async () =>
 {
@@ -48,6 +57,8 @@ var listener = Task.Run(async () =>
     {
         while (await next)
         {
+            if (events.Current is FileCompleted or FileFailed or FileCancelled)
+                finishedAt[TargetOf(events.Current)] = clock.Elapsed;
             if (Describe(events.Current) is { } line)
             {
                 log.Enqueue(line);
@@ -61,7 +72,7 @@ var listener = Task.Run(async () =>
 });
 await listening.Task;
 
-var clock = Stopwatch.StartNew();
+clock.Start();
 CopyJob job;
 try
 {
@@ -126,6 +137,7 @@ await AnsiConsole.Live(Render(engine.GetSnapshot(), selected, clock.Elapsed, fin
         ctx.UpdateTarget(Render(engine.GetSnapshot(), selected, clock.Elapsed, finished: true));
     });
 
+if (quit.IsCancellationRequested && !job.Completion.IsCompleted) job.Cancel();
 var final = await job.Completion;
 clock.Stop();
 await quit.CancelAsync();
@@ -142,22 +154,22 @@ IRenderable Render(EngineSnapshot snapshot, int sel, TimeSpan elapsed, bool fini
     table.AddColumn(new TableColumn("Destino").NoWrap());
     table.AddColumn(new TableColumn("Modo").NoWrap());
     table.AddColumn(new TableColumn("Progreso").NoWrap());
-    table.AddColumn(new TableColumn("%").RightAligned());
-    table.AddColumn(new TableColumn("Velocidad").RightAligned());
-    table.AddColumn(new TableColumn("ETA").RightAligned());
-    table.AddColumn(new TableColumn("Ficheros").RightAligned());
+    table.AddColumn(new TableColumn("%").RightAligned().NoWrap());
+    table.AddColumn(new TableColumn("Velocidad").RightAligned().NoWrap());
+    table.AddColumn(new TableColumn("ETA").RightAligned().NoWrap());
+    table.AddColumn(new TableColumn("Ficheros").RightAligned().NoWrap());
     table.AddColumn(new TableColumn("Ahora").NoWrap());
 
     for (var i = 0; i < snapshot.Targets.Count; i++)
     {
         var t = snapshot.Targets[i];
-        var done = t.FilesTotal > 0 && t.FilesDone == t.FilesTotal;
+        var done = t.Running.Count == 0 && t.FilesDone == t.FilesTotal && t.FilesTotal + t.FilesSkipped + t.FilesFailed > 0;
         var color = t.IsPaused ? "grey" : t.FilesFailed > 0 ? "yellow" : done ? "green" : "deepskyblue1";
         var state = t.IsPaused ? "[grey]‖[/]" : done ? "[green]✓[/]" : $"[{color}]●[/]";
         var current = t.Running.FirstOrDefault();
         table.AddRow(
             new Markup(i == sel ? "[bold deepskyblue1]›[/]" : " "),
-            new Markup($"{state} {Markup.Escape(Short(Name(t.Root), 18))}"),
+            new Markup($"{state} {Markup.Escape(Short(Name(t.Root), 24))}"),
             new Markup(t.IsIsolated ? "[mediumpurple2]aislado[/]" : "[grey]compartido[/]"),
             new Markup(Bar(t.Percent, 18, color)),
             new Markup($"{t.Percent,5:0.0}"),
@@ -187,6 +199,7 @@ void PrintSummary(EngineSnapshot snapshot, JobResult result, TimeSpan elapsed)
     table.AddColumn("Destino");
     table.AddColumn("Modo");
     table.AddColumn(new TableColumn("Copiado").RightAligned());
+    table.AddColumn(new TableColumn("Terminó").RightAligned());
     table.AddColumn(new TableColumn("Media").RightAligned());
     foreach (var t in snapshot.Targets)
     {
@@ -194,12 +207,21 @@ void PrintSummary(EngineSnapshot snapshot, JobResult result, TimeSpan elapsed)
             Markup.Escape(Short(t.Root, 40)),
             t.IsIsolated ? "aislado" : "compartido",
             Size(t.BytesDone),
-            Speed(elapsed.TotalSeconds > 0 ? t.BytesDone / elapsed.TotalSeconds : 0));
+            finishedAt.TryGetValue(t.Id, out var end) ? $"{end:mm\\:ss\\.f}" : "—",
+            Speed(end.TotalSeconds > 0 ? t.BytesDone / end.TotalSeconds : 0));
     }
     AnsiConsole.Write(table);
     AnsiConsole.MarkupLineInterpolated(
         $"[bold]{result.Completed}[/] copiados, {result.Skipped} omitidos, [red]{result.Failed}[/] fallidos, {result.Cancelled} cancelados en {elapsed:hh\\:mm\\:ss\\.f}.");
 }
+
+static int TargetOf(CopyEvent e) => e switch
+{
+    FileCompleted c => c.Transfer.TargetId,
+    FileFailed f => f.Transfer.TargetId,
+    FileCancelled x => x.Transfer.TargetId,
+    _ => 0,
+};
 
 static string? Describe(CopyEvent e) => e switch
 {
@@ -227,7 +249,14 @@ static string Size(long bytes) => bytes switch
 
 static string Speed(double bytesPerSecond) => bytesPerSecond <= 0 ? "[grey]—[/]" : $"{Size((long)bytesPerSecond)}/s";
 
-static string Name(string root) => Path.GetFileName(root) is { Length: > 0 } name ? name : root;
+// Carpeta y su padre ("@LEX_1TB/xcopy-prueba"), para distinguir destinos con el mismo nombre.
+static string Name(string root)
+{
+    var name = Path.GetFileName(root);
+    if (name.Length == 0) return root;
+    var parent = Path.GetFileName(Path.GetDirectoryName(root) ?? "");
+    return parent.Length == 0 ? name : $"{parent}/{name}";
+}
 
 static string Short(string text, int max) => text.Length <= max ? text : "…" + text[^(max - 1)..];
 
