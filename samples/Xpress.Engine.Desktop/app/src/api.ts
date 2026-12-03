@@ -68,6 +68,9 @@ export interface TargetView {
   /** Escribe sin la caché del sistema (discos internos y red, como el Copier). */
   unbuffered: boolean;
   filesRecopying: number;
+  /** Lo que avanza la barra (incluye las recopias); bytesDone/bytesTotal es lo entregado, lo que cuenta. */
+  progressDone: number;
+  progressTotal: number;
   filesCancelled: number;
   filesCancelledRecent: number;
   elapsedSeconds: number;

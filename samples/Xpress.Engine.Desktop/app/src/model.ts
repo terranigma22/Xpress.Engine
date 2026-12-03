@@ -67,6 +67,23 @@ export const matches = (t: TargetView, f: DeviceFilter, reading: ReadonlySet<num
   || (!!f.readers && reading.has(t.id))
   || (!!f.writers && isWriter(t));
 
+/**
+ * Lo que se ve avanzar, igual que la barra. Una recopia (un fichero ya entregado que se vuelve a
+ * tirar, por ejemplo porque se borró en el dispositivo) vuelve a contar como por copiar: copiar 6,
+ * borrarlos y volver a tirarlos va de 0/6 a 6/6, como la primera vez.
+ */
+export const shownBytes = (t: TargetView) =>
+  t.progressTotal > 0 ? { done: t.progressDone, total: t.progressTotal } : { done: t.bytesDone, total: t.bytesTotal };
+export const shownFiles = (t: TargetView) =>
+  ({ done: Math.max(0, t.filesDone - t.filesRecopying), total: t.filesTotal });
+
+/** Mientras se recopia, lo entregado (lo que cuenta) no baja: se explica en el tooltip. */
+export function deliveredTip(t: TargetView): string | undefined {
+  if (t.filesRecopying === 0) return undefined;
+  return `Se vuelven a copiar ${t.filesRecopying} ${t.filesRecopying === 1 ? 'fichero ya entregado' : 'ficheros ya entregados'}: no cuentan de nuevo\n`
+    + `Entregado: ${formatBytes(t.bytesDone)} de ${formatBytes(t.bytesTotal)} · ${t.filesDone} de ${t.filesTotal} ficheros`;
+}
+
 /** Lo que pasa ahora en el destino, en una línea corta. */
 export function nowText(t: TargetView): string {
   if (t.state === 'off') return 'Desconectado: su trabajo espera';
@@ -120,7 +137,8 @@ export function deviceTip(t: TargetView): string {
   const lines = [
     [stateLabel[t.state], t.device ? kindLabel(t.device.kind).toLowerCase() : '', t.mode === 'shared' ? 'compartido' : 'aislado',
       t.unbuffered ? 'sin búfer' : 'con búfer'].filter(Boolean).join(' · '),
-    t.bytesTotal > 0 ? `${formatBytes(t.bytesDone)} de ${formatBytes(t.bytesTotal)} · ${t.filesDone} de ${t.filesTotal} ficheros` : '',
+    t.bytesTotal > 0 ? `Entregado: ${formatBytes(t.bytesDone)} de ${formatBytes(t.bytesTotal)} · ${t.filesDone} de ${t.filesTotal} ficheros` : '',
+    t.filesRecopied || t.filesRecopying ? `Recopias: ${t.filesRecopied} hechas${t.filesRecopying ? `, ${t.filesRecopying} pendientes` : ''}` : '',
     t.filesSkipped ? `${t.filesSkipped} ya estaban` : '',
     t.filesFailed ? `${t.filesFailed} fallaron` : '',
     t.filesCancelled ? `${t.filesCancelled} cancelados en la sesión` : '',

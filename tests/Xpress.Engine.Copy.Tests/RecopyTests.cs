@@ -189,7 +189,9 @@ public sealed class RecopyTests
         await job.WhenPlanned.WaitAsync(Timeout, Ct);
 
         var waiting = engine.GetSnapshot().Targets.Single();
-        Assert.Equal(50, waiting.Percent, precision: 1);      // el % baja: hay trabajo otra vez
+        // Borrados y tirados otra vez: se ve como una copia nueva de esos 2 (0 % y 0 de 2 MB).
+        Assert.Equal(0, waiting.Percent, precision: 1);
+        Assert.Equal((0L, 2L * 1024 * 1024), (waiting.ProgressDone, waiting.ProgressTotal));
         Assert.Equal(2, waiting.FilesRecopying);
         Assert.Equal(2, waiting.FilesDone);                    // lo entregado no cambia
         Assert.Equal(2 * 1024 * 1024, waiting.BytesTotal);

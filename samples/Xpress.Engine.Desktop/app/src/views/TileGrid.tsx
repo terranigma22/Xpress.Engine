@@ -1,7 +1,7 @@
 import { NowFile } from '../FileRing';
 import { formatEta, formatSpeed } from '../api';
 import { StructureTag } from './StructureTag';
-import { deviceName, itemClass, itemProps, nowText, deviceTip, stateColor, stateLabel, type ViewProps } from '../model';
+import { deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, stateLabel, type ViewProps } from '../model';
 
 /** Casilleros: una ficha por dispositivo, para ver muchos a la vez. */
 export function TileGrid(p: ViewProps) {
@@ -25,7 +25,7 @@ export function TileGrid(p: ViewProps) {
             <div className="tfoot">
               {dropping ? <span className="acc">Soltar aquí</span> : <>
                 <span>{t.state === 'copy' ? formatSpeed(t.speed) : t.state === 'done' || t.state === 'idle' ? '' : stateLabel[t.state]}</span>
-                <span>{t.state === 'copy' ? formatEta(t.etaSeconds) : t.filesTotal ? `${t.filesDone}/${t.filesTotal}` : ''}</span>
+                <span>{t.state === 'copy' ? formatEta(t.etaSeconds) : t.filesTotal ? `${shownFiles(t).done}/${shownFiles(t).total}` : ''}</span>
               </>}
             </div>
             {t.state === 'copy' && !t.current && <div className="tnow">{nowText(t)}</div>}

@@ -231,7 +231,9 @@ app.MapGet("/api/snapshot", () =>
         sessionBytes = targets.Sum(t => t.BytesDone),
         sessionFiles = targets.Sum(t => t.FilesDone),
         // La barra general es progreso (incluye recopias); los totales de la sesión, lo entregado.
-        sessionPercent = targets.Sum(t => t.ProgressTotal) is var all and > 0 ? Math.Round(100.0 * targets.Sum(t => t.ProgressDone) / all, 1) : 0,
+        // Con algo aún abierto no llega a 100 (como el % de cada destino).
+        sessionPercent = targets.Sum(t => t.ProgressTotal) is var all and > 0
+            ? Math.Round(Math.Min(100.0 * targets.Sum(t => t.ProgressDone) / all, targets.Any(t => t.State is "copy" or "queued") ? 99.9 : 100), 1) : 0,
         startedAt,
     };
 });

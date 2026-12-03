@@ -87,12 +87,21 @@ public sealed record TargetSnapshot(
     // FilesCancelled: cancelados en la sesión. FilesCancelledRecent: cancelados desde la última tirada
     // (mientras haya, el destino está «cancelado» y su % no llega a 100).
     // BytesDone/BytesTotal: lo entregado (estadísticas y cobros). ProgressDone/ProgressTotal: lo que
-    // se ve avanzar, que además incluye las recopias. El % sale del progreso.
+    // se ve avanzar: una recopia pendiente vuelve a contar como por copiar. El % sale del progreso.
     // CurrentBytesPerSecond: velocidad instantánea; salta mucho con la caché del sistema.
-    public double Percent =>
-        ProgressTotal > 0 ? 100.0 * ProgressDone / ProgressTotal
-        : BytesTotal > 0 ? 100.0 * BytesDone / BytesTotal
-        : FilesTotal == FilesDone && FilesRecopying == 0 && FilesCancelledRecent == 0 ? 100 : 0;
+    // Con algo aún por terminar nunca llega a 100: el último fichero puede estar escrito entero y
+    // aún volcándose al disco y renombrándose.
+    public double Percent
+    {
+        get
+        {
+            var percent = ProgressTotal > 0 ? 100.0 * ProgressDone / ProgressTotal
+                : BytesTotal > 0 ? 100.0 * BytesDone / BytesTotal
+                : FilesTotal == FilesDone && FilesRecopying == 0 && FilesCancelledRecent == 0 ? 100 : 0;
+            var open = FilesDone < FilesTotal || FilesRecopying > 0 || Running.Count > 0;
+            return open ? Math.Min(percent, 99.9) : percent;
+        }
+    }
 }
 
 /// <summary>Un fichero en curso hacia un destino.</summary>

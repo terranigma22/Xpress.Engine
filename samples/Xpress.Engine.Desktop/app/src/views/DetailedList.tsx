@@ -2,7 +2,7 @@ import { formatBytes, formatClock, formatEta, formatSpeed } from '../api';
 import { Icon } from '../icons';
 import { NowFile } from '../FileRing';
 import { StructureTag } from './StructureTag';
-import { deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, stateColor, type ViewProps } from '../model';
+import { deliveredTip, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownBytes, shownFiles, stateColor, type ViewProps } from '../model';
 
 /** Dos líneas por dispositivo, como el Copier y el Converter. */
 export function DetailedList(p: ViewProps) {
@@ -12,6 +12,8 @@ export function DetailedList(p: ViewProps) {
         const color = stateColor[t.state];
         const dropping = p.dropIds?.includes(t.id);
         const worked = t.bytesTotal > 0 || t.filesTotal > 0;   // sin trabajo aún: nada de ceros
+        const bytes = shownBytes(t);
+        const files = shownFiles(t);
         return (
           <div key={t.id} role="option" className={itemClass(t, p, 'drow')} {...itemProps(t, p)}>
             <span className="dicon" style={{ color }}><Icon name={deviceIcon(t)} size={18} /></span>
@@ -24,8 +26,8 @@ export function DetailedList(p: ViewProps) {
               <div className="l2">
                 {worked && <>
                   <span className="pct" style={{ color }}>{Math.floor(t.percent)}%</span>
-                  <span>{formatBytes(t.bytesDone)}/{formatBytes(t.bytesTotal)}</span>
-                  <span>{t.filesDone}/{t.filesTotal}</span>
+                  <span data-tip={deliveredTip(t)}>{formatBytes(bytes.done)}/{formatBytes(bytes.total)}</span>
+                  <span data-tip={deliveredTip(t)}>{files.done}/{files.total}</span>
                   <span data-tip="Tiempo trabajando">{formatClock(t.elapsedSeconds)}</span>
                 </>}
                 {!(t.state === 'copy' && t.current && !dropping) &&

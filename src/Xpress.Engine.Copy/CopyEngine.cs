@@ -190,12 +190,13 @@ public sealed class CopyEngine : IAsyncDisposable
             var targets = _targets.Select(t =>
             {
                 var done = t.CompletedBytes + t.RunningBytes;
-                // Las recopias no suman a lo entregado (no son entregas nuevas), pero sí al progreso que
-                // se ve y al tiempo que queda: volver a tirar baja el % y lo sube hasta 100 de nuevo.
+                // Una recopia reemplaza al fichero ya entregado: no suma a lo entregado (no es una entrega
+                // nueva), pero en lo que se ve vuelve a estar por copiar. Copiar 6, borrarlos y volver a
+                // tirarlos se ve como una copia normal: de 0 a 6, no de 6 a 12.
                 var repeatWritten = t.Running.Where(r => r.Repeat).Sum(r => r.BytesWritten);
-                var progressDone = done + t.RecopiedBytes + repeatWritten;
                 // Lo cancelado desde la última tirada sigue en el total: cancelar no se ve como «100 %».
-                var progressTotal = t.TotalBytes + t.RecopiedBytes + t.RepeatBytesOpen + t.CancelledRecentBytes;
+                var progressTotal = t.TotalBytes + t.CancelledRecentBytes;
+                var progressDone = Math.Clamp(done - t.RepeatBytesOpen + repeatWritten, 0, progressTotal);
                 var remaining = Math.Max(0, t.TotalBytes - done) + Math.Max(0, t.RepeatBytesOpen - repeatWritten);
                 // La ETA sale de la media, no de la instantánea: así no salta con la caché del sistema.
                 TimeSpan? eta = t.AverageSpeed > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.AverageSpeed) : null;
