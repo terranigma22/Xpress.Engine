@@ -19,7 +19,29 @@ public abstract record CopyEvent
 }
 
 public sealed record FileStarted(TransferInfo Transfer) : CopyEvent;
-public sealed record FileCompleted(TransferInfo Transfer) : CopyEvent;
+/// <param name="Transfer">El fichero y su destino.</param>
+/// <param name="Repeat">
+/// Ya se había entregado a este destino en la sesión (lo borraron en el dispositivo y se volvió a
+/// tirar): se copió otra vez, pero no es una entrega nueva y no debe contarse ni cobrarse.
+/// </param>
+public sealed record FileCompleted(TransferInfo Transfer, bool Repeat = false) : CopyEvent;
+
+/// <summary>Un fichero entregado a un destino en la sesión (una entrada por fichero, nunca repetida).</summary>
+/// <param name="RelativePath">Ruta dentro del destino (la clave: una entrada por ruta).</param>
+/// <param name="SourcePath">Ruta del origen en la última copia.</param>
+/// <param name="Length">Tamaño en bytes.</param>
+/// <param name="SourceLastWriteUtc">Fecha del origen: si cambia, es contenido nuevo y cuenta como entrega nueva.</param>
+/// <param name="FirstCopiedUtc">Primera vez que se entregó.</param>
+/// <param name="LastCopiedUtc">Última vez que se copió.</param>
+/// <param name="Copies">Veces que se copió: más de 1 si se volvió a tirar tras borrarlo en el dispositivo.</param>
+public sealed record DeliveredFile(
+    string RelativePath,
+    string SourcePath,
+    long Length,
+    DateTime SourceLastWriteUtc,
+    DateTime FirstCopiedUtc,
+    DateTime LastCopiedUtc,
+    int Copies);
 public sealed record FileSkipped(TransferInfo Transfer, string Reason) : CopyEvent;
 
 /// <summary>Falló un intento y se volverá a copiar el fichero entero.</summary>

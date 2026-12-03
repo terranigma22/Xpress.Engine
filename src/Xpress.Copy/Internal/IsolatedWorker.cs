@@ -111,6 +111,7 @@ internal sealed class IsolatedWorker
                 catch { block.Release(); throw; }
                 offset += block.Length;
             }
+            source.Dispose();   // leído: se suelta el origen antes de esperar a que termine de escribirse
 
             // Si el origen cambió mientras se leía, este intento no vale.
             Planner.EnsureUnchanged(file);

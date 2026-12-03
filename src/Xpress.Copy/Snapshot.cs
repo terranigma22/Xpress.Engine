@@ -23,9 +23,11 @@ public sealed record TargetSnapshot(
     double BytesPerSecond,
     double CurrentBytesPerSecond,
     TimeSpan? Eta,
-    IReadOnlyList<RunningFile> Running)
+    IReadOnlyList<RunningFile> Running,
+    int FilesRecopied = 0)
 {
     // BytesPerSecond: velocidad media real (la que conviene mostrar; la ETA sale de ella).
+    // FilesRecopied: ficheros ya entregados que se volvieron a copiar; no suman en Files*/Bytes*.
     // CurrentBytesPerSecond: velocidad instantánea; salta mucho con la caché del sistema.
     public double Percent => BytesTotal == 0 ? (FilesTotal == FilesDone ? 100 : 0) : 100.0 * BytesDone / BytesTotal;
 }

@@ -156,6 +156,9 @@ internal sealed class SharedReader
         }
         finally
         {
+            // Leído (o fallido): el origen se suelta ya, sin esperar al destino más lento,
+            // para no tenerlo bloqueado mientras una memoria lenta termina de escribir.
+            source.Dispose();
             foreach (var lane in lanes) lane.Channel.Writer.TryComplete();
             _step = "esperando carriles " + string.Join(",", lanes.Select(l => $"T{l.Transfer.Id}:{l.Task.Status}"));
             await WaitLanesAsync(lanes).ConfigureAwait(false);
@@ -164,7 +167,6 @@ internal sealed class SharedReader
                 lane.DrainAndRelease();
                 lane.Dispose();
             }
-            source.Dispose();
         }
     }
 

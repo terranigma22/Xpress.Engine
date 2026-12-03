@@ -34,6 +34,9 @@ internal sealed class Transfer
     public TransferInfo Info => new(Id, Job.Id, Target.Id, File.FullPath, DestinationPath, File.Length);
 
     public TransferState State { get; set; } = TransferState.Pending;
+
+    /// <summary>Ya se entregó a este destino en la sesión: se copia, pero no cuenta. Bajo <see cref="CopyEngine.Sync"/>.</summary>
+    public bool Repeat { get; set; }
     public int Attempts { get; set; }
 
     /// <summary>Está en la cola de su lector. Falso mientras espera un reintento.</summary>

@@ -89,7 +89,30 @@ public sealed class Target
     internal List<(string Relative, long Length)> CompletedSample { get; } = [];
 
     /// <summary>Le queda trabajo pendiente o en curso. Bajo Sync.</summary>
-    internal bool HasOpenWork => FilesDone < FilesTotal || Running.Count > 0;
+    internal bool HasOpenWork => FilesDone < FilesTotal || RepeatsOpen > 0 || Running.Count > 0;
+
+    /// <summary>
+    /// Lo entregado en esta sesión, por ruta dentro del destino. Nunca se borra mientras el destino
+    /// exista: si un fichero vuelve a entrar (lo borraron en el dispositivo), se copia y se
+    /// actualiza su registro, pero no cuenta como copia nueva. Bajo Sync.
+    /// </summary>
+    internal Dictionary<string, DeliveredFile> Delivered { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Recopias (ficheros ya entregados que se vuelven a copiar) pendientes o en curso. Bajo Sync.</summary>
+    internal int RepeatsOpen { get; set; }
+    /// <summary>Bytes de las recopias pendientes o en curso (solo para la ETA). Bajo Sync.</summary>
+    internal long RepeatBytesOpen { get; set; }
+    /// <summary>Recopias terminadas en la sesión. Bajo Sync.</summary>
+    internal int FilesRecopied { get; set; }
+
+    /// <summary>
+    /// Lo entregado a este destino en la sesión: cada fichero una sola vez, con cuántas veces se
+    /// copió. Es la base para estadísticas y cobros.
+    /// </summary>
+    public IReadOnlyList<DeliveredFile> GetDelivered()
+    {
+        lock (_engine.Sync) return [.. Delivered.Values];
+    }
 
     /// <summary>Escritor aislado temporal: existe solo mientras este destino tiene trabajo. Bajo Sync.</summary>
     internal IsolatedWorker? Isolated { get; set; }

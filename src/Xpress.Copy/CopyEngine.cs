@@ -183,13 +183,16 @@ public sealed class CopyEngine : IAsyncDisposable
             var targets = _targets.Select(t =>
             {
                 var done = t.CompletedBytes + t.RunningBytes;
-                var remaining = Math.Max(0, t.TotalBytes - done);
+                // Las recopias no suman al progreso (no son entregas nuevas), pero sí al tiempo que queda.
+                var repeatWritten = t.Running.Where(r => r.Repeat).Sum(r => r.BytesWritten);
+                var remaining = Math.Max(0, t.TotalBytes - done) + Math.Max(0, t.RepeatBytesOpen - repeatWritten);
                 // La ETA sale de la media, no de la instantánea: así no salta con la caché del sistema.
                 TimeSpan? eta = t.AverageSpeed > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.AverageSpeed) : null;
                 return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.IsConnected, t.Priority,
                     done, t.TotalBytes, t.FilesDone, t.FilesTotal, t.FilesFailed, t.FilesSkipped,
                     t.AverageSpeed, t.CurrentSpeed, eta,
-                    [.. t.Running.Select(r => new RunningFile(r.Id, r.File.RelativePath, r.BytesWritten, r.File.Length))]);
+                    [.. t.Running.Select(r => new RunningFile(r.Id, r.File.RelativePath, r.BytesWritten, r.File.Length))],
+                    t.FilesRecopied);
             }).ToList();
             return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity, [.. _readers.Keys]);
         }
@@ -320,8 +323,8 @@ public sealed class CopyEngine : IAsyncDisposable
                     else
                     {
                         reserved += file.Length;
-                        target.TotalBytes += file.Length;
-                        target.FilesTotal++;
+                        t.Repeat = IsDelivered(target, file);
+                        Count(t, +1);
                         job.Open++;
                         _transfers[t.Id] = t;
                         _activeDestinations[destination] = t;
@@ -380,8 +383,11 @@ public sealed class CopyEngine : IAsyncDisposable
         var fresh = Planner.Refresh(t.File);
         lock (Sync)
         {
-            t.Target.TotalBytes += fresh.Length - t.File.Length;
+            Count(t, -1);
             t.File = fresh;
+            // Si el origen cambió, ya no es el mismo fichero entregado: es contenido nuevo y cuenta.
+            if (t.Repeat && !IsDelivered(t.Target, fresh)) t.Repeat = false;
+            Count(t, +1);
         }
         return fresh;
     }
@@ -389,7 +395,7 @@ public sealed class CopyEngine : IAsyncDisposable
     internal void OnProgress(Transfer t, int bytes)
     {
         t.AddBytes(bytes);
-        t.Target.AddRunningBytes(bytes);
+        if (!t.Repeat) t.Target.AddRunningBytes(bytes);
         t.Target.AddWritten(bytes);
     }
 
@@ -400,14 +406,23 @@ public sealed class CopyEngine : IAsyncDisposable
         {
             LeaveRunning(t);
             t.State = TransferState.Completed;
-            t.Target.CompletedBytes += t.File.Length;
-            t.Target.FilesDone++;
+            if (t.Repeat)
+            {
+                Count(t, -1);   // una recopia no es una entrega nueva: sale de lo abierto y no suma
+                t.Target.FilesRecopied++;
+            }
+            else
+            {
+                t.Target.CompletedBytes += t.File.Length;
+                t.Target.FilesDone++;
+            }
+            Deliver(t);
             t.Job.Open--;
             var sample = t.Target.CompletedSample;
             sample.Add((Path.GetRelativePath(t.Target.Root, t.DestinationPath), t.File.Length));
             if (sample.Count > 20) sample.RemoveAt(0);
             Forget(t);
-            _hub.Publish(new FileCompleted(t.Info));
+            _hub.Publish(new FileCompleted(t.Info, t.Repeat));
             idle = !t.Target.HasOpenWork;
             if (!idle) t.Job.TryFinish(_hub);
         }
@@ -426,8 +441,7 @@ public sealed class CopyEngine : IAsyncDisposable
             if (t.State == TransferState.Running) LeaveRunning(t);
             if (t.Queued) Dequeue(t);
             t.State = TransferState.Cancelled;
-            t.Target.TotalBytes -= t.File.Length;
-            t.Target.FilesTotal--;
+            Count(t, -1);
             t.Job.Open--;
             Forget(t);
             _hub.Publish(new FileCancelled(t.Info));
@@ -488,8 +502,7 @@ public sealed class CopyEngine : IAsyncDisposable
             }
             else
             {
-                t.Target.TotalBytes -= t.File.Length;
-                t.Target.FilesTotal--;
+                Count(t, -1);
                 FailForGood(t, permanent ?? error.Message, countAsOpen: true);
             }
         }
@@ -814,7 +827,41 @@ public sealed class CopyEngine : IAsyncDisposable
     private void LeaveRunning(Transfer t)
     {
         t.Target.Running.Remove(t);
-        t.Target.AddRunningBytes(-t.ResetBytes());
+        var written = t.ResetBytes();
+        if (!t.Repeat) t.Target.AddRunningBytes(-written);
+    }
+
+    /// <summary>
+    /// Suma (+1) o quita (−1) un fichero abierto de los contadores de su destino. Una recopia va
+    /// aparte: no es una entrega nueva. Bajo <see cref="Sync"/>.
+    /// </summary>
+    private static void Count(Transfer t, int sign)
+    {
+        if (t.Repeat)
+        {
+            t.Target.RepeatsOpen += sign;
+            t.Target.RepeatBytesOpen += sign * t.File.Length;
+        }
+        else
+        {
+            t.Target.FilesTotal += sign;
+            t.Target.TotalBytes += sign * t.File.Length;
+        }
+    }
+
+    /// <summary>¿Este mismo fichero (ruta, tamaño y fecha del origen) ya se entregó a ese destino? Bajo <see cref="Sync"/>.</summary>
+    private static bool IsDelivered(Target target, SourceFile file) =>
+        target.Delivered.TryGetValue(file.RelativePath, out var d)
+        && d.Length == file.Length && d.SourceLastWriteUtc == file.LastWriteUtc;
+
+    /// <summary>Anota la entrega: nueva, o una copia más de una ya entregada. Bajo <see cref="Sync"/>.</summary>
+    private static void Deliver(Transfer t)
+    {
+        var now = DateTime.UtcNow;
+        var f = t.File;
+        t.Target.Delivered[f.RelativePath] = t.Repeat && t.Target.Delivered.TryGetValue(f.RelativePath, out var d)
+            ? d with { LastCopiedUtc = now, Copies = d.Copies + 1 }
+            : new DeliveredFile(f.RelativePath, f.FullPath, f.Length, f.LastWriteUtc, now, now, 1);
     }
 
     private void Skip(Transfer t, string reason)
