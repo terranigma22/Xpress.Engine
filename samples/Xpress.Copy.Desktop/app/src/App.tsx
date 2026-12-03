@@ -1,14 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, formatBytes, formatRam, formatEta, formatSpeed, type Device, type FeedItem, type Snapshot, type TargetState, type TargetView } from './api';
+import { api, formatBytes, formatRam, type AppSettings, type Device, type FeedItem, type Snapshot } from './api';
 import { Icon } from './icons';
+import { Confirm } from './Confirm';
+import { FilterSelect } from './FilterSelect';
+import { StructureButtons } from './StructureButtons';
+import { Tooltip } from './Tooltip';
+import { categoryOf, deviceName, matches, noFilter, structureOf, type DeviceFilter, type ViewKind, type ViewProps } from './model';
+import { CompactList } from './views/CompactList';
+import { DetailedList } from './views/DetailedList';
+import { LogView } from './views/LogView';
+import { SettingsView } from './views/SettingsView';
+import { TileGrid } from './views/TileGrid';
 
-const stateLabel: Record<TargetState, string> = {
-  copy: 'Copiando', off: 'Desconectado', done: 'Terminado', paused: 'En pausa', queued: 'En cola', idle: 'Libre',
-};
-const stateColor: Record<TargetState, string> = {
-  copy: 'var(--accent)', off: 'var(--bad)', done: 'var(--ok)', paused: 'var(--warn)', queued: 'var(--info)', idle: 'var(--mute)',
-};
-const filters: TargetState[] = ['copy', 'queued', 'paused', 'off', 'done'];
+type Action = 'pause' | 'resume' | 'cancel' | 'priority';
+type Page = 'targets' | 'log' | 'settings';
+
+const views: { kind: ViewKind; icon: 'rows' | 'list' | 'grid'; label: string }[] = [
+  { kind: 'detailed', icon: 'rows', label: 'Detallada' },
+  { kind: 'compact', icon: 'list', label: 'Compacta' },
+  { kind: 'tiles', icon: 'grid', label: 'Casilleros' },
+];
 
 function usePoll<T>(load: () => Promise<T>, ms: number): [T | undefined, boolean] {
   const [value, setValue] = useState<T>();
@@ -26,48 +37,55 @@ function usePoll<T>(load: () => Promise<T>, ms: number): [T | undefined, boolean
   return [value, online];
 }
 
-function subtitle(t: TargetView): string {
-  const mode = t.mode === 'shared' ? 'Compartido' : 'Aislado';
-  if (t.state === 'off') return `${mode} · Desconectado: su trabajo espera`;
-  if (t.state === 'paused') return `${mode} · En pausa`;
-  if (t.now.length > 0) return `${mode} · ${t.now.map(n => n.name).join(', ')}`;
-  if (t.state === 'queued') return `${mode} · En cola: ${t.filesTotal - t.filesDone} ficheros`;
-  if (t.state === 'done') return `${mode} · Terminado${t.filesSkipped ? ` · ${t.filesSkipped} ya estaban` : ''}${t.filesRecopied ? ` · ${t.filesRecopied} recopiados` : ''}${t.filesFailed ? ` · ${t.filesFailed} fallaron` : ''}`;
-  return `${mode} · Sin trabajo`;
-}
-
-type Action = 'pause' | 'resume' | 'cancel' | 'priority';
-
 export default function App() {
   const [snapshot, online] = usePoll<Snapshot>(api.snapshot, 400);
   const [devices] = usePoll<Device[]>(api.devices, 1500);
   const [feed, setFeed] = useState<FeedItem[]>([]);
-  const [logOpen, setLogOpen] = useState(false);
-  const [seenBad, setSeenBad] = useState(0);
+  const [page, setPage] = useState<Page>('targets');
+  const [view, setView] = useState<ViewKind>(() => (localStorage.getItem('view') as ViewKind) || 'detailed');
   const [selection, setSelection] = useState<number[]>([]);
   const [anchor, setAnchor] = useState<number>();
-  const [filter, setFilter] = useState<TargetState>();
+  const [filter, setFilter] = useState<DeviceFilter>(() => {
+    try { return { ...noFilter, ...JSON.parse(localStorage.getItem('filter') ?? '{}') }; } catch { return noFilter; }
+  });
   const [query, setQuery] = useState('');
-  const [dense, setDense] = useState(false);
-  const [folder, setFolder] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>();
+  // «Ficheros» forzado en la próxima tirada (el clic derecho del Copier). También vale tener Alt pulsada.
+  const [onlyNext, setOnlyNext] = useState(false);
+  const onlyNextRef = useRef(false);
+  const altRef = useRef(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [seenBad, setSeenBad] = useState(0);
   const [drag, setDrag] = useState<{ over?: number } | null>(null);
   const [error, setError] = useState<string>();
+  const [ask, setAsk] = useState<{ ids: number[] } | null>(null);
   const lastSeq = useRef(0);
 
-  // Registro: pide solo lo nuevo.
   useEffect(() => {
     const id = setInterval(async () => {
       try {
         const items = await api.events(lastSeq.current);
         if (items.length === 0) return;
         lastSeq.current = items[items.length - 1].seq;
-        setFeed(prev => [...items.reverse(), ...prev].slice(0, 200));
+        setFeed(prev => [...items.reverse(), ...prev].slice(0, 300));
       } catch { /* el servidor aún no está */ }
     }, 500);
     return () => clearInterval(id);
   }, []);
 
-  useEffect(() => { api.settings().then(s => setFolder(s.folder)).catch(() => {}); }, []);
+  useEffect(() => { api.settings().then(setSettings).catch(() => {}); }, []);
+  useEffect(() => { onlyNextRef.current = onlyNext; }, [onlyNext]);
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => { altRef.current = e.altKey; };
+    const reset = () => { altRef.current = false; };
+    window.addEventListener('keydown', keys);
+    window.addEventListener('keyup', keys);
+    window.addEventListener('blur', reset);
+    return () => { window.removeEventListener('keydown', keys); window.removeEventListener('keyup', keys); window.removeEventListener('blur', reset); };
+  }, []);
+  useEffect(() => { localStorage.setItem('view', view); }, [view]);
+  useEffect(() => { localStorage.setItem('filter', JSON.stringify(filter)); }, [filter]);
 
   const fail = useCallback((e: unknown) => {
     setError(e instanceof Error ? e.message : String(e));
@@ -75,10 +93,13 @@ export default function App() {
   }, []);
 
   const targets = useMemo(() => snapshot?.targets ?? [], [snapshot]);
+  const readers = useMemo(() => snapshot?.readers ?? [], [snapshot]);
+  const reading = useMemo(() => new Set(readers.flatMap(r => r.targetIds)), [readers]);
+  // Lectores que no son destino (por ejemplo, el disco del Mac): se ven aparte con el filtro «Lectores».
+  const readerOnly = readers.filter(r => r.targetIds.length === 0);
   const visible = targets.filter(t =>
-    (!filter || t.state === filter) && (!query || t.name.toLowerCase().includes(query.toLowerCase())));
+    matches(t, filter, reading) && (!query || t.name.toLowerCase().includes(query.toLowerCase())));
   const chosen = targets.filter(t => selection.includes(t.id));
-  const current = chosen.length === 1 ? chosen[0] : undefined;
 
   // Clic: uno solo. Cmd/Ctrl+clic: añade o quita. Mayús+clic: el rango desde el último.
   const select = (id: number, e: React.MouseEvent | React.KeyboardEvent) => {
@@ -95,47 +116,48 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === 'INPUT') return;
-      if (e.key === 'Escape') setSelection([]);
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setSelection(visibleRef.current.map(t => t.id)); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  // Con selección, todo va SOLO a la selección, se suelte donde se suelte.
-  // Sin selección: sobre una fila, solo a esa; fuera de las filas, a todos.
-  const dropTargets = (over: number | undefined, sel: number[]) =>
-    sel.length > 0 ? sel : over == null ? undefined : [over];
-
   const visibleRef = useRef(visible);
   const targetsRef = useRef(targets);
   const selectionRef = useRef(selection);
   useEffect(() => { visibleRef.current = visible; targetsRef.current = targets; selectionRef.current = selection; });
 
-  // Arrastrar desde el Finder: Tauri da las rutas reales y la posición del puntero.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).tagName === 'INPUT') return;
+      if (e.key === 'Escape') { setSelection([]); setMenu(null); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setSelection(visibleRef.current.map(t => t.id)); }
+    };
+    const close = () => setMenu(null);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('click', close);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('click', close); };
+  }, []);
+
+  // Con selección, todo va SOLO a la selección. Sin ella: sobre un destino, a ese; fuera, a todos.
+  const dropTargets = (over: number | undefined, sel: number[]) =>
+    sel.length > 0 ? sel : over == null ? undefined : [over];
+
   useEffect(() => {
     if (!('__TAURI_INTERNALS__' in window)) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
-    const rowAt = (x: number, y: number) => {
+    const itemAt = (x: number, y: number) => {
       const ratio = window.devicePixelRatio || 1;
-      const el = document.elementFromPoint(x / ratio, y / ratio);
-      const id = el?.closest('tr[data-id]')?.getAttribute('data-id');
+      const id = document.elementFromPoint(x / ratio, y / ratio)?.closest('[data-id]')?.getAttribute('data-id');
       return id ? Number(id) : undefined;
     };
     import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
       const off = await getCurrentWebview().onDragDropEvent(event => {
         const p = event.payload;
-        if (p.type === 'enter' || p.type === 'over') setDrag({ over: rowAt(p.position.x, p.position.y) });
+        if (p.type === 'enter' || p.type === 'over') setDrag({ over: itemAt(p.position.x, p.position.y) });
         else if (p.type === 'leave') setDrag(null);
         else if (p.type === 'drop') {
           setDrag(null);
-          const ids = dropTargets(rowAt(p.position.x, p.position.y), selectionRef.current);
+          const ids = dropTargets(itemAt(p.position.x, p.position.y), selectionRef.current);
           if (!ids && !targetsRef.current.some(t => t.isConnected)) { fail(new Error('No hay destinos conectados.')); return; }
-          api.copy(p.paths, ids).catch(fail);
+          const only = onlyNextRef.current || altRef.current;
+          api.copy(p.paths, ids, only).catch(fail);
+          if (onlyNextRef.current) setOnlyNext(false);   // vale para una sola tirada
         }
       });
       if (cancelled) off(); else unlisten = off;
@@ -143,168 +165,158 @@ export default function App() {
     return () => { cancelled = true; unlisten?.(); };
   }, [fail]);
 
-  const activate = (d: Device) => api.addTarget(d.root).then(r => setSelection([r.id])).catch(fail);
+  const run = (ids: number[], action: Action) =>
+    Promise.all(ids.map(id => api.targetAction(id, action))).catch(fail);
 
   const act = (ids: number[], action: Action) => {
-    if (action === 'cancel' && !confirm(ids.length === 1
-      ? '¿Cancelar todo lo pendiente de este destino?'
-      : `¿Cancelar todo lo pendiente de estos ${ids.length} destinos?`)) return;
-    Promise.all(ids.map(id => api.targetAction(id, action))).catch(fail);
+    setMenu(null);
+    if (action === 'cancel') { setAsk({ ids }); return; }   // cancelar se confirma antes
+    void run(ids, action);
   };
 
-  const saveFolder = () => api.saveSettings(folder).catch(fail);
+  const saveSettings = (change: Partial<AppSettings>) => {
+    if (settings) setSettings({ ...settings, ...change });   // se ve al instante
+    api.saveSettings(change).then(setSettings).catch(fail);
+  };
 
   const dropIds = drag ? dropTargets(drag.over, selection) : undefined;
-  const dropLabel = !drag ? '' : dropIds == null ? 'Soltar: a todos los destinos conectados'
-    : dropIds.length === 1 ? `Soltar: solo a ${targets.find(t => t.id === dropIds[0])?.name}`
+  const dropLabel = !drag ? '' : dropIds == null ? 'Soltar: a todos los destinos'
+    : dropIds.length === 1 ? `Soltar: solo a ${(n => n ? deviceName(n) : '')(targets.find(t => t.id === dropIds[0]))}`
     : `Soltar: a los ${dropIds.length} seleccionados`;
-  const dropAll = drag != null && dropIds == null;
+  const dropText = onlyNext ? `${dropLabel} · solo ficheros` : dropLabel;
   const badCount = feed.filter(f => f.level === 'bad').length;
-  const newBad = Math.max(0, badCount - seenBad);
-  const toggleLog = () => { setLogOpen(o => !o); setSeenBad(badCount); };
+  const newBad = page === 'log' ? 0 : Math.max(0, badCount - seenBad);
+  const goTo = (p: Page) => { setPage(p); if (p === 'log') setSeenBad(badCount); };
+  const allPaused = chosen.length > 0 && chosen.every(t => t.isPaused);
+  const scope = chosen.length === 0 ? 'todo' : chosen.length === 1 ? deviceName(chosen[0]) : `${chosen.length} seleccionados`;
+
+  const viewProps: ViewProps = {
+    targets: visible, selection, dropIds,
+    structureFor: t => {
+      if (!settings) return undefined;
+      const c = categoryOf(t.device?.kind);
+      const s = structureOf(settings[c.key]);
+      return { icon: s.icon, label: s.label, category: c.label };
+    },
+    onSelect: select,
+    onOpen: id => api.targetAction(id, 'open').catch(fail),
+    onMenu: (id, e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!selection.includes(id)) { setSelection([id]); setAnchor(id); }
+      setMenu({ x: Math.min(e.clientX, window.innerWidth - 190), y: Math.min(e.clientY, window.innerHeight - 140) });
+    },
+  };
 
   return (
-    <div className={`window${logOpen ? ' log-open' : ''}`}>
-      <header className="bar">
-        <span className="app">Xpress Copy</span>
-        <button className="tb" onClick={() => api.pauseAll().catch(fail)} disabled={targets.length === 0}><Icon name="pause" size={14} /><span>Pausar todo</span></button>
-        <button className="tb" onClick={() => api.resumeAll().catch(fail)} disabled={targets.length === 0}><Icon name="play" size={14} /><span>Continuar todo</span></button>
-        <span className="sep session" />
-        <span className="stat session">Sesión <b>{formatBytes(snapshot?.sessionBytes ?? 0)}</b> · <b>{snapshot?.sessionFiles ?? 0}</b> ficheros</span>
-        <span className="sep" />
-        <RamMeter snapshot={snapshot} />
-        <div className="search"><Icon name="search" size={14} /><input placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)} aria-label="Buscar destino" /></div>
-        <div className="dens" role="group" aria-label="Densidad">
-          <button aria-pressed={!dense} onClick={() => setDense(false)}>Normal</button>
-          <button aria-pressed={dense} onClick={() => setDense(true)}>Compacta</button>
-        </div>
-      </header>
+    <div className="window">
+      <nav className="rail" aria-label="Secciones">
+        <button className={page === 'targets' ? 'on' : ''} data-tip="Destinos" data-tip-right="" aria-label="Destinos" onClick={() => goTo('targets')}><Icon name="stack" size={17} /></button>
+        <button className={page === 'log' ? 'on' : ''} data-tip="Registro" data-tip-right="" aria-label="Registro" onClick={() => goTo('log')}>
+          <Icon name="history" size={17} />
+          {newBad > 0 && <span className="badge">{newBad}</span>}
+        </button>
+        <button className={page === 'settings' ? 'on' : ''} data-tip="Dispositivos" data-tip-right="" aria-label="Dispositivos" onClick={() => goTo('settings')}><Icon name="devices" size={17} /></button>
+        <span className="grow" />
+        {!online && <span className="offline" data-tip="Sin conexión con el engine" data-tip-right="" />}
+      </nav>
 
-      <div className="body">
-        <nav className="side" aria-label="Dispositivos y filtros">
-          <div>
-            <h2>Dispositivos conectados</h2>
-            {(devices ?? []).map(d => (
-              <div className="dev" key={d.root} title={d.root}>
-                <Icon name={d.isSystem || d.totalBytes >= 300e9 ? 'disk' : 'usb'} size={15} />
-                <div className="info"><span>{d.name}</span><small>{formatBytes(d.freeBytes)} libres{d.isSystem ? ' · carpeta personal' : ` · ${d.format}`}</small></div>
-                <button className="switch" role="switch" aria-checked={d.targetId != null} aria-label={`Usar ${d.name} como destino`}
-                  disabled={d.targetId != null} title={d.targetId != null ? 'Es destino' : 'Usar como destino'}
-                  onClick={() => activate(d)} />
-              </div>
-            ))}
-            <label className="field">Carpeta dentro de cada dispositivo
-              <input value={folder} onChange={e => setFolder(e.target.value)} onBlur={saveFolder}
-                onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
-            </label>
-          </div>
-          <div>
-            <h2>Destinos</h2>
-            <button className={filter ? 'f' : 'f on'} onClick={() => setFilter(undefined)}><Icon name="panel" size={15} />Todos<span className="n">{targets.length}</span></button>
-            {filters.map(s => (
-              <button key={s} className={filter === s ? 'f on' : 'f'} onClick={() => setFilter(filter === s ? undefined : s)}>
-                <span className="dot" style={{ background: stateColor[s] }} />{stateLabel[s]}
-                <span className="n">{targets.filter(t => t.state === s).length}</span>
-              </button>
-            ))}
-          </div>
-          <div>
-            <h2>Leyendo ahora</h2>
-            {(snapshot?.readers ?? []).length === 0 && <div className="empty">Ningún lector</div>}
-            {(snapshot?.readers ?? []).map(r => <div className="reader" key={r}><i />{r === '/' ? 'Disco del sistema' : r}</div>)}
-          </div>
-        </nav>
-
-        <main className="list" onClick={e => e.target === e.currentTarget && setSelection([])}>
-          <table className={dense ? 'dense' : ''} aria-label="Destinos" aria-multiselectable="true">
-            <colgroup><col style={{ width: 118 }} /><col /><col style={{ width: 160 }} /><col style={{ width: 90 }} /><col style={{ width: 68 }} /><col style={{ width: 76 }} /></colgroup>
-            <thead><tr><th>Estado</th><th>Destino</th><th>Progreso</th><th className="r">Media</th><th className="r">Quedan</th><th className="r">Ficheros</th></tr></thead>
-            <tbody>
-              {visible.map(t => (
-                <tr key={t.id} data-id={t.id} tabIndex={0} aria-selected={selection.includes(t.id)}
-                  className={`${selection.includes(t.id) ? 'sel' : ''}${dropIds?.includes(t.id) ? ' drop' : ''}`}
-                  onClick={e => select(t.id, e)} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), select(t.id, e))}>
-                  <td><span className="st"><span className="dot" style={{ background: stateColor[t.state] }} />{stateLabel[t.state]}</span></td>
-                  <td><div className="devc"><Icon name={t.mode === 'isolated' ? 'usb' : 'disk'} size={16} />
-                    <span>{t.name}<small>{dropIds?.includes(t.id) ? 'Soltar aquí' : subtitle(t)}</small></span></div></td>
-                  <td><div className="prog"><div className="track" style={{ ['--p' as string]: `${t.percent}%`, ['--c' as string]: stateColor[t.state] }}><i /></div>
-                    <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b></div></td>
-                  <td className="r">{formatSpeed(t.speed)}</td>
-                  <td className="r">{t.state === 'copy' ? formatEta(t.etaSeconds) : '—'}</td>
-                  <td className="r">{t.filesTotal ? `${t.filesDone}/${t.filesTotal}` : '—'}</td>
-                </tr>
+      <div className="main">
+        {page === 'targets' && <>
+          <header className="counters">
+            <span className="chip total" data-tip="Copiado en esta sesión"><b>{formatBytes(snapshot?.sessionBytes ?? 0)}</b></span>
+            <FilterSelect targets={targets} readers={readers.length} reading={reading} value={filter} onChange={setFilter} />
+            <span className="grow" />
+            {searching || query
+              ? <div className="search"><Icon name="search" size={13} />
+                  <input autoFocus placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
+                    onBlur={() => setSearching(false)} onKeyDown={e => e.key === 'Escape' && (setQuery(''), setSearching(false))} aria-label="Buscar destino" /></div>
+              : <button className="ib" data-tip="Buscar" aria-label="Buscar" onClick={() => setSearching(true)}><Icon name="search" size={15} /></button>}
+            <div className="views" role="group" aria-label="Vista">
+              {views.map(v => (
+                <button key={v.kind} aria-pressed={view === v.kind} data-tip={v.label} data-tip-end="" aria-label={v.label}
+                  onClick={() => setView(v.kind)}><Icon name={v.icon} size={14} /></button>
               ))}
-            </tbody>
-          </table>
-          {targets.length === 0 && (
-            <div className="blank"><Icon name="drag" size={28} />
-              <b>Conecta una memoria o un disco</b>
-              <span>Aparecerá aquí solo. Después arrastra ficheros o carpetas desde el Finder.</span>
             </div>
-          )}
-        </main>
+          </header>
 
-        <aside className="insp" aria-label="Detalle">
-          {current ? (
-            <>
-              <h2><Icon name={current.mode === 'isolated' ? 'usb' : 'disk'} size={18} /><span>{current.name}</span></h2>
-              <div className="sub">{current.root} · {current.mode === 'shared' ? 'compartido' : 'aislado'}</div>
-              <div className="bigbar"><i style={{ width: `${current.percent}%`, background: stateColor[current.state] }} /></div>
-              <dl>
-                <dt>Estado</dt><dd>{stateLabel[current.state]}</dd>
-                <dt>Progreso</dt><dd>{current.percent.toFixed(1)}% · {formatBytes(current.bytesDone)} de {formatBytes(current.bytesTotal)}</dd>
-                <dt>Media</dt><dd>{formatSpeed(current.speed)}</dd>
-                <dt>Quedan</dt><dd>{current.state === 'copy' ? formatEta(current.etaSeconds) : '—'}</dd>
-                <dt>Ficheros</dt><dd>{current.filesDone} de {current.filesTotal}</dd>
-                <dt>Ya estaban</dt><dd>{current.filesSkipped}</dd>
-                <dt title="Ficheros ya entregados que se volvieron a copiar porque se borraron en el dispositivo. No cuentan.">Recopiados</dt><dd>{current.filesRecopied}</dd>
-                <dt>Fallaron</dt><dd className={current.filesFailed ? 'bad' : ''}>{current.filesFailed}</dd>
-                <dt>Prioridad</dt><dd>{current.priority}</dd>
-              </dl>
-              {current.now.length > 0 && (
-                <div className="nowlist">{current.now.map(n => <div key={n.name}><span>{n.name}</span><b>{n.percent}%</b></div>)}</div>
-              )}
-              <Actions ids={[current.id]} paused={current.isPaused} act={act} />
-            </>
-          ) : chosen.length > 1 ? (
-            <>
-              <h2><Icon name="check" size={18} /><span>{chosen.length} destinos seleccionados</span></h2>
-              <dl>
-                <dt>Copiado</dt><dd>{formatBytes(chosen.reduce((s, t) => s + t.bytesDone, 0))} de {formatBytes(chosen.reduce((s, t) => s + t.bytesTotal, 0))}</dd>
-                <dt>Ficheros</dt><dd>{chosen.reduce((s, t) => s + t.filesDone, 0)} de {chosen.reduce((s, t) => s + t.filesTotal, 0)}</dd>
-              </dl>
-              <Actions ids={chosen.map(t => t.id)} paused={chosen.every(t => t.isPaused)} act={act} />
-              <div className="sub" style={{ marginTop: 0 }}>Lo que arrastres a la ventana se copiará solo a estos {chosen.length}. Esc para quitar la selección.</div>
-            </>
-          ) : (
-            <div className="sub" style={{ marginTop: 0 }}>Selecciona un destino para ver su detalle. Cmd+clic o Mayús+clic para elegir varios.</div>
-          )}
-          <div className="hint"><Icon name="drag" size={20} /><span>{selection.length > 0
-            ? <>Lo que arrastres va <b>solo a {selection.length === 1 ? 'el seleccionado' : `los ${selection.length} seleccionados`}</b>.</>
-            : <>Arrastra sobre una fila para <b>solo ese</b>, o fuera de las filas para <b>todos</b>. Selecciona varios con Cmd+clic.</>}</span></div>
-        </aside>
+          <main className="list" onClick={e => e.target === e.currentTarget && setSelection([])}>
+            {filter.readers && readerOnly.length > 0 && (
+              <div className="readers">
+                {readerOnly.map(r => (
+                  <div className="reader" key={r.root} data-tip={r.root}>
+                    <i className="live" /><Icon name="reading" size={13} /><b>{r.name}</b><span>leyendo · no es destino</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {view === 'detailed' && <DetailedList {...viewProps} />}
+            {view === 'compact' && <CompactList {...viewProps} />}
+            {view === 'tiles' && <TileGrid {...viewProps} />}
+            {targets.length === 0 && (
+              <div className="blank"><Icon name="drag" size={22} />
+                <b>Conecta una memoria o un disco</b>
+                <span>Aparece aquí solo. Después arrastra ficheros o carpetas desde el Finder.</span>
+              </div>
+            )}
+          </main>
+        </>}
+        {page === 'log' && <main className="list"><LogView feed={feed} /></main>}
+        {page === 'settings' && <main className="list"><SettingsView devices={devices ?? []} settings={settings} onSave={saveSettings} fail={fail} /></main>}
+
+        <footer className="actions">
+          <div className="overall" data-tip={`Progreso de la sesión: ${snapshot?.sessionPercent ?? 0}%`} data-tip-up="">
+            <i style={{ width: `${snapshot?.sessionPercent ?? 0}%` }} />
+          </div>
+          <div className="arow">
+            {/* Los mismos iconos siempre: con selección actúan solo sobre ella; sin selección, pausar y continuar van a todos. */}
+            <button className="ib" data-tip={`Pausar ${scope}`} data-tip-up="" aria-label={`Pausar ${scope}`}
+              onClick={() => chosen.length ? act(selection, 'pause') : api.pauseAll().catch(fail)}><Icon name="pause" size={15} /></button>
+            <button className="ib" data-tip={`Continuar ${scope}`} data-tip-up="" aria-label={`Continuar ${scope}`}
+              onClick={() => chosen.length ? act(selection, 'resume') : api.resumeAll().catch(fail)}><Icon name="play" size={15} /></button>
+            <button className="ib" disabled={!chosen.length} data-tip={chosen.length ? `Subir prioridad: ${scope}` : 'Subir prioridad (selecciona antes)'} data-tip-up=""
+              aria-label="Subir prioridad" onClick={() => act(selection, 'priority')}><Icon name="up" size={15} /></button>
+            <button className="ib danger" disabled={!chosen.length} data-tip={chosen.length ? `Cancelar lo pendiente: ${scope}` : 'Cancelar (selecciona antes)'} data-tip-up=""
+              aria-label="Cancelar" onClick={() => act(selection, 'cancel')}><Icon name="x" size={15} /></button>
+            <span className="sep" />
+            <RamMeter snapshot={snapshot} />
+            <span className="grow" />
+            <StructureButtons settings={settings} onChange={(key, mode) => saveSettings({ [key]: mode })} />
+            <button className={`ib only${onlyNext ? ' on' : ''}`} aria-pressed={onlyNext} aria-label="Solo ficheros en la próxima tirada"
+              data-tip={onlyNext ? 'La próxima tirada irá suelta (solo ficheros)' : 'Solo ficheros en la próxima tirada\n(como el clic derecho del Copier; también con Alt pulsada)'}
+              data-tip-up="" data-tip-end="" onClick={() => setOnlyNext(o => !o)}><Icon name="file" size={15} /></button>
+          </div>
+        </footer>
       </div>
 
-      <footer className="log">
-        <button className="log-head" onClick={toggleLog} aria-expanded={logOpen}>
-          <span className={`chev${logOpen ? ' open' : ''}`}>›</span>Lo que va pasando
-          {!online && <span className="bad">· sin conexión con el engine</span>}
-          {!logOpen && newBad > 0 && <span className="pill">{newBad} {newBad === 1 ? 'error' : 'errores'}</span>}
-        </button>
-        {logOpen && (
-          <div className="log-body">
-            {feed.length === 0 && <span className="mute">Nada todavía.</span>}
-            {feed.map(f => <FeedRow key={f.seq} item={f} />)}
-          </div>
-        )}
-      </footer>
+      {menu && chosen.length > 0 && (
+        <div className="menu" style={{ left: menu.x, top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
+          <button role="menuitem" onClick={() => act(selection, allPaused ? 'resume' : 'pause')}><Icon name={allPaused ? 'play' : 'pause'} size={13} />{allPaused ? 'Continuar' : 'Pausar'}</button>
+          <button role="menuitem" onClick={() => act(selection, 'priority')}><Icon name="up" size={13} />Subir prioridad</button>
+          {chosen.length === 1 && <button role="menuitem" onClick={() => { api.targetAction(chosen[0].id, 'open').catch(fail); setMenu(null); }}><Icon name="folder" size={13} />Abrir carpeta</button>}
+          <hr />
+          <button role="menuitem" className="danger" onClick={() => act(selection, 'cancel')}><Icon name="x" size={13} />Cancelar{chosen.length > 1 ? ` (${chosen.length})` : ''}</button>
+        </div>
+      )}
 
       {drag && (
-        <div className={`overlay${dropAll ? ' all' : ''}`}>
-          <div><Icon name="drag" size={16} />{dropLabel}</div>
+        <div className={`overlay${dropIds == null ? ' all' : ''}`}>
+          <div><Icon name="drag" size={15} />{dropText}</div>
         </div>
       )}
       {error && <div className="banner" role="alert">{error}</div>}
+      {ask && (() => {
+        const names = targets.filter(t => ask.ids.includes(t.id)).map(deviceName);
+        return (
+          <Confirm
+            text={ask.ids.length === 1 ? `¿Cancelar lo pendiente de ${names[0] ?? 'este destino'}?` : `¿Cancelar lo pendiente de ${ask.ids.length} destinos?`}
+            detail={`Lo que ya se copió se queda en el dispositivo; lo que falta no se copiará.${ask.ids.length > 1 ? ` (${names.join(', ')})` : ''}`}
+            yes="Cancelar la copia"
+            onYes={() => { void run(ask.ids, 'cancel'); setAsk(null); }}
+            onNo={() => setAsk(null)} />
+        );
+      })()}
+      <Tooltip />
     </div>
   );
 }
@@ -314,30 +326,13 @@ function RamMeter({ snapshot }: { snapshot?: Snapshot }) {
   const free = snapshot?.systemRamAvailable;
   const used = free != null && total > 0 ? Math.min(100, (1 - free / total) * 100) : 0;
   const tone = free == null ? 'var(--mute)' : used > 90 ? 'var(--bad)' : used > 75 ? 'var(--warn)' : 'var(--ok)';
-  const title = `RAM del equipo: ${free != null ? `${formatRam(free)} disponibles de ` : ''}${formatRam(total)}`
-    + `\nBúfer de copia: ${formatBytes(snapshot?.sharedRamInUse ?? 0)} en uso de ${formatBytes(snapshot?.sharedRamCapacity ?? 0)}`;
+  const tip = free != null
+    ? `RAM: ${formatRam(free)} libres de ${formatRam(total)} · búfer de copia ${formatBytes(snapshot?.sharedRamInUse ?? 0)}`
+    : `RAM: ${formatRam(total)}`;
   return (
-    <span className="ram" title={title}>
-      <span className="stat">RAM <b>{free != null ? formatRam(free) : '—'}</b> libres de <b>{formatRam(total)}</b></span>
-      <span className="meter" aria-hidden="true"><i style={{ width: `${used}%`, background: tone }} /></span>
-      <span className="stat buf">· búfer <b>{formatBytes(snapshot?.sharedRamInUse ?? 0)}</b> de {formatBytes(snapshot?.sharedRamCapacity ?? 0)}</span>
+    <span className="info ram" data-tip={tip} data-tip-up="" role="meter" aria-label="RAM en uso"
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)}>
+      RAM<span className="meter"><i style={{ width: `${used}%`, background: tone }} /></span>
     </span>
   );
-}
-
-function Actions({ ids, paused, act }: { ids: number[]; paused: boolean; act: (ids: number[], a: Action) => void }) {
-  return (
-    <div className="acts">
-      {paused
-        ? <button className="btn" onClick={() => act(ids, 'resume')}><Icon name="play" size={13} />Continuar</button>
-        : <button className="btn" onClick={() => act(ids, 'pause')}><Icon name="pause" size={13} />Pausar</button>}
-      <button className="btn" onClick={() => act(ids, 'priority')}><Icon name="up" size={13} />Prioridad</button>
-      <button className="btn danger" onClick={() => act(ids, 'cancel')}><Icon name="x" size={13} />Cancelar</button>
-    </div>
-  );
-}
-
-function FeedRow({ item }: { item: FeedItem }) {
-  const time = new Date(item.at).toLocaleTimeString('es-ES', { hour12: false });
-  return <><time>{time}</time><span className={item.level}>{item.text}</span></>;
 }

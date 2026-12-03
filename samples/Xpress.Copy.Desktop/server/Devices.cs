@@ -2,7 +2,8 @@ namespace Xpress.Copy.Server;
 
 /// <summary>Un dispositivo montado que se puede usar como destino.</summary>
 /// <param name="IsSystem">El disco del propio equipo: se lista, pero nunca se activa solo (suele ser el origen).</param>
-public sealed record Device(string Name, string Root, long TotalBytes, long FreeBytes, string Format, bool IsSystem, int? TargetId);
+/// <param name="Kind">Tipo, como en el Copier: boot, hdd, external, memory, cell, network.</param>
+public sealed record Device(string Name, string Root, long TotalBytes, long FreeBytes, string Format, bool IsSystem, int? TargetId, string Kind = "external");
 
 /// <summary>
 /// Detección de dispositivos. Esto es del cliente, NO del engine: cada sistema tiene su forma.
@@ -21,9 +22,23 @@ public static class DeviceScanner
             var name = OperatingSystem.IsWindows()
                 ? $"{(string.IsNullOrWhiteSpace(drive.VolumeLabel) ? "Disco" : drive.VolumeLabel)} ({root.TrimEnd('\\')})"
                 : Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
-            devices.Add(new Device(name, root, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, false, TargetIn(targets, root)));
+            devices.Add(new Device(name, root, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, false, TargetIn(targets, root), KindOf(drive)));
         }
         return devices;
+    }
+
+    /// <summary>
+    /// Tipo del dispositivo. Primera aproximación con lo que da .NET (igual en Mac, Linux y Windows):
+    /// red por tipo de unidad o sistema de ficheros; memoria si es pequeña; si no, disco externo.
+    /// En Windows se afinará como el Copier (internos frente a externos, celulares por MTP).
+    /// </summary>
+    private static string KindOf(DriveInfo drive)
+    {
+        if (drive.DriveType == DriveType.Network
+            || drive.DriveFormat is "smbfs" or "afpfs" or "nfs" or "webdav" or "cifs" or "smb3" or "fuse.sshfs")
+            return "network";
+        if (drive.DriveType == DriveType.Removable || drive.TotalSize < 300_000_000_000) return "memory";
+        return "external";
     }
 
     /// <summary>Memorias y discos pequeños leen aislados; los discos grandes comparten lector. Decisión del cliente.</summary>
@@ -38,7 +53,7 @@ public static class DeviceScanner
             if (string.IsNullOrEmpty(home) || !Directory.Exists(home)) return null;
             var drive = new DriveInfo(Path.GetPathRoot(home)!);
             var name = OperatingSystem.IsMacOS() ? "Este Mac" : "Este equipo";
-            return new Device(name, home, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, true, TargetIn(targets, home));
+            return new Device(name, home, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, true, TargetIn(targets, home), "boot");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -155,18 +170,11 @@ public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings setti
         }
     }
 
-    /// <summary>Crea la carpeta de trabajo dentro del dispositivo (el cliente, nunca el engine) y lo da de alta.</summary>
+    /// <summary>Da de alta el dispositivo como destino desde su raíz, como el Copier: dónde queda cada cosa lo decide la estructura.</summary>
     public static Target Activate(CopyEngine engine, Settings settings, string root, bool isolated)
     {
-        var folder = string.IsNullOrWhiteSpace(settings.Folder) ? root : Path.Combine(root, settings.Folder.Trim());
-        Directory.CreateDirectory(folder);
+        _ = settings;
         var config = new TargetConfig { Read = isolated ? Read.Isolated() : Read.Shared() };
-        return engine.AddTarget(folder, config);
+        return engine.AddTarget(root, config);
     }
-}
-
-/// <summary>Ajustes de la app (en memoria en esta prueba).</summary>
-public sealed class Settings
-{
-    public string Folder { get; set; } = "xcopy-prueba";
 }

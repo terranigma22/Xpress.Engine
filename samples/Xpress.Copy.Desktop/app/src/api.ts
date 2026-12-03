@@ -1,7 +1,23 @@
 // Cliente de la API local del engine (proceso .NET en 127.0.0.1:5199).
 const BASE = 'http://127.0.0.1:5199/api';
 
-export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'idle';
+/** Tipo de dispositivo, como en el Copier (lo decide la app, no el engine). */
+export type DeviceKind = 'boot' | 'hdd' | 'external' | 'memory' | 'cell' | 'network';
+
+/** Modos de estructura, los del Copier. */
+export type StructureMode = 'preserve' | 'keepFolder' | 'onlyFiles' | 'customFolder' | 'noStructure' | 'topFolder';
+
+export interface AppSettings {
+  diskStructure: StructureMode;
+  memoryStructure: StructureMode;
+  cellStructure: StructureMode;
+  customFolder: string;
+  addDateToCustomFolder: boolean;
+  /** La carpeta personalizada tal como se usará hoy (con la fecha si está activada). */
+  customFolderToday?: string;
+}
+
+export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'idle' | 'cancelled';
 
 export interface Device {
   name: string;
@@ -10,6 +26,7 @@ export interface Device {
   freeBytes: number;
   format: string;
   isSystem: boolean;
+  kind: DeviceKind;
   targetId?: number;
 }
 
@@ -30,6 +47,11 @@ export interface TargetView {
   filesFailed: number;
   filesSkipped: number;
   filesRecopied: number;
+  filesRecopying: number;
+  filesCancelled: number;
+  filesCancelledRecent: number;
+  elapsedSeconds: number;
+  device?: { format: string; freeBytes: number; totalBytes: number; kind: DeviceKind };
   speed: number;
   etaSeconds?: number;
   now: { name: string; percent: number }[];
@@ -37,13 +59,15 @@ export interface TargetView {
 
 export interface Snapshot {
   targets: TargetView[];
-  readers: string[];
+  /** Volúmenes que se están leyendo ahora; targetIds: los destinos que están en ese volumen. */
+  readers: { root: string; name: string; targetIds: number[] }[];
   sharedRamInUse: number;
   sharedRamCapacity: number;
   systemRamTotal: number;
   systemRamAvailable?: number;
   sessionBytes: number;
   sessionFiles: number;
+  sessionPercent: number;
 }
 
 export interface FeedItem {
@@ -73,14 +97,15 @@ export const api = {
   events: (after: number) => call<FeedItem[]>(`/events?after=${after}`),
   addTarget: (root: string) =>
     call<{ id: number }>('/targets', { method: 'POST', body: JSON.stringify({ root }) }),
-  settings: () => call<{ folder: string }>('/settings'),
-  saveSettings: (folder: string) => call<void>('/settings', { method: 'POST', body: JSON.stringify({ folder }) }),
-  targetAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'priority', delta?: number) =>
+  settings: () => call<AppSettings>('/settings'),
+  /** Guarda solo lo que se pasa; devuelve los ajustes completos. */
+  saveSettings: (change: Partial<AppSettings>) => call<AppSettings>('/settings', { method: 'POST', body: JSON.stringify(change) }),
+  targetAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'priority' | 'open', delta?: number) =>
     call<void>(`/targets/${id}/${action}`, { method: 'POST', body: JSON.stringify({ delta: delta ?? 1 }) }),
   pauseAll: () => call<void>('/pause-all', { method: 'POST' }),
   resumeAll: () => call<void>('/resume-all', { method: 'POST' }),
-  copy: (paths: string[], targetIds?: number[]) =>
-    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds }) }),
+  copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean) =>
+    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles }) }),
 };
 
 export function formatBytes(bytes: number): string {
@@ -107,4 +132,11 @@ export function formatEta(seconds?: number): string {
 export function formatRam(bytes: number): string {
   const gib = bytes / 1024 ** 3;
   return gib >= 1 ? `${gib.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+/** Reloj como el Copier: 00:20:25. */
+export function formatClock(seconds?: number): string {
+  if (seconds == null) return '—';
+  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
+  return [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
 }

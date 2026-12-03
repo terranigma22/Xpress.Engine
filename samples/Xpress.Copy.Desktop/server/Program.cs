@@ -6,8 +6,12 @@ using Xpress.Copy.Server;
 // Proceso local que aloja el engine para la app de escritorio (Tauri). Solo escucha en 127.0.0.1.
 //   xcopy-server [--port 5199]
 var port = 5199;
+int? parent = null;
 for (var i = 0; i < args.Length - 1; i++)
+{
     if (args[i] == "--port" && int.TryParse(args[i + 1], out var p)) port = p;
+    if (args[i] == "--parent" && int.TryParse(args[i + 1], out var pp)) parent = pp;
+}
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
@@ -25,7 +29,7 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(policy => policy
     .AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddSingleton(_ => CopyEngine.Create());
 builder.Services.AddSingleton<EventFeed>();
-builder.Services.AddSingleton<Settings>();
+builder.Services.AddSingleton(_ => Settings.Load());
 builder.Services.AddSingleton<AutoAttach>();
 
 var app = builder.Build();
@@ -39,6 +43,26 @@ var jobs = new List<CopyJob>();
 var startedAt = DateTime.Now;
 
 Target? FindTarget(int id) => engine.Targets.FirstOrDefault(t => t.Id == id);
+
+// Los datos de los dispositivos (formato, libre) se refrescan como mucho cada 1,5 s.
+IReadOnlyList<Device> cachedDevices = [];
+var devicesAt = DateTime.MinValue;
+IReadOnlyList<Device> Devices()
+{
+    if (DateTime.UtcNow - devicesAt > TimeSpan.FromSeconds(1.5))
+    {
+        cachedDevices = DeviceScanner.List(engine.Targets);
+        devicesAt = DateTime.UtcNow;
+    }
+    return cachedDevices;
+}
+
+Device? DeviceOf(string root) => Devices()
+    .Where(d => (Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar)
+        .StartsWith(Path.TrimEndingDirectorySeparator(d.Root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+    .OrderByDescending(d => d.Root.Length)
+    .FirstOrDefault();
+
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true }));
 
@@ -55,14 +79,12 @@ app.MapPost("/api/targets", (AddTargetRequest request) =>
     return Results.Ok(new { id = target.Id });
 });
 
-app.MapGet("/api/settings", () => new { settings.Folder });
+app.MapGet("/api/settings", () => settings.View());
+// Cambia solo lo que venga; se guarda en disco al momento.
 app.MapPost("/api/settings", (SettingsRequest request) =>
 {
-    var folder = request.Folder?.Trim() ?? "";
-    if (folder.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-        return Results.BadRequest(new { error = "Ese nombre de carpeta no es válido." });
-    settings.Folder = folder;
-    return Results.Ok();
+    var error = settings.Apply(request);
+    return error is null ? Results.Ok(settings.View()) : Results.BadRequest(new { error });
 });
 
 app.MapPost("/api/targets/{id:int}/{action}", (int id, string action, PriorityRequest? body) =>
@@ -75,6 +97,12 @@ app.MapPost("/api/targets/{id:int}/{action}", (int id, string action, PriorityRe
         case "resume": target.Resume(); break;
         case "cancel": target.Cancel(); break;
         case "priority": target.Priority += body?.Delta ?? 1; break;
+        case "open":
+            // Abrir la carpeta del destino en el Finder / Explorador (cosa del cliente, no del engine).
+            if (!Directory.Exists(target.Root)) return Results.BadRequest(new { error = "La carpeta del dispositivo no está disponible." });
+            var opener = OperatingSystem.IsWindows() ? "explorer.exe" : OperatingSystem.IsMacOS() ? "open" : "xdg-open";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(opener) { ArgumentList = { target.Root }, UseShellExecute = false })?.Dispose();
+            break;
         default: return Results.BadRequest(new { error = $"Acción desconocida: {action}" });
     }
     return Results.Ok();
@@ -92,9 +120,16 @@ app.MapPost("/api/copy", (CopyRequest request) =>
         ? engine.Targets.Where(t => ids.Contains(t.Id)).ToList()
         : engine.Targets.Where(t => t.IsConnected).ToList();
     if (targets.Count == 0) return Results.BadRequest(new { error = "No hay destinos activos. Activa algún dispositivo." });
-    var job = engine.Copy(paths, targets);
+    // Cada destino con la estructura de su categoría (discos y red, memorias, celulares), como el
+    // Copier; «onlyFiles» es el clic derecho: fuerza Ficheros salvo con Carpeta personalizada.
+    var options = new CopyOptions
+    {
+        StructureOf = t => settings.StructureFor(DeviceOf(t.Root)?.Kind),
+        OnlyFiles = request.OnlyFiles ?? false,
+    };
+    var job = engine.Copy(paths, targets, options);
     lock (jobs) jobs.Add(job);
-    feed.Note($"Tirado: {Describe(paths)} a {targets.Count} destino{(targets.Count == 1 ? "" : "s")}", "acc");
+    feed.Note($"Tirado: {Describe(paths)} a {targets.Count} destino{(targets.Count == 1 ? "" : "s")}{(options.OnlyFiles ? " (solo ficheros)" : "")}", "acc");
     return Results.Ok(new { jobId = job.Id });
 });
 
@@ -120,6 +155,13 @@ app.MapGet("/api/snapshot", () =>
         t.FilesFailed,
         t.FilesSkipped,
         t.FilesRecopied,
+        t.FilesRecopying,
+        t.FilesCancelled,
+        t.FilesCancelledRecent,
+        t.ProgressDone,
+        t.ProgressTotal,
+        ElapsedSeconds = (int)t.Elapsed.TotalSeconds,
+        Device = DeviceOf(t.Root) is { } d ? new { d.Format, d.FreeBytes, d.TotalBytes, d.Kind } : null,
         Speed = Math.Round(t.BytesPerSecond),
         EtaSeconds = t.Eta is { } eta ? (int?)Math.Round(eta.TotalSeconds) : null,
         Now = t.Running.Select(r => new { Name = Path.GetFileName(r.Name), Percent = r.Length == 0 ? 100 : Math.Round(100.0 * r.BytesWritten / r.Length) }).ToList(),
@@ -127,7 +169,13 @@ app.MapGet("/api/snapshot", () =>
     return new
     {
         targets,
-        readers = snapshot.ActiveReaders.Select(DisplayName).ToList(),
+        // Lectores activos: volúmenes de origen que se están leyendo; si uno es también destino, su id.
+        readers = snapshot.ActiveReaders.Select(volume => new
+        {
+            Root = volume,
+            Name = DeviceOf(volume) is { IsSystem: false } d ? d.Name : volume == "/" ? "Disco del sistema" : DisplayName(volume),
+            TargetIds = snapshot.Targets.Where(t => SameVolume(t.Root, volume)).Select(t => t.Id).ToList(),
+        }).ToList(),
         snapshot.SharedRamInUse,
         snapshot.SharedRamCapacity,
         // RAM del equipo: el total lo da el runtime; la disponible, el sondeo del engine.
@@ -135,6 +183,8 @@ app.MapGet("/api/snapshot", () =>
         systemRamAvailable = MemoryProbe.Default?.AvailableBytes(),
         sessionBytes = targets.Sum(t => t.BytesDone),
         sessionFiles = targets.Sum(t => t.FilesDone),
+        // La barra general es progreso (incluye recopias); los totales de la sesión, lo entregado.
+        sessionPercent = targets.Sum(t => t.ProgressTotal) is var all and > 0 ? Math.Round(100.0 * targets.Sum(t => t.ProgressDone) / all, 1) : 0,
         startedAt,
     };
 });
@@ -142,6 +192,22 @@ app.MapGet("/api/snapshot", () =>
 app.MapGet("/api/events", (long? after) => feed.Since(after ?? 0));
 
 app.Lifetime.ApplicationStopping.Register(() => engine.DisposeAsync().AsTask().GetAwaiter().GetResult());
+// Si la app que nos lanzó ya no existe (se cerró de golpe), el servidor se cierra: no deja el puerto ocupado.
+if (parent is int parentId)
+{
+    _ = Task.Run(async () =>
+    {
+        while (!app.Lifetime.ApplicationStopping.IsCancellationRequested)
+        {
+            await Task.Delay(1000);
+            bool alive;
+            try { using var proc = System.Diagnostics.Process.GetProcessById(parentId); alive = !proc.HasExited; }
+            catch (ArgumentException) { alive = false; }
+            if (!alive) { app.Lifetime.StopApplication(); return; }
+        }
+    });
+}
+
 Console.WriteLine($"xcopy-server escuchando en http://127.0.0.1:{port}");
 await app.RunAsync();
 return;
@@ -149,11 +215,24 @@ return;
 static string StateOf(TargetSnapshot t)
 {
     if (!t.IsConnected) return "off";
+    var open = t.Running.Count > 0 || t.FilesTotal > t.FilesDone || t.FilesRecopying > 0;
+    // Sin nada pendiente, «Cancelado» dice más que «En pausa».
+    if (!open && t.FilesCancelledRecent > 0) return "cancelled";
     if (t.IsPaused) return "paused";
     if (t.Running.Count > 0) return "copy";
-    if (t.FilesTotal > t.FilesDone) return "queued";
+    if (open) return "queued";
     if (t.FilesTotal + t.FilesSkipped + t.FilesFailed > 0) return "done";
     return "idle";
+}
+
+// ¿Esa ruta está en ese volumen? (el volumen "/" solo cuenta si no hay otro montaje más largo).
+bool SameVolume(string root, string volume)
+{
+    var v = Path.TrimEndingDirectorySeparator(volume);
+    if (v.Length == 0 || volume == "/")
+        return !Devices().Any(d => !d.IsSystem && (root + "/").StartsWith(Path.TrimEndingDirectorySeparator(d.Root) + "/", StringComparison.OrdinalIgnoreCase));
+    return (Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar)
+        .StartsWith(v + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 }
 
 static string DisplayName(string root)
@@ -169,6 +248,6 @@ static string Describe(List<string> paths) =>
     paths.Count == 1 ? Path.GetFileName(Path.TrimEndingDirectorySeparator(paths[0])) : $"{paths.Count} elementos";
 
 internal sealed record AddTargetRequest(string Root);
-internal sealed record SettingsRequest(string? Folder);
-internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds);
+
+internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles);
 internal sealed record PriorityRequest(int Delta);

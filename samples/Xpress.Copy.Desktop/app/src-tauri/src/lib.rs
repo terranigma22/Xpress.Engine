@@ -10,7 +10,10 @@ fn start_server() -> Option<Child> {
     let path = std::env::var("XCOPY_SERVER").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/bin/Debug/net11.0/xcopy-server").to_string()
     });
-    match Command::new(&path).args(["--port", "5199"]).spawn() {
+    match Command::new(&path)
+        // --parent: si la app muere de golpe (sin pasar por Exit), el servidor se cierra solo.
+        .args(["--port", "5199", "--parent", &std::process::id().to_string()])
+        .spawn() {
         Ok(child) => Some(child),
         Err(error) => {
             eprintln!("No se pudo arrancar el servidor del engine ({path}): {error}");

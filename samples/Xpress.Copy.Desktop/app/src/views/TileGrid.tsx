@@ -1,0 +1,33 @@
+import { formatEta, formatSpeed } from '../api';
+import { StructureTag } from './StructureTag';
+import { deviceName, itemClass, itemProps, nowText, deviceTip, stateColor, stateLabel, type ViewProps } from '../model';
+
+/** Casilleros: una ficha por dispositivo, para ver muchos a la vez. */
+export function TileGrid(p: ViewProps) {
+  return (
+    <div className="tiles" role="listbox" aria-multiselectable="true" aria-label="Destinos">
+      {p.targets.map(t => {
+        const color = stateColor[t.state];
+        const dropping = p.dropIds?.includes(t.id);
+        return (
+          <div key={t.id} role="option" className={itemClass(t, p, 'tile')} {...itemProps(t, p)}>
+            <div className="thead">
+              <span className="dot" style={{ background: color }} />
+              <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
+              <StructureTag t={t} p={p} />
+              <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b>
+            </div>
+            <div className="track"><i style={{ width: `${t.percent}%`, background: color }} /></div>
+            <div className="tfoot">
+              {dropping ? <span className="acc">Soltar aquí</span> : <>
+                <span>{t.state === 'copy' ? formatSpeed(t.speed) : stateLabel[t.state]}</span>
+                <span>{t.state === 'copy' ? formatEta(t.etaSeconds) : t.filesTotal ? `${t.filesDone}/${t.filesTotal}` : ''}</span>
+              </>}
+            </div>
+            {t.state === 'copy' && <div className="tnow">{nowText(t)}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

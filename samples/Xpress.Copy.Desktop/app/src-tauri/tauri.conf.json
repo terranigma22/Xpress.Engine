@@ -13,10 +13,10 @@
     "windows": [
       {
         "title": "Xpress Copy",
-        "width": 1240,
-        "height": 780,
-        "minWidth": 640,
-        "minHeight": 420,
+        "width": 820,
+        "height": 500,
+        "minWidth": 520,
+        "minHeight": 300,
         "resizable": true,
         "fullscreen": false,
         "dragDropEnabled": true
