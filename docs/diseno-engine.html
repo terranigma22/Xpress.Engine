@@ -359,7 +359,7 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 
 <h2 id="uso">Ejemplo mínimo</h2>
 <p class="muted">Lo mínimo para copiar a dos destinos, sin configurar nada:</p>
-<pre><span class="k">using</span> Xpress.Copy;
+<pre><span class="k">using</span> Xpress.Engine.Copy;
 
 <span class="k">var</span> engine = <span class="t">CopyEngine</span>.Create();
 <span class="k">var</span> job = engine.Copy(<span class="s">@"D:\Series\The Show"</span>, to: [<span class="s">@"E:\"</span>, <span class="s">@"G:\"</span>]);

@@ -1,0 +1,125 @@
+using System.Text.Json;
+using Xpress.Engine.Copy;
+
+namespace Xpress.Engine.Server;
+
+/// <summary>Lo que se puede cambiar de los ajustes (lo que no venga, no se toca).</summary>
+public sealed record SettingsRequest(
+    string? DiskStructure,
+    string? MemoryStructure,
+    string? CellStructure,
+    string? CustomFolder,
+    bool? AddDateToCustomFolder);
+
+/// <summary>
+/// Ajustes de la app, guardados en disco. La estructura va por categoría de dispositivo, como en el
+/// Copier: Discos y red, Memorias y Celulares, cada una con su modo.
+/// </summary>
+public sealed class Settings
+{
+    public static readonly string[] Modes = ["preserve", "keepFolder", "onlyFiles", "customFolder", "noStructure", "topFolder"];
+
+    private readonly Lock _sync = new();
+
+    // Por defecto, como el Copier: discos con Estructura, memorias con Carpetas, celulares con Carpeta personalizada.
+    public string DiskStructure { get; set; } = "preserve";
+    public string MemoryStructure { get; set; } = "keepFolder";
+    public string CellStructure { get; set; } = "customFolder";
+    public string CustomFolder { get; set; } = "Xpress_Suite";
+    public bool AddDateToCustomFolder { get; set; }
+
+    // XPRESS_ENGINE_SETTINGS permite usar otro fichero (pruebas con un servidor aparte).
+    private static string FilePath => Environment.GetEnvironmentVariable("XPRESS_ENGINE_SETTINGS") is { Length: > 0 } custom
+        ? custom
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Xpress Copy", "settings.json");
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static Settings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings();
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // Un fichero de ajustes roto no impide arrancar: se usan los de fábrica.
+        }
+        return new Settings();
+    }
+
+    private void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+            File.Move(tmp, FilePath, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Si no se puede guardar, los ajustes siguen valiendo mientras la app esté abierta.
+        }
+    }
+
+    public object View()
+    {
+        lock (_sync)
+            return new { DiskStructure, MemoryStructure, CellStructure, CustomFolder, AddDateToCustomFolder, CustomFolderToday = CustomFolderName() };
+    }
+
+    /// <summary>Aplica un cambio. Devuelve el error (en español) o null si todo fue bien.</summary>
+    public string? Apply(SettingsRequest r)
+    {
+        foreach (var mode in new[] { r.DiskStructure, r.MemoryStructure, r.CellStructure })
+            if (mode is not null && !Modes.Contains(mode)) return $"Estructura desconocida: {mode}";
+        if (r.CustomFolder is { } custom)
+        {
+            try { _ = Structure.Custom(custom); }
+            catch (ArgumentException) { return "Ese nombre de carpeta personalizada no es válido."; }
+        }
+
+        lock (_sync)
+        {
+            if (r.DiskStructure is not null) DiskStructure = r.DiskStructure;
+            if (r.MemoryStructure is not null) MemoryStructure = r.MemoryStructure;
+            if (r.CellStructure is not null) CellStructure = r.CellStructure;
+            if (r.CustomFolder is not null) CustomFolder = r.CustomFolder.Trim();
+            if (r.AddDateToCustomFolder is { } date) AddDateToCustomFolder = date;
+            Save();
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Estructura de un dispositivo según su categoría (como IsDisk/IsMemory/IsCell del Copier):
+    /// memorias y celulares tienen la suya; el resto (arranque, internos, externos, red) es «Discos y red».
+    /// </summary>
+    public Structure StructureFor(string? kind)
+    {
+        lock (_sync)
+        {
+            var mode = kind switch
+            {
+                "memory" => MemoryStructure,
+                "cell" => CellStructure,
+                _ => DiskStructure,
+            };
+            return mode switch
+            {
+                "preserve" => Structure.Preserve,
+                "keepFolder" => Structure.KeepFolder,
+                "onlyFiles" => Structure.OnlyFiles,
+                "customFolder" => Structure.Custom(CustomFolderName()),
+                "topFolder" => Structure.TopFolder,
+                _ => Structure.NoStructure,
+            };
+        }
+    }
+
+    /// <summary>La carpeta personalizada, con la fecha si está activado (como GetCustomFolder del Copier).</summary>
+    private string CustomFolderName() =>
+        AddDateToCustomFolder ? $"{CustomFolder} ({DateTime.Now:dd-MM-yyyy})" : CustomFolder;
+}

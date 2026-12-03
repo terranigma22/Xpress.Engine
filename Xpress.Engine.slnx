@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Xpress.Engine.Copy.Tests/Xpress.Engine.Copy.Tests.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Xpress.Engine.Copy.Tui/Xpress.Engine.Copy.Tui.csproj" />
+    <Project Path="samples/Xpress.Engine.Desktop/server/Xpress.Engine.Server.csproj" />
+  </Folder>
+</Solution>

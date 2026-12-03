@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Desktop app: Tauri v2 + React (Vite, TypeScript, Tailwind). The copy engine is a .NET library (`src/Xpress.Copy`) running in a local .NET sidecar process that the app starts and stops. Device detection lives in that sidecar, never in the engine. The first proof of concept is tested on macOS; Windows (the main market) comes later.
+Desktop app: Tauri v2 + React (Vite, TypeScript, Tailwind). The copy engine is a .NET library (`src/Xpress.Engine.Copy`) running in a local .NET sidecar process that the app starts and stops. Device detection lives in that sidecar, never in the engine. The first proof of concept is tested on macOS; Windows (the main market) comes later.
 
 ## Users
 
@@ -41,7 +41,7 @@ Name: Xpress Copy (part of Xpress Suite). The existing Xpress Copier and Convert
 
 ## Evidence on Hand
 
-No screenshots, testimonials or metrics to show yet. Real behaviour is backed by the engine tests in `tests/Xpress.Copy.Tests`. Do not invent customer quotes, speeds or shop counts.
+No screenshots, testimonials or metrics to show yet. Real behaviour is backed by the engine tests in `tests/Xpress.Engine.Copy.Tests`. Do not invent customer quotes, speeds or shop counts.
 
 ## Product Principles
 

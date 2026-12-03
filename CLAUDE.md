@@ -1,4 +1,11 @@
-# Xpress Copy Engine: reglas para agentes
+# Xpress Engine: reglas para agentes
+
+Solución `Xpress.Engine`: los motores de Xpress Suite, limpios y multiplataforma. Hoy tiene el de
+copia (`src/Xpress.Engine.Copy`); después vendrá el del Converter (`Xpress.Engine.Convert`). Las
+muestras (`samples/Xpress.Engine.Desktop`, con su servidor `Xpress.Engine.Server`) son una interfaz
+que podrá servir a los dos motores.
+
+## Motor de copia (`Xpress.Engine.Copy`)
 
 Motor de copia multi-destino, extraído del Copier de Xpress Suite. Su objetivo: que cualquiera
 pueda crear un copiador escribiendo solo su interfaz, con la potencia de Xpress y sin cuellos
@@ -18,13 +25,13 @@ español.
 
 | Carpeta | Qué es |
 |---|---|
-| `src/Xpress.Copy` | El engine (`net11.0`), sin dependencias externas: solo BCL |
-| `tests/Xpress.Copy.Tests` | Tests de integración, xunit v3, con carpetas temporales reales |
-| `samples/Xpress.Copy.Tui` | Copiador de terminal (Spectre.Console) para probar el engine a mano |
+| `src/Xpress.Engine.Copy` | El engine (`net11.0`), sin dependencias externas: solo BCL |
+| `tests/Xpress.Engine.Copy.Tests` | Tests de integración, xunit v3, con carpetas temporales reales |
+| `samples/Xpress.Engine.Copy.Tui` | Copiador de terminal (Spectre.Console) para probar el engine a mano |
 | `docs/` | Diseño y estudio |
 
 Dentro del engine:
-- API pública en la raíz de `src/Xpress.Copy`: `CopyEngine`, `Target`, `CopyJob`,
+- API pública en la raíz de `src/Xpress.Engine.Copy`: `CopyEngine`, `Target`, `CopyJob`,
   opciones, eventos y snapshots.
 - Piezas internas en `Internal/`.
 
@@ -108,22 +115,22 @@ E1 (núcleo + TUI) es la fase actual. Quedan para fases posteriores, así que **
 sin pedirlo**:
 - la política de deuda del destino lento (`SlowTargetPolicy.Debt`);
 - la reanudación por puntos de control (`Resume.Checkpoint`);
-- la escritura sin caché (`Unbuffered`, en un paquete `Xpress.Copy.Windows`);
+- la escritura sin caché (`Unbuffered`, en un paquete `Xpress.Engine.Copy.Windows`);
 - las lecturas en paralelo por origen (`MaxParallelReads`);
 - la verificación por hash y los drivers (MTP).
 
 ## Verificar antes de dar algo por terminado
 
 ```bash
-dotnet build Xpress.Copy.slnx
+dotnet build Xpress.Engine.slnx
 ```
 
 ```bash
-dotnet test tests/Xpress.Copy.Tests
+dotnet test tests/Xpress.Engine.Copy.Tests
 ```
 
 ```bash
-dotnet run --project samples/Xpress.Copy.Tui -- <origen> <destino1> [iso:<destino2> ...]
+dotnet run --project samples/Xpress.Engine.Copy.Tui -- <origen> <destino1> [iso:<destino2> ...]
 ```
 
 - Los tests usan carpetas temporales reales y comprueban el contenido byte a byte.

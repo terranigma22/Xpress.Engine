@@ -1,4 +1,15 @@
-# Xpress Copy Engine
+# Xpress Engine
+
+Los motores de Xpress Suite, limpios y multiplataforma:
+
+| Proyecto | Qué es |
+|---|---|
+| `src/Xpress.Engine.Copy` | Motor de copia (este README) |
+| `Xpress.Engine.Convert` | Motor del Converter (pendiente) |
+| `samples/Xpress.Engine.Desktop` | App de escritorio (Tauri + React) con su servidor; podrá servir a los dos motores |
+| `samples/Xpress.Engine.Copy.Tui` | Consola de pruebas del motor de copia |
+
+## Motor de copia
 
 Motor de copia de un origen a muchos destinos a la vez, sin cuellos de botella. Viene del
 Copier de Xpress Suite, pero está limpio, es modular y funciona en Windows, macOS y Linux.
@@ -8,7 +19,7 @@ Con él, cualquiera puede crear su propio copiador escribiendo solo la interfaz.
 ## Lo mínimo
 
 ```csharp
-using Xpress.Copy;
+using Xpress.Engine.Copy;
 
 await using var engine = CopyEngine.Create();
 var job = engine.Copy(@"D:\Series\The Show", to: [@"E:\", @"G:\"]);
@@ -74,11 +85,11 @@ El diseño completo, con las fases siguientes, está en `docs/diseno-engine.html
 ## Probarlo
 
 ```bash
-dotnet test tests/Xpress.Copy.Tests
+dotnet test tests/Xpress.Engine.Copy.Tests
 ```
 
 ```bash
-dotnet run --project samples/Xpress.Copy.Tui -- <origen> <destino1> iso:<destino2>
+dotnet run --project samples/Xpress.Engine.Copy.Tui -- <origen> <destino1> iso:<destino2>
 ```
 
 `iso:` delante de un destino hace que lea aislado. `--bench` copia sin interfaz y muestra los

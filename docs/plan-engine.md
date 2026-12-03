@@ -205,11 +205,11 @@ del dispositivo). Solo se escribe lo que se quiere cambiar. `CopyEngine.Create()
 - `IVerifier`: ninguno, tamaño o xxHash.
 
 ## Paquetes
-- `Xpress.Copy`: el core multiplataforma con todo lo anterior.
-- `Xpress.Copy.Windows`: escritura sin caché con memoria alineada y espacio libre exacto.
+- `Xpress.Engine.Copy`: el core multiplataforma con todo lo anterior.
+- `Xpress.Engine.Copy.Windows`: escritura sin caché con memoria alineada y espacio libre exacto.
 - Más adelante, fuera del engine: un driver MTP (un `ITargetDriver` más). La detección de
   dispositivos no forma parte del engine.
-- `Xpress.Copy.Sample`: copiador de consola de unas 100 líneas que demuestra la API.
+- `Xpress.Engine.Copy.Sample`: copiador de consola de unas 100 líneas que demuestra la API.
 
 ## Mejoras de raíz respecto al motor actual
 | Hoy en el Copier | En el engine |
@@ -269,7 +269,7 @@ del dispositivo). Solo se escribe lo que se quiere cambiar. `CopyEngine.Create()
 Hecho: los seis modos del Copier (`Structure`: Preserve, KeepFolder, OnlyFiles, CustomFolder,
 NoStructure, TopFolder), una estructura por destino (`CopyOptions.StructureOf`, el cliente decide
 por categoría) y «solo ficheros» en una tirada (`CopyOptions.OnlyFiles`, el clic derecho del Copier,
-que respeta la Carpeta personalizada). La tabla validada está en `tests/Xpress.Copy.Tests/StructureTests.cs`.
+que respeta la Carpeta personalizada). La tabla validada está en `tests/Xpress.Engine.Copy.Tests/StructureTests.cs`.
 
 Siguiente paso (no son copias, son operaciones aparte, solo para discos):
 - **Directorios vacíos** (`TREE_DIRECTORY` en el Copier): crear solo el árbol de carpetas.

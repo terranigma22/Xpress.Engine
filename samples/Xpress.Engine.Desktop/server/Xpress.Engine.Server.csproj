@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>xpress-engine-server</AssemblyName>
+    <RootNamespace>Xpress.Engine.Server</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />
+  </ItemGroup>
+</Project>
