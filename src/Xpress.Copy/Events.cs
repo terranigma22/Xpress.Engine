@@ -1,7 +1,17 @@
 namespace Xpress.Copy;
 
 /// <summary>Un fichero del origen, ya expandido.</summary>
-public sealed record SourceFile(string FullPath, string RelativePath, long Length, DateTime LastWriteUtc);
+/// <summary>Un fichero de origen y de dónde viene, para calcular su ruta en cada destino.</summary>
+/// <param name="FullPath">Ruta completa del fichero de origen.</param>
+/// <param name="Length">Tamaño en bytes.</param>
+/// <param name="LastWriteUtc">Fecha de modificación.</param>
+/// <param name="VolumeRoot">Raíz del volumen de origen (<c>E:\</c>, <c>\\srv\recurso\</c> o el punto de montaje).</param>
+/// <param name="DropFolder">La carpeta que se tiró, o null si se tiró el fichero suelto.</param>
+public sealed record SourceFile(string FullPath, long Length, DateTime LastWriteUtc, string VolumeRoot, string? DropFolder)
+{
+    /// <summary>Nombre del fichero.</summary>
+    public string Name => Path.GetFileName(FullPath);
+}
 
 /// <summary>Un fichero hacia un destino, visto desde fuera del engine.</summary>
 public sealed record TransferInfo(

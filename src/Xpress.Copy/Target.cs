@@ -104,6 +104,17 @@ public sealed class Target
     internal long RepeatBytesOpen { get; set; }
     /// <summary>Recopias terminadas en la sesión. Bajo Sync.</summary>
     internal int FilesRecopied { get; set; }
+    /// <summary>Bytes de las recopias terminadas: solo para el progreso que se ve, nunca para lo que se cuenta. Bajo Sync.</summary>
+    internal long RecopiedBytes { get; set; }
+
+    /// <summary>Ficheros cancelados en la sesión. Bajo Sync.</summary>
+    internal int FilesCancelled { get; set; }
+    /// <summary>
+    /// Lo cancelado desde la última tirada a este destino: sigue en el progreso que se ve (para que
+    /// cancelar no parezca «completado al 100 %») hasta que se le tire algo nuevo. Bajo Sync.
+    /// </summary>
+    internal int CancelledRecentFiles { get; set; }
+    internal long CancelledRecentBytes { get; set; }
 
     /// <summary>
     /// Lo entregado a este destino en la sesión: cada fichero una sola vez, con cuántas veces se
@@ -137,6 +148,9 @@ public sealed class Target
 
     // Acumuladores de la media. Solo los toca el bucle de telemetría.
     private TimeSpan _workingTime;
+
+    /// <summary>Tiempo trabajando en la sesión (sin pausas ni ratos ociosos). Nunca se reinicia.</summary>
+    internal TimeSpan WorkingTime => _workingTime;
     private long _workingBytes;
 
     /// <summary>Tiempo de trabajo mínimo antes de publicar una media, para no mostrar números absurdos al empezar.</summary>

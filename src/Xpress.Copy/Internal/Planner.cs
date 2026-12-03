@@ -11,7 +11,11 @@ internal static class Planner
         AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
     };
 
-    public static List<SourceFile> Expand(IEnumerable<string> items, Structure structure)
+    /// <summary>
+    /// Recorre lo tirado. Cada fichero guarda de dónde viene (volumen y carpeta tirada); la ruta en
+    /// cada destino la decide después su estructura (<see cref="StructureResolver"/>).
+    /// </summary>
+    public static List<SourceFile> Expand(IEnumerable<string> items, Func<string, string> volumeOf)
     {
         var files = new List<SourceFile>();
         foreach (var item in items)
@@ -19,29 +23,20 @@ internal static class Planner
             var full = Path.GetFullPath(item);
             if (File.Exists(full))
             {
-                files.Add(Describe(full, Path.GetFileName(full)));
+                files.Add(Describe(full, volumeOf(full), dropFolder: null));
             }
             else if (Directory.Exists(full))
             {
                 var root = Path.TrimEndingDirectorySeparator(full);
-                var folderName = Path.GetFileName(root);
+                var volume = volumeOf(root);
                 foreach (var path in Directory.EnumerateFiles(root, "*", Enumeration))
-                {
-                    var relative = structure switch
-                    {
-                        Structure.FilesOnly => Path.GetFileName(path),
-                        _ => Path.Combine(folderName, Path.GetRelativePath(root, path)),
-                    };
-                    files.Add(Describe(path, relative));
-                }
+                    files.Add(Describe(path, volume, root));
             }
             else
             {
                 throw new FileNotFoundException($"No existe el origen '{item}'.", item);
             }
         }
-
-        files.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.RelativePath, b.RelativePath));
         return files;
     }
 
@@ -64,10 +59,10 @@ internal static class Planner
     /// <summary>Rutas comparadas sin distinguir mayúsculas: FAT y exFAT tampoco las distinguen.</summary>
     public static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
 
-    private static SourceFile Describe(string path, string relative)
+    private static SourceFile Describe(string path, string volumeRoot, string? dropFolder)
     {
         var info = new FileInfo(path);
-        return new SourceFile(info.FullName, relative, info.Length, info.LastWriteTimeUtc);
+        return new SourceFile(info.FullName, info.Length, info.LastWriteTimeUtc, volumeRoot, dropFolder);
     }
 
     /// <summary>True si el destino ya tiene ese fichero con el mismo tamaño y fecha (± tolerancia).</summary>

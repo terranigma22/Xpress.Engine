@@ -121,7 +121,7 @@ public sealed class CopyTests
 
         await using var engine = CopyEngine.Create();
         var result = await engine.Copy(Path.Combine(src.Path, "Show"), [dst.Path],
-            new CopyOptions { Structure = Structure.FilesOnly }).Completion.WaitAsync(Timeout, Ct);
+            new CopyOptions { Structure = Structure.OnlyFiles }).Completion.WaitAsync(Timeout, Ct);
 
         Assert.Equal(new JobResult(2, 1, 0, 0), result);
         Assert.Equal(["E01.mkv", "E02.mkv"],
@@ -349,7 +349,7 @@ public sealed class CopyTests
         Assert.Equal(7.MB(), engine.SharedChunk);
 
         var copy = new CopyOptions();
-        Assert.Equal(Structure.KeepFolder, copy.Structure);
+        Assert.Equal(Structure.NoStructure, copy.Structure);
         Assert.True(copy.SkipIdentical);
         Assert.Equal(TimeSpan.FromSeconds(100), copy.IdenticalTolerance);
         Assert.Equal(2, copy.Retries);

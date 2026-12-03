@@ -263,3 +263,14 @@ del dispositivo). Solo se escribe lo que se quiere cambiar. `CopyEngine.Create()
   - `dotnet test` con carpetas temporales;
   - destinos lentos simulados mediante un driver con retardo;
   - benchmark del mismo set de ficheros contra el Copier actual en Windows.
+
+## Estructura de destino (hecho) y lo que queda
+
+Hecho: los seis modos del Copier (`Structure`: Preserve, KeepFolder, OnlyFiles, CustomFolder,
+NoStructure, TopFolder), una estructura por destino (`CopyOptions.StructureOf`, el cliente decide
+por categoría) y «solo ficheros» en una tirada (`CopyOptions.OnlyFiles`, el clic derecho del Copier,
+que respeta la Carpeta personalizada). La tabla validada está en `tests/Xpress.Copy.Tests/StructureTests.cs`.
+
+Siguiente paso (no son copias, son operaciones aparte, solo para discos):
+- **Directorios vacíos** (`TREE_DIRECTORY` en el Copier): crear solo el árbol de carpetas.
+- **Estructura con ficheros de 0 KB** (`STRUCTURE_FILE_0`): árbol con los ficheros vacíos, como catálogo.

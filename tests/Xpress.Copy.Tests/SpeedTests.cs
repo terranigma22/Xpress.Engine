@@ -90,4 +90,19 @@ public sealed class SpeedTests
         Assert.Equal(2, t.FilesTotal);
         Assert.Equal(100, t.Percent);
     }
+
+    [Fact]
+    public async Task Elapsed_counts_only_working_time_and_reaches_the_snapshot()
+    {
+        using var dir = new TempDir("speed");
+        await using var engine = QuietEngine();
+        var target = engine.AddTarget(dir.Path);
+
+        Ticks(target, 8, 1.MB());                 // 2 s trabajando
+        Ticks(target, 20, 0, paused: true);       // 5 s en pausa: no cuentan
+        target.UpdateSpeed(Tick, writing: false, paused: false, idle: true);   // ocioso: tampoco
+
+        Assert.Equal(TimeSpan.FromSeconds(2), target.WorkingTime);
+        Assert.Equal(TimeSpan.FromSeconds(2), engine.GetSnapshot().Targets.Single().Elapsed);
+    }
 }

@@ -183,16 +183,21 @@ public sealed class CopyEngine : IAsyncDisposable
             var targets = _targets.Select(t =>
             {
                 var done = t.CompletedBytes + t.RunningBytes;
-                // Las recopias no suman al progreso (no son entregas nuevas), pero sí al tiempo que queda.
+                // Las recopias no suman a lo entregado (no son entregas nuevas), pero sí al progreso que
+                // se ve y al tiempo que queda: volver a tirar baja el % y lo sube hasta 100 de nuevo.
                 var repeatWritten = t.Running.Where(r => r.Repeat).Sum(r => r.BytesWritten);
+                var progressDone = done + t.RecopiedBytes + repeatWritten;
+                // Lo cancelado desde la última tirada sigue en el total: cancelar no se ve como «100 %».
+                var progressTotal = t.TotalBytes + t.RecopiedBytes + t.RepeatBytesOpen + t.CancelledRecentBytes;
                 var remaining = Math.Max(0, t.TotalBytes - done) + Math.Max(0, t.RepeatBytesOpen - repeatWritten);
                 // La ETA sale de la media, no de la instantánea: así no salta con la caché del sistema.
                 TimeSpan? eta = t.AverageSpeed > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.AverageSpeed) : null;
                 return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.IsConnected, t.Priority,
                     done, t.TotalBytes, t.FilesDone, t.FilesTotal, t.FilesFailed, t.FilesSkipped,
                     t.AverageSpeed, t.CurrentSpeed, eta,
-                    [.. t.Running.Select(r => new RunningFile(r.Id, r.File.RelativePath, r.BytesWritten, r.File.Length))],
-                    t.FilesRecopied);
+                    [.. t.Running.Select(r => new RunningFile(r.Id, RelativeOf(r), r.BytesWritten, r.File.Length))],
+                    t.FilesRecopied, t.WorkingTime, progressDone, progressTotal, t.RepeatsOpen,
+                    t.FilesCancelled, t.CancelledRecentFiles);
             }).ToList();
             return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity, [.. _readers.Keys]);
         }
@@ -280,17 +285,18 @@ public sealed class CopyEngine : IAsyncDisposable
         var job = request.Job;
         var files = new List<SourceFile>();
         var failures = new List<(string Path, string Reason)>();
+        var mounts = VolumeOf is null ? Volumes.Mounts() : [];
+        string VolumeFor(string path) => VolumeOf?.Invoke(path) ?? Volumes.Of(path, mounts);
         foreach (var path in request.Paths)
         {
-            try { files.AddRange(Planner.Expand([path], job.Options.Structure)); }
+            try { files.AddRange(Planner.Expand([path], VolumeFor)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 failures.Add((path, e is FileNotFoundException or DirectoryNotFoundException
                     ? "No existe el origen." : e.Message));
             }
         }
-        files.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.RelativePath, b.RelativePath));
-        var mounts = VolumeOf is null ? Volumes.Mounts() : [];
+        files.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.FullPath, b.FullPath));
 
         lock (Sync)
         {
@@ -304,11 +310,14 @@ public sealed class CopyEngine : IAsyncDisposable
             {
                 var free = Planner.FreeSpace(target.Root);
                 var reserved = target.TotalBytes - target.CompletedBytes;
+                // Cada destino con su estructura: el cliente puede dar una distinta a cada uno.
+                var structure = StructureFor(job.Options, target);
 
                 foreach (var file in files)
                 {
-                    var destination = Path.GetFullPath(Path.Combine(target.Root, file.RelativePath));
-                    var volume = VolumeOf?.Invoke(file.FullPath) ?? Volumes.Of(file.FullPath, mounts);
+                    var relative = StructureResolver.Relative(file, structure, job.Options.OnlyFiles);
+                    var destination = Path.GetFullPath(Path.Combine(target.Root, relative));
+                    var volume = file.VolumeRoot;
                     var t = new Transfer(Interlocked.Increment(ref _transferIds), job, target, volume, file, destination);
                     job.Transfers.Add(t);
 
@@ -323,7 +332,10 @@ public sealed class CopyEngine : IAsyncDisposable
                     else
                     {
                         reserved += file.Length;
-                        t.Repeat = IsDelivered(target, file);
+                        t.Repeat = IsDelivered(target, relative, file);
+                        // Una tirada nueva: lo cancelado antes deja de pesar en el progreso.
+                        target.CancelledRecentFiles = 0;
+                        target.CancelledRecentBytes = 0;
                         Count(t, +1);
                         job.Open++;
                         _transfers[t.Id] = t;
@@ -386,7 +398,7 @@ public sealed class CopyEngine : IAsyncDisposable
             Count(t, -1);
             t.File = fresh;
             // Si el origen cambió, ya no es el mismo fichero entregado: es contenido nuevo y cuenta.
-            if (t.Repeat && !IsDelivered(t.Target, fresh)) t.Repeat = false;
+            if (t.Repeat && !IsDelivered(t.Target, RelativeOf(t), fresh)) t.Repeat = false;
             Count(t, +1);
         }
         return fresh;
@@ -410,6 +422,7 @@ public sealed class CopyEngine : IAsyncDisposable
             {
                 Count(t, -1);   // una recopia no es una entrega nueva: sale de lo abierto y no suma
                 t.Target.FilesRecopied++;
+                t.Target.RecopiedBytes += t.File.Length;
             }
             else
             {
@@ -442,6 +455,9 @@ public sealed class CopyEngine : IAsyncDisposable
             if (t.Queued) Dequeue(t);
             t.State = TransferState.Cancelled;
             Count(t, -1);
+            t.Target.FilesCancelled++;
+            t.Target.CancelledRecentFiles++;
+            t.Target.CancelledRecentBytes += t.File.Length;
             t.Job.Open--;
             Forget(t);
             _hub.Publish(new FileCancelled(t.Info));
@@ -849,9 +865,16 @@ public sealed class CopyEngine : IAsyncDisposable
         }
     }
 
+    /// <summary>La estructura de un destino en un trabajo: la que diga el cliente para él, o la general.</summary>
+    private static Structure StructureFor(CopyOptions options, Target target) =>
+        options.StructureOf?.Invoke(target) ?? options.Structure;
+
+    /// <summary>Ruta del fichero dentro de su destino (la clave del registro de entregados).</summary>
+    private static string RelativeOf(Transfer t) => Path.GetRelativePath(t.Target.Root, t.DestinationPath);
+
     /// <summary>¿Este mismo fichero (ruta, tamaño y fecha del origen) ya se entregó a ese destino? Bajo <see cref="Sync"/>.</summary>
-    private static bool IsDelivered(Target target, SourceFile file) =>
-        target.Delivered.TryGetValue(file.RelativePath, out var d)
+    private static bool IsDelivered(Target target, string relative, SourceFile file) =>
+        target.Delivered.TryGetValue(relative, out var d)
         && d.Length == file.Length && d.SourceLastWriteUtc == file.LastWriteUtc;
 
     /// <summary>Anota la entrega: nueva, o una copia más de una ya entregada. Bajo <see cref="Sync"/>.</summary>
@@ -859,9 +882,10 @@ public sealed class CopyEngine : IAsyncDisposable
     {
         var now = DateTime.UtcNow;
         var f = t.File;
-        t.Target.Delivered[f.RelativePath] = t.Repeat && t.Target.Delivered.TryGetValue(f.RelativePath, out var d)
+        var relative = RelativeOf(t);
+        t.Target.Delivered[relative] = t.Repeat && t.Target.Delivered.TryGetValue(relative, out var d)
             ? d with { LastCopiedUtc = now, Copies = d.Copies + 1 }
-            : new DeliveredFile(f.RelativePath, f.FullPath, f.Length, f.LastWriteUtc, now, now, 1);
+            : new DeliveredFile(relative, f.FullPath, f.Length, f.LastWriteUtc, now, now, 1);
     }
 
     private void Skip(Transfer t, string reason)

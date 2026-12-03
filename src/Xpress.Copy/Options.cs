@@ -81,18 +81,81 @@ public sealed record TargetConfig
     public bool SessionMarker { get; init; } = true;
 }
 
-public enum Structure
+/// <summary>Modos de estructura de destino, los mismos del Copier de la suite.</summary>
+public enum StructureMode
 {
-    /// <summary>Se copia la carpeta seleccionada con todo su contenido.</summary>
+    /// <summary>«Estructura»: el camino completo desde la raíz del volumen de origen.</summary>
+    Preserve,
+    /// <summary>«Carpetas»: lo tirado con su organización; un fichero suelto conserva su carpeta.</summary>
     KeepFolder,
-    /// <summary>Solo los ficheros, todos en la raíz del destino.</summary>
-    FilesOnly,
+    /// <summary>«Ficheros»: todo suelto en la raíz del destino.</summary>
+    OnlyFiles,
+    /// <summary>«Carpeta personalizada»: como Carpetas, dentro de una carpeta con nombre propio.</summary>
+    CustomFolder,
+    /// <summary>«Sin estructura»: como Carpetas si se tiró una carpeta; suelto si se tiró un fichero.</summary>
+    NoStructure,
+    /// <summary>«Carpeta superior»: como Carpetas, con la carpeta que contenía a lo tirado por encima.</summary>
+    TopFolder,
+}
+
+/// <summary>
+/// Dónde queda en el destino lo que se tira. El engine no sabe de dispositivos: el cliente elige la
+/// estructura de cada destino (por ejemplo, una por categoría, como el Copier).
+/// </summary>
+public sealed record Structure
+{
+    public Structure(StructureMode mode, string? folder = null)
+    {
+        if (mode == StructureMode.CustomFolder)
+        {
+            if (string.IsNullOrWhiteSpace(folder))
+                throw new ArgumentException("La carpeta personalizada necesita un nombre.", nameof(folder));
+            folder = folder.Trim();
+            if (Path.IsPathRooted(folder)
+                || folder.Split('/', '\\').Any(p => p is ".." or "." || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
+                throw new ArgumentException($"Nombre de carpeta no válido: '{folder}'.", nameof(folder));
+        }
+        Mode = mode;
+        Folder = mode == StructureMode.CustomFolder
+            ? folder!.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar)
+            : null;
+    }
+
+    public StructureMode Mode { get; }
+
+    /// <summary>Solo con <see cref="StructureMode.CustomFolder"/>: la carpeta (puede tener subcarpetas).</summary>
+    public string? Folder { get; }
+
+    public static Structure Preserve { get; } = new(StructureMode.Preserve);
+    public static Structure KeepFolder { get; } = new(StructureMode.KeepFolder);
+    public static Structure OnlyFiles { get; } = new(StructureMode.OnlyFiles);
+    public static Structure NoStructure { get; } = new(StructureMode.NoStructure);
+    public static Structure TopFolder { get; } = new(StructureMode.TopFolder);
+    public static Structure Custom(string folder) => new(StructureMode.CustomFolder, folder);
+
+    public override string ToString() => Folder is null ? Mode.ToString() : $"{Mode}({Folder})";
 }
 
 /// <summary>Opciones de un trabajo de copia.</summary>
 public sealed record CopyOptions
 {
-    public Structure Structure { get; init; } = Structure.KeepFolder;
+    /// <summary>
+    /// Estructura de destino por defecto: «Sin estructura» (una carpeta tirada mantiene su carpeta;
+    /// un fichero tirado queda suelto), lo más natural si el cliente no elige.
+    /// </summary>
+    public Structure Structure { get; init; } = Structure.NoStructure;
+
+    /// <summary>
+    /// Estructura de cada destino, si el cliente quiere una distinta por destino (por ejemplo, según
+    /// sea un disco, una memoria o un celular). Si devuelve null se usa <see cref="Structure"/>.
+    /// </summary>
+    public Func<Target, Structure?>? StructureOf { get; init; }
+
+    /// <summary>
+    /// Fuerza «Ficheros» en esta tirada, sea cual sea la estructura (el clic derecho del Copier).
+    /// Con Carpeta personalizada se respeta la carpeta: los ficheros quedan sueltos dentro de ella.
+    /// </summary>
+    public bool OnlyFiles { get; init; }
 
     /// <summary>Omite ficheros que ya están en el destino con el mismo tamaño y fecha.</summary>
     public bool SkipIdentical { get; init; } = true;
