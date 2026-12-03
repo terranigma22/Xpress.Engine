@@ -33,15 +33,15 @@ public sealed class RealDisconnectTests
         var config = isolated ? new TargetConfig { Read = Read.Isolated(chunk: 1024 * 1024, maxRam: 8 * 1024 * 1024) } : new TargetConfig();
         var target = engine.AddTarget(disk.Root, config);
 
-        // Lento a propósito (el disco virtual escribe en RAM): así la desconexión pilla ficheros a medias.
-        engine.TestBeforeWrite = (_, _) => Task.Delay(15);
+        // Lento a propósito (unos 7 s en total): el disco virtual escribe al instante y diskpart tarda
+        // casi 2 s en desconectarlo; así la desconexión pilla la copia a medias.
+        engine.TestBeforeWrite = (_, _) => Task.Delay(100);
         var unplugged = 0;
         engine.TestOnStarted = info =>
         {
             if (info.TargetId == target.Id && Interlocked.Increment(ref unplugged) == 4)
                 _ = Task.Run(async () =>
                 {
-                    await Task.Delay(300);
                     Diag.Line($"desconectando (fichero {info.SourcePath})");
                     try { await disk.DetachAsync(); Diag.Line($"desconectado; raíz existe={Directory.Exists(disk.Root)}"); }
                     catch (Exception e) { Diag.Line($"FALLÓ la desconexión: {e}"); }
