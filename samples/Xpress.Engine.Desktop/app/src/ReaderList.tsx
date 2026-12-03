@@ -34,7 +34,6 @@ export function ReaderList({ readers: all, targets }: { readers: ReaderView[]; t
                 {to && <span className="mute">{to}</span>}
               </div>
               <div className="l2">
-                <span className="pct" style={{ color }}>{Math.floor(pct)}%</span>
                 <span>{formatBytes(r.bytesRead)}/{formatBytes(r.bytesTotal)}</span>
                 <span>{r.filesRead}/{r.filesTotal}</span>
               </div>

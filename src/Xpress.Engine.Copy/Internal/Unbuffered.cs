@@ -45,6 +45,8 @@ internal static partial class Unbuffered
 
     private static SafeFileHandle WithLength(SafeFileHandle handle, long length)
     {
+        // Fuera de Windows no se fija (ver FileWriter.SetsLengthFirst): el fichero crece al escribir.
+        if (!FileWriter.SetsLengthFirst) return handle;
         try
         {
             RandomAccess.SetLength(handle, length);

@@ -24,6 +24,7 @@ button:disabled{opacity:.4;cursor:default}
 .danger,.danger .ic{color:var(--bad) !important}
 .track{height:5px;border-radius:3px;background:color-mix(in srgb,var(--ink) 10%,transparent);overflow:hidden}
 .track i{display:block;height:100%;border-radius:3px;background:var(--accent);transition:width .35s linear}
+.track i.used{background:color-mix(in srgb,var(--ink) 28%,transparent);transition:none}
 .ib{width:26px;height:24px;display:grid;place-items:center;border-radius:6px;color:var(--mute);flex:none}
 .ib:disabled{opacity:.35}
 .ib:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}

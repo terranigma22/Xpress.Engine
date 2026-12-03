@@ -25,6 +25,13 @@ internal sealed class FileWriter
     /// </summary>
     private static readonly long FlushEvery = OperatingSystem.IsWindows() ? 0 : 16L * 1024 * 1024;
 
+    /// <summary>
+    /// Solo Windows fija el tamaño final al abrir. En macOS (y Linux), fijarlo en exFAT/FAT hace
+    /// que el sistema rellene el fichero con ceros antes de escribirlo: todo se escribe dos veces y
+    /// una memoria que copia a 33 MB/s se quedaba en 16. Allí el fichero crece al escribir.
+    /// </summary>
+    internal static readonly bool SetsLengthFirst = OperatingSystem.IsWindows();
+
     private FileWriter(SafeFileHandle handle, string partial, string destination, bool unbuffered)
     {
         _handle = handle;
@@ -70,12 +77,13 @@ internal sealed class FileWriter
             return new FileWriter(Unbuffered.Open(partial, transfer.File.Length), partial, destination, unbuffered: true);
 
         var handle = File.OpenHandle(partial, FileMode.Create, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
+        if (!SetsLengthFirst) return new FileWriter(handle, partial, destination, unbuffered: false);
         try
         {
-            // Como el Copier: el fichero tiene su tamaño final desde el principio (SetLength). La
-            // preasignación de .NET reserva espacio más allá del final del fichero y, si se saca
-            // una memoria FAT32/exFAT a mitad de copia, deja el fichero «dañado o ilegible» hasta
-            // pasar chkdsk. Con el tamaño fijado, el sistema de ficheros queda coherente.
+            // Windows, como el Copier: el fichero tiene su tamaño final desde el principio
+            // (SetLength). La preasignación de .NET reserva espacio más allá del final del fichero
+            // y, si se saca una memoria FAT32/exFAT a mitad de copia, deja el fichero «dañado o
+            // ilegible» hasta pasar chkdsk. Con el tamaño fijado, el sistema de ficheros queda coherente.
             RandomAccess.SetLength(handle, transfer.File.Length);
         }
         catch
@@ -106,7 +114,7 @@ internal sealed class FileWriter
         if (_unflushed >= FlushEvery)
         {
             _unflushed = 0;
-            RandomAccess.FlushToDisk(_handle);
+            Sync.Flush(_handle);
         }
     }
 
@@ -115,7 +123,7 @@ internal sealed class FileWriter
     {
         // Al disco antes de renombrar: un fichero con su nombre final está completo también tras un
         // apagón (con búfer, Windows podía tener aún parte en su caché).
-        RandomAccess.FlushToDisk(_handle);
+        Sync.Flush(_handle);
         Close();
         // Sin caché, el último bloque se escribió rellenado hasta la alineación: se deja en su tamaño real.
         if (_aligned is not null) Unbuffered.Trim(_partial, transfer.File.Length);

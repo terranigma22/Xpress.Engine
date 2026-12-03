@@ -255,7 +255,6 @@ export default function App() {
         <div className="rslot">{recovery && <RecoveryBar recovery={recovery} onDone={afterRecovery} fail={fail} />}</div>
         {page === 'targets' && <>
           <header className="counters">
-            <span className="chip total" data-tip="Copiado en esta sesión"><b>{formatBytes(snapshot?.sessionBytes ?? 0)}</b></span>
             <FilterSelect targets={targets} readers={readers.filter(r => !r.isIsolated).length} reading={reading} value={filter} onChange={setFilter} />
             <span className="grow" />
             {searching || query
