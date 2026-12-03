@@ -20,7 +20,11 @@ internal sealed class IsolatedWorker
         _target = target;
         _read = (IsolatedRead)target.Config.Read;
         Budget = target.IsolatedBudget!;
+        Stats = engine.ReaderStatsFor("", target.Id);
     }
+
+    /// <summary>Lo que hace el lector propio de este destino, para la interfaz.</summary>
+    public ReaderStats Stats { get; }
 
     public RamBudget Budget { get; }
 
@@ -48,6 +52,7 @@ internal sealed class IsolatedWorker
                 if (ct.IsCancellationRequested || Pending.Count == 0)
                 {
                     _engine.IsolatedFinished(_target, this);
+                    Stats.State = ReaderState.Idle;
                     return;
                 }
                 if (_target.CanWork)
@@ -61,6 +66,7 @@ internal sealed class IsolatedWorker
             if (next is null)
             {
                 // Hay trabajo pero el destino está pausado: se espera a que continúe.
+                Stats.State = ReaderState.WaitingPaused;
                 try { await _signal.WaitAsync(ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { continue; }
                 // Quien nos despertó puede tener un candado: seguimos en otro hilo.
@@ -97,21 +103,25 @@ internal sealed class IsolatedWorker
             _engine.OnStarted(t);
 
             writeTask = WriteAsync(t, writer, channel.Reader, cts);
+            Stats.StartFile(t.Volume, file.FullPath, file.Length, [t.Target.Id]);
 
             long offset = 0;
             while (offset < file.Length)
             {
-                await _target.Gate.WaitAsync(token).ConfigureAwait(false);
+                await Stats.WaitAsync(new ValueTask(_target.Gate.WaitAsync(token)), ReaderState.WaitingPaused).ConfigureAwait(false);
                 var size = (int)Math.Min(_read.Chunk, file.Length - offset);
-                await _engine.WaitForFreeRamAsync(token).ConfigureAwait(false);
-                await Budget.RentAsync(size, token).ConfigureAwait(false);
+                await _engine.WaitForFreeRamAsync(token, Stats).ConfigureAwait(false);
+                await Stats.WaitAsync(Budget.RentAsync(size, token), ReaderState.WaitingWriters).ConfigureAwait(false);
                 var block = await Block.ReadAsync(source, offset, size, Budget, token).ConfigureAwait(false);
+                Stats.Read(block.Length);
                 block.SetReferences(1);
-                try { await channel.Writer.WriteAsync(block, token).ConfigureAwait(false); }
+                try { await Stats.WaitAsync(channel.Writer.WriteAsync(block, token), ReaderState.WaitingWriters).ConfigureAwait(false); }
                 catch { block.Release(); throw; }
                 offset += block.Length;
             }
             source.Dispose();   // leído: se suelta el origen antes de esperar a que termine de escribirse
+            Stats.EndFile(read: true);
+            Stats.State = ReaderState.Finished;
 
             // Si el origen cambió mientras se leía, este intento no vale.
             Planner.EnsureUnchanged(file);
@@ -122,6 +132,7 @@ internal sealed class IsolatedWorker
         }
         catch (Exception e)
         {
+            if (Stats.Snapshot().File is not null) Stats.EndFile(read: false);
             channel.Writer.TryComplete();
             await cts.CancelAsync().ConfigureAwait(false);
             Exception? writeFailure = null;

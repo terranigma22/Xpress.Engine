@@ -23,9 +23,13 @@ internal sealed class SharedReader
     {
         _engine = engine;
         Volume = volume;
+        Stats = engine.ReaderStatsFor(volume, null);
     }
 
     public string Volume { get; }
+
+    /// <summary>Lo que hace este lector, para la interfaz.</summary>
+    public ReaderStats Stats { get; }
 
     private long Chunk => _engine.Options.SharedChunk;
 
@@ -72,8 +76,16 @@ internal sealed class SharedReader
                     break;
                 }
                 batch = PickNextFile(out var waitingForRoom);
-                if (batch.Count == 0 && waitingForRoom) _step = "esperando a que un destino escriba lo que tiene";
-                else if (batch.Count == 0) _step = "esperando a destinos pausados";
+                if (batch.Count == 0 && waitingForRoom)
+                {
+                    _step = "esperando a que un destino escriba lo que tiene";
+                    Stats.State = ReaderState.WaitingWriters;
+                }
+                else if (batch.Count == 0)
+                {
+                    _step = "esperando a destinos pausados";
+                    Stats.State = ReaderState.WaitingPaused;
+                }
             }
 
             if (batch.Count == 0)
@@ -97,8 +109,13 @@ internal sealed class SharedReader
         {
             Task[] lanes;
             lock (_engine.Sync) lanes = [.. _lanes];
-            if (lanes.Length == 0) return;
+            if (lanes.Length == 0)
+            {
+                Stats.State = ReaderState.Idle;
+                return;
+            }
             _step = $"esperando a {lanes.Length} escritores";
+            Stats.State = ReaderState.Finished;
             await Task.WhenAll(lanes).ConfigureAwait(false);
         }
     }
@@ -180,9 +197,11 @@ internal sealed class SharedReader
             lanes.Add(lane);
         }
 
+        Stats.StartFile(Volume, file.FullPath, file.Length, batch.Select(t => t.Target.Id));
+        var fullyRead = false;
         try
         {
-            await ReadAndPublishAsync(source, file, lanes, ct).ConfigureAwait(false);
+            fullyRead = await ReadAndPublishAsync(source, file, lanes, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -198,45 +217,50 @@ internal sealed class SharedReader
             // Leído (o fallido): el origen se suelta ya y el lector pasa al siguiente fichero, sin
             // esperar a que los destinos terminen de escribir este: cada uno va a su ritmo.
             source.Dispose();
+            Stats.EndFile(fullyRead);
             foreach (var lane in lanes) lane.Channel.Writer.TryComplete();
         }
     }
 
-    private async Task ReadAndPublishAsync(
+    /// <summary>Lee el fichero y lo reparte. Devuelve si se leyó entero.</summary>
+    private async Task<bool> ReadAndPublishAsync(
         Microsoft.Win32.SafeHandles.SafeFileHandle source, SourceFile file, List<Lane> lanes, CancellationToken ct)
     {
         long offset = 0;
         while (offset < file.Length)
         {
             var live = lanes.Where(l => l.IsAlive).ToList();
-            if (live.Count == 0) return;
+            if (live.Count == 0) return false;
 
             var size = (int)Math.Min(Chunk, file.Length - offset);
-            await _engine.WaitForFreeRamAsync(ct).ConfigureAwait(false);
+            await _engine.WaitForFreeRamAsync(ct, Stats).ConfigureAwait(false);
             if (_engine.LimitRam)
             {
                 // «Limitar RAM»: ningún destino pasa de su tope ni a mitad de fichero.
                 while (live.Any(l => l.IsAlive && l.Transfer.Target.SharedQueued + size > _engine.SharedRamWithExtraOf(l.Transfer.Target)))
                 {
                     _step = $"limitando RAM offset={offset}";
+                    Stats.State = ReaderState.WaitingWriters;
                     foreach (var lane in live.Where(l => l.Transfer.Target.IsPaused)) lane.Detach();
                     try { await _signal.WaitAsync(TimeSpan.FromMilliseconds(20), ct).ConfigureAwait(false); }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
                 }
+                Stats.State = ReaderState.Reading;
                 live = lanes.Where(l => l.IsAlive).ToList();
-                if (live.Count == 0) return;
+                if (live.Count == 0) return false;
             }
             _step = $"reservando RAM offset={offset}";
             if (!await RentAsync(size, live, ct).ConfigureAwait(false)) continue;
 
             var block = await Block.ReadAsync(source, offset, size, _engine.SharedBudget, ct).ConfigureAwait(false);
+            Stats.Read(block.Length);
 
             live = lanes.Where(l => l.IsAlive).ToList();
             if (live.Count == 0)
             {
                 block.SetReferences(1);
                 block.Release();
-                return;
+                return false;
             }
 
             // El contador se fija ANTES de entregar el bloque a nadie.
@@ -252,6 +276,7 @@ internal sealed class SharedReader
 
         // Antes de dar los carriles por buenos: si el origen cambió mientras se leía, este intento no vale.
         Planner.EnsureUnchanged(file);
+        return true;
     }
 
     /// <summary>
@@ -264,7 +289,7 @@ internal sealed class SharedReader
             [ct, .. live.Select(l => l.Token), .. live.Select(l => l.Transfer.Target.Gate.PausedToken)]);
         try
         {
-            await _engine.SharedBudget.RentAsync(size, wake.Token).ConfigureAwait(false);
+            await Stats.WaitAsync(_engine.SharedBudget.RentAsync(size, wake.Token), ReaderState.WaitingWriters).ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

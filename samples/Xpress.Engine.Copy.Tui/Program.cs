@@ -232,9 +232,9 @@ IRenderable Render(EngineSnapshot snapshot, int sel, TimeSpan elapsed, bool fini
             new Markup(current is null ? "" : Markup.Escape(Short(Path.GetFileName(current.Name), 22))));
     }
 
-    var readers = snapshot.ActiveReaders.Count == 0
+    var readers = snapshot.Readers.Count == 0
         ? "[grey]ninguno[/]"
-        : string.Join(", ", snapshot.ActiveReaders.Select(r => $"[mediumpurple2]{Markup.Escape(r)}[/]"));
+        : string.Join(", ", snapshot.Readers.Select(r => $"[mediumpurple2]{Markup.Escape(r.Volume)}[/]"));
     var header = new Markup(
         $"[bold]Xpress Copy Engine[/]  [grey]lectores vivos[/] {readers}   " +
         $"[grey]RAM compartida[/] {Size(snapshot.SharedRamInUse)}/{Size(snapshot.SharedRamCapacity)}   " +

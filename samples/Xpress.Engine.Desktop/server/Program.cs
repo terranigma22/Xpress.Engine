@@ -187,11 +187,30 @@ app.MapGet("/api/snapshot", () =>
     {
         targets,
         // Lectores activos: volúmenes de origen que se están leyendo; si uno es también destino, su id.
-        readers = snapshot.ActiveReaders.Select(volume => new
+        readers = snapshot.Readers.Select(r => new
         {
-            Root = volume,
-            Name = DeviceOf(volume) is { IsSystem: false } d ? d.Name : volume == "/" ? "Disco del sistema" : DisplayName(volume),
-            TargetIds = snapshot.Targets.Where(t => SameVolume(t.Root, volume)).Select(t => t.Id).ToList(),
+            Root = r.Volume,
+            Name = DeviceOf(r.Volume) is { IsSystem: false } d ? d.Name : r.Volume is "/" or "" ? "Disco del sistema" : DisplayName(r.Volume),
+            r.IsIsolated,
+            r.TargetId,
+            File = r.File is null ? null : Path.GetFileName(r.File),
+            r.FileLength,
+            r.FileRead,
+            r.BytesRead,
+            r.FilesRead,
+            Speed = Math.Round(r.BytesPerSecond),
+            State = r.State switch
+            {
+                ReaderState.Reading => "reading",
+                ReaderState.WaitingFreeRam => "waitingFreeRam",
+                ReaderState.WaitingWriters => "waitingWriters",
+                ReaderState.WaitingPaused => "waitingPaused",
+                ReaderState.Finished => "finished",
+                _ => "idle",
+            },
+            // A quién tira ahora; si no lee nada, los destinos que están en ese volumen (origen y destino a la vez).
+            r.TargetIds,
+            SourceOfTargetIds = snapshot.Targets.Where(t => SameVolume(t.Root, r.Volume)).Select(t => t.Id).ToList(),
         }).ToList(),
         snapshot.SharedRamInUse,
         snapshot.SharedRamCapacity,

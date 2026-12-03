@@ -1,3 +1,4 @@
+import { NowFiles } from '../FileRing';
 import { formatEta, formatSpeed } from '../api';
 import { StructureTag } from './StructureTag';
 import { deviceName, itemClass, itemProps, nowText, deviceTip, stateColor, type ViewProps } from '../model';
@@ -19,7 +20,9 @@ export function CompactList(p: ViewProps) {
                     <span className="dot" style={{ background: stateColor[t.state] }} />
                     <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
                     <StructureTag t={t} p={p} />
-                    <span className={`now${dropping ? ' acc' : ''}`}>{dropping ? 'Soltar aquí' : nowText(t)}</span>
+                    {!dropping && t.state === 'copy' && t.now.length > 0
+                      ? <NowFiles files={t.now} color={stateColor[t.state]} />
+                      : <span className={`now${dropping ? ' acc' : ''}`}>{dropping ? 'Soltar aquí' : nowText(t)}</span>}
                   </div>
                 </td>
                 <td><div className="prog"><div className="track"><i style={{ width: `${t.percent}%`, background: stateColor[t.state] }} /></div>

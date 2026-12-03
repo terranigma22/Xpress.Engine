@@ -1,5 +1,6 @@
 import { formatBytes, formatClock, formatEta, formatSpeed } from '../api';
 import { Icon } from '../icons';
+import { NowFiles } from '../FileRing';
 import { StructureTag } from './StructureTag';
 import { deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, stateColor, type ViewProps } from '../model';
 
@@ -28,7 +29,9 @@ export function DetailedList(p: ViewProps) {
                   <span data-tip="Tiempo trabajando">{formatClock(t.elapsedSeconds)}</span>
                   {t.filesRecopying > 0 && <span className="acc" data-tip="Ya se habían entregado: se copian otra vez pero no cuentan">recopiando {t.filesRecopying}</span>}
                 </>}
-                <span className={`now${dropping ? ' acc' : ''}`}>{dropping ? 'Soltar aquí' : nowText(t)}</span>
+                {!dropping && t.state === 'copy' && t.now.length > 0
+                  ? <NowFiles files={t.now} color={color} />
+                  : <span className={`now${dropping ? ' acc' : ''}`}>{dropping ? 'Soltar aquí' : nowText(t)}</span>}
               </div>
             </div>
             {worked ? <div className="dside">

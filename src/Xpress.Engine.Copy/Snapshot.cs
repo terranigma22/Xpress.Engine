@@ -5,7 +5,51 @@ public sealed record EngineSnapshot(
     IReadOnlyList<TargetSnapshot> Targets,
     long SharedRamInUse,
     long SharedRamCapacity,
-    IReadOnlyList<string> ActiveReaders);   // volúmenes de origen que se están leyendo ahora
+    IReadOnlyList<ReaderSnapshot> Readers);   // lectores con trabajo ahora
+
+/// <summary>Qué hace un lector ahora.</summary>
+public enum ReaderState
+{
+    /// <summary>Leyendo.</summary>
+    Reading,
+    /// <summary>La RAM libre del sistema está por debajo de la reserva: espera a que suba.</summary>
+    WaitingFreeRam,
+    /// <summary>Sus destinos tienen ocupada su RAM: espera a que escriban.</summary>
+    WaitingWriters,
+    /// <summary>Sus destinos están pausados.</summary>
+    WaitingPaused,
+    /// <summary>Ya leyó todo lo que tenía; sus destinos terminan de escribir.</summary>
+    Finished,
+    /// <summary>Sin trabajo.</summary>
+    Idle,
+}
+
+/// <summary>
+/// Un lector: el compartido de un volumen de origen o el propio de un destino aislado.
+/// </summary>
+/// <param name="Volume">Volumen de origen que lee.</param>
+/// <param name="IsIsolated">Es el lector propio de un destino aislado.</param>
+/// <param name="TargetId">El destino aislado dueño de este lector, o null si es compartido.</param>
+/// <param name="State">Qué hace ahora: leer o por qué espera.</param>
+/// <param name="File">Fichero que lee ahora, o null.</param>
+/// <param name="FileLength">Tamaño de ese fichero.</param>
+/// <param name="FileRead">Lo leído de ese fichero.</param>
+/// <param name="BytesRead">Lo leído en la sesión.</param>
+/// <param name="FilesRead">Ficheros leídos enteros en la sesión.</param>
+/// <param name="BytesPerSecond">Velocidad de lectura.</param>
+/// <param name="TargetIds">Destinos a los que va el fichero actual.</param>
+public sealed record ReaderSnapshot(
+    string Volume,
+    bool IsIsolated,
+    int? TargetId,
+    string? File,
+    long FileLength,
+    long FileRead,
+    long BytesRead,
+    int FilesRead,
+    double BytesPerSecond,
+    ReaderState State,
+    IReadOnlyList<int> TargetIds);
 
 public sealed record TargetSnapshot(
     int Id,

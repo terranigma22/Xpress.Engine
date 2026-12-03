@@ -1,3 +1,4 @@
+import { NowFiles } from '../FileRing';
 import { formatEta, formatSpeed } from '../api';
 import { StructureTag } from './StructureTag';
 import { deviceName, itemClass, itemProps, nowText, deviceTip, stateColor, stateLabel, type ViewProps } from '../model';
@@ -24,7 +25,7 @@ export function TileGrid(p: ViewProps) {
                 <span>{t.state === 'copy' ? formatEta(t.etaSeconds) : t.filesTotal ? `${t.filesDone}/${t.filesTotal}` : ''}</span>
               </>}
             </div>
-            {t.state === 'copy' && <div className="tnow">{nowText(t)}</div>}
+            {t.state === 'copy' && <div className="tnow">{t.now.length > 0 ? <NowFiles files={t.now} color={color} /> : nowText(t)}</div>}
           </div>
         );
       })}

@@ -206,7 +206,10 @@ public sealed class CopyEngine : IAsyncDisposable
                     t.FilesRecopied, t.WorkingTime, progressDone, progressTotal, t.RepeatsOpen,
                     t.FilesCancelled, t.CancelledRecentFiles);
             }).ToList();
-            return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity, [.. _readers.Keys]);
+            List<ReaderSnapshot> readers = [
+                .. _readers.Values.Select(r => r.Stats.Snapshot()),
+                .. _targets.Where(t => t.Isolated is not null).Select(t => t.Isolated!.Stats.Snapshot())];
+            return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity, readers);
         }
     }
 
@@ -805,12 +808,22 @@ public sealed class CopyEngine : IAsyncDisposable
     /// Si el sistema tiene menos RAM libre que <see cref="EngineOptions.KeepFreeRam"/> y el engine
     /// está ocupando memoria, espera a que se libere. Única espera por sondeo, a propósito.
     /// </summary>
-    internal async Task WaitForFreeRamAsync(CancellationToken ct)
+    internal async Task WaitForFreeRamAsync(CancellationToken ct, ReaderStats? stats = null)
     {
         var probe = Options.MemoryProbe;
         if (probe is null) return;
-        while (KeepFreeRam > 0 && probe.AvailableBytes() is long available && available < KeepFreeRam && EngineRamInUse() > 0)
-            await Task.Delay(250, ct).ConfigureAwait(false);
+        try
+        {
+            while (KeepFreeRam > 0 && probe.AvailableBytes() is long available && available < KeepFreeRam && EngineRamInUse() > 0)
+            {
+                if (stats is not null) stats.State = ReaderState.WaitingFreeRam;
+                await Task.Delay(250, ct).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            if (stats is { State: ReaderState.WaitingFreeRam }) stats.State = ReaderState.Reading;
+        }
     }
 
     /// <summary>Vacía los búferes guardados si se usaron. Devuelve si había algo que soltar.</summary>
@@ -889,6 +902,19 @@ public sealed class CopyEngine : IAsyncDisposable
         {
             target.Isolated = null;
             _finishedLoops.Add(worker.Loop);
+        }
+    }
+
+    private readonly Dictionary<string, ReaderStats> _readerStats = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Las estadísticas de un lector (las mismas toda la sesión). Bajo <see cref="Sync"/> o fuera.</summary>
+    internal ReaderStats ReaderStatsFor(string volume, int? targetId)
+    {
+        lock (Sync)
+        {
+            var key = targetId is { } id ? $"#{id}" : volume;
+            if (!_readerStats.TryGetValue(key, out var stats)) _readerStats[key] = stats = new ReaderStats(volume, targetId);
+            return stats;
         }
     }
 
@@ -1020,6 +1046,9 @@ public sealed class CopyEngine : IAsyncDisposable
                 if (EngineRamInUse() > 0) idleSince = DateTime.UtcNow;
                 else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam()) BlockPool.ReleaseToSystem();
 
+                List<ReaderStats> readerStats;
+                lock (Sync) readerStats = [.. _readerStats.Values];
+                foreach (var stats in readerStats) stats.UpdateSpeed(Options.TelemetryInterval);
                 lock (Sync)
                 {
                     foreach (var target in _targets)

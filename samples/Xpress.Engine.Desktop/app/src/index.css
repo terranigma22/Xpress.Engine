@@ -73,10 +73,14 @@ button.chip:hover{border-color:var(--accent)}
 .fmenu{min-width:210px;max-height:calc(100vh - 60px);overflow:auto}
 
 /* lectores que no son destino (filtro «Lectores») */
-.readers{border-bottom:1px solid var(--line);padding:4px 10px;display:flex;flex-direction:column;gap:2px}
-.reader{display:flex;align-items:center;gap:7px;height:24px;color:var(--mute)}
-.reader b{color:var(--ink);font-weight:600}
-.reader .ic{color:var(--ok)}
+.rlist{border-bottom:1px solid var(--line-2)}
+.reader-row{background:color-mix(in srgb,var(--ok) 4%,transparent)}
+.rtag{font-size:10px;padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--mute)}
+.ring{flex:none;display:block}
+.ring circle:last-child{transition:stroke-dashoffset .3s linear}
+.nowfile{display:inline-flex;align-items:center;gap:5px;min-width:0;color:var(--mute)}
+.nowfile .fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.nowfile .fpct{flex:none;font-variant-numeric:tabular-nums}
 
 /* área de la lista */
 .list{overflow:auto;min-width:0;min-height:0;position:relative}

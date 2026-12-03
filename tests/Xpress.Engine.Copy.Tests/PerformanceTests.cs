@@ -203,4 +203,45 @@ public sealed class PerformanceTests
         Assert.False(pool.Used, "en reposo se sueltan los búferes");
         Assert.Equal(0, pool.Retained);
     }
+
+    [Fact]
+    public async Task The_snapshot_shows_what_each_reader_is_doing()
+    {
+        using var src = new TempDir("src");
+        using var a = new TempDir("a");
+        using var b = new TempDir("b");
+        for (var i = 0; i < 4; i++) src.File($"Show/E{i}.mkv", 4 * FileSize, seed: i + 1);
+        var show = Path.Combine(src.Path, "Show");
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 1L * 1024 * 1024, SharedChunk = Chunk });
+        var ta = engine.AddTarget(a.Path);
+        var tb = engine.AddTarget(b.Path);
+        engine.TestBeforeWrite = async (_, _) => await Task.Delay(3);
+
+        var job = engine.Copy([show], [ta, tb]);
+        ReaderSnapshot? reading = null;
+        var sawWaiting = false;
+        while (!job.Completion.IsCompleted)
+        {
+            foreach (var r in engine.GetSnapshot().Readers)
+            {
+                if (r is { File: not null, FileRead: > 0 }) reading ??= r;
+                if (r.State == ReaderState.WaitingWriters) sawWaiting = true;
+            }
+            await Task.Delay(2, Ct);
+        }
+        await job.Completion.WaitAsync(Timeout, Ct);
+
+        Assert.NotNull(reading);
+        Assert.False(reading.IsIsolated);
+        Assert.Equal(4 * FileSize, reading.FileLength);
+        Assert.Equal([ta.Id, tb.Id], reading.TargetIds.Order());
+        Assert.True(sawWaiting, "con poca RAM y destinos lentos, el lector espera a que escriban");
+
+        var total = engine.ReaderStatsFor(reading.Volume, null).Snapshot();
+        Assert.Equal(4, total.FilesRead);
+        Assert.Equal(4L * 4 * FileSize, total.BytesRead);
+        Assert.Null(total.File);
+        Assert.Empty(engine.GetSnapshot().Readers);         // sin trabajo, no queda ningún lector
+    }
 }

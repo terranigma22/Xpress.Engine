@@ -12,6 +12,7 @@ import { DetailedList } from './views/DetailedList';
 import { LogView } from './views/LogView';
 import { SettingsView } from './views/SettingsView';
 import { KindMenuItems } from './KindMenu';
+import { ReaderList } from './ReaderList';
 import { TileGrid } from './views/TileGrid';
 
 type Action = 'pause' | 'resume' | 'cancel' | 'priority';
@@ -105,9 +106,8 @@ export default function App() {
 
   const targets = useMemo(() => snapshot?.targets ?? [], [snapshot]);
   const readers = useMemo(() => snapshot?.readers ?? [], [snapshot]);
-  const reading = useMemo(() => new Set(readers.flatMap(r => r.targetIds)), [readers]);
-  // Lectores que no son destino (por ejemplo, el disco del Mac): se ven aparte con el filtro «Lectores».
-  const readerOnly = readers.filter(r => r.targetIds.length === 0);
+  // Destinos que además son origen de una lectura: los marca el filtro «Lectores».
+  const reading = useMemo(() => new Set(readers.flatMap(r => r.sourceOfTargetIds)), [readers]);
   const visible = targets.filter(t =>
     matches(t, filter, reading) && (!query || t.name.toLowerCase().includes(query.toLowerCase())));
   const chosen = targets.filter(t => selection.includes(t.id));
@@ -253,15 +253,7 @@ export default function App() {
           </header>
 
           <main className="list" onClick={e => e.target === e.currentTarget && setSelection([])}>
-            {filter.readers && readerOnly.length > 0 && (
-              <div className="readers">
-                {readerOnly.map(r => (
-                  <div className="reader" key={r.root} data-tip={r.root}>
-                    <i className="live" /><Icon name="reading" size={13} /><b>{r.name}</b><span>leyendo · no es destino</span>
-                  </div>
-                ))}
-              </div>
-            )}
+            <ReaderList readers={readers} targets={targets} />
             {view === 'detailed' && <DetailedList {...viewProps} />}
             {view === 'compact' && <CompactList {...viewProps} />}
             {view === 'tiles' && <TileGrid {...viewProps} />}

@@ -77,10 +77,31 @@ export interface TargetView {
   now: { name: string; percent: number }[];
 }
 
+export type ReaderState = 'reading' | 'waitingFreeRam' | 'waitingWriters' | 'waitingPaused' | 'finished' | 'idle';
+
+/** Un lector: el compartido de un volumen de origen, o el propio de un destino aislado. */
+export interface ReaderView {
+  root: string;
+  name: string;
+  isIsolated: boolean;
+  targetId?: number;
+  file?: string;
+  fileLength: number;
+  fileRead: number;
+  bytesRead: number;
+  filesRead: number;
+  speed: number;
+  state: ReaderState;
+  /** Destinos a los que va el fichero que lee ahora. */
+  targetIds: number[];
+  /** Destinos que están en el volumen que lee (origen y destino a la vez). */
+  sourceOfTargetIds: number[];
+}
+
 export interface Snapshot {
   targets: TargetView[];
-  /** Volúmenes que se están leyendo ahora; targetIds: los destinos que están en ese volumen. */
-  readers: { root: string; name: string; targetIds: number[] }[];
+  /** Lectores con trabajo ahora. */
+  readers: ReaderView[];
   sharedRamInUse: number;
   sharedRamCapacity: number;
   systemRamTotal: number;
