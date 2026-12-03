@@ -38,22 +38,9 @@ public static class Today
         }).OrderByDescending(d => d.End).ToList();
 
         var delivered = copies.Where(e => !e.Repeat).ToList();
-        var hourly = new long[24];
-        foreach (var e in delivered) hourly[e.At.ToLocalTime().Hour] += e.Size;
-
-        var byKind = devices.GroupBy(d => d.Kind)
-            .Select(g => new DayKind(g.Key, g.Count(), g.Sum(d => d.Files), g.Sum(d => d.Bytes)))
-            .OrderByDescending(k => k.Bytes).ToList();
-
-        // Las carpetas (series, películas) que más dispositivos se llevaron.
-        var top = delivered.GroupBy(e => Path.GetFileName(Path.GetDirectoryName(e.Source)) ?? "")
-            .Where(g => g.Key.Length > 0)
-            .Select(g => new DayFolder(g.Key, g.Select(e => e.Session).Distinct().Count(), g.Count(), g.Sum(e => e.Size)))
-            .OrderByDescending(f => f.Devices).ThenByDescending(f => f.Bytes).Take(8).ToList();
-
         return new DayView(day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             new DayTotals(devices.Count, delivered.Count, delivered.Sum(e => e.Size), copies.Count(e => e.Repeat), errors.Count),
-            byKind, hourly, top, devices);
+            devices);
     }
 
     private static string NameOf(HistoryEntry e) =>
@@ -63,10 +50,8 @@ public static class Today
     private static string KindOf(HistoryEntry e) => e.Labels.GetValueOrDefault("kind") ?? "";
 }
 
-public sealed record DayView(string Date, DayTotals Totals, IReadOnlyList<DayKind> ByKind, long[] Hourly, IReadOnlyList<DayFolder> Top, IReadOnlyList<DayDevice> Devices);
+public sealed record DayView(string Date, DayTotals Totals, IReadOnlyList<DayDevice> Devices);
 public sealed record DayTotals(int Devices, int Files, long Bytes, int Recopies, int Errors);
-public sealed record DayKind(string Kind, int Devices, int Files, long Bytes);
-public sealed record DayFolder(string Name, int Devices, int Files, long Bytes);
 public sealed record DayDevice(Guid Session, string Name, string Kind, string Root, DateTime Start, DateTime End,
     int Files, long Bytes, int Recopies, int Errors, double Speed, IReadOnlyList<DayFile> Items);
 public sealed record DayFile(string Path, long Size, DateTime At, bool Repeat, bool Failed, string? Reason);

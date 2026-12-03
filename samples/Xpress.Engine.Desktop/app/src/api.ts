@@ -160,11 +160,6 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 export interface DayView {
   date: string;
   totals: { devices: number; files: number; bytes: number; recopies: number; errors: number };
-  byKind: { kind: string; devices: number; files: number; bytes: number }[];
-  /** Bytes entregados por hora local (0–23). */
-  hourly: number[];
-  /** Las carpetas que más dispositivos se llevaron. */
-  top: { name: string; devices: number; files: number; bytes: number }[];
   devices: DayDevice[];
 }
 export interface DayDevice {

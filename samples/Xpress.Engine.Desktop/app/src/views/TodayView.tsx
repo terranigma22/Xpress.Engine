@@ -1,153 +1,116 @@
-import { useEffect, useMemo, useState } from 'react';
-import { api, formatBytes, formatSpeed, type DayDevice, type DayView, type DeviceKind } from '../api';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { api, ApiError, formatBytes, formatSpeed, type DayDevice, type DayView, type DeviceKind } from '../api';
 import { Icon } from '../icons';
 import { kindIcon, kindName } from '../model';
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', hour12: false });
-const kindOf = (k: string) => (k ? kindName(k as DeviceKind) : 'Sin tipo');
-const iconOf = (k: string) => (k ? kindIcon(k as DeviceKind) : 'disk');
+const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-/** Lo hecho hoy: lo anota el engine fichero a fichero, así que sigue ahí tras un cierre o un apagón. */
-export function TodayView({ fail }: { fail: (e: unknown) => void }) {
+/**
+ * Lo copiado hoy, con la misma forma que «Destinos»: la barra con los totales y una tabla con un
+ * dispositivo por línea; al pulsar una se ven sus ficheros debajo. Lo anota el engine fichero a
+ * fichero, así que sigue ahí tras un cierre o un apagón.
+ */
+export function TodayView() {
   const [day, setDay] = useState<DayView | null>(null);
-  const [hour, setHour] = useState(0);
+  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
-    const load = () => api.today().then(d => { if (alive) { setDay(d); setHour(new Date().getHours()); } }).catch(e => { if (alive) fail(e); });
+    const load = () => api.today()
+      .then(d => { if (alive) { setDay(d); setError(null); } })
+      .catch((e: unknown) => {
+        if (!alive) return;
+        // 404: el engine en marcha es de antes de esta página (se arregla al reiniciar la app).
+        setError(e instanceof ApiError && e.status === 404
+          ? 'El engine en marcha no lleva historial: reinicia la app.'
+          : `No se pudo leer lo de hoy: ${e instanceof Error ? e.message : String(e)}`);
+      });
     load();
     const timer = setInterval(load, 5000);
     return () => { alive = false; clearInterval(timer); };
-  }, [fail]);
+  }, []);
 
-  const devices = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!day || !q) return day?.devices ?? [];
-    return day.devices.filter(d => d.name.toLowerCase().includes(q) || d.items.some(f => f.path.toLowerCase().includes(q)));
-  }, [day, query]);
-
-  if (!day) return <div className="page"><p className="mute">Cargando…</p></div>;
-  const t = day.totals;
-  const title = new Date(`${day.date}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+  const q = query.trim().toLowerCase();
+  const devices = useMemo(() => (day?.devices ?? []).filter(d => !q
+    || d.name.toLowerCase().includes(q) || d.items.some(f => f.path.toLowerCase().includes(q))), [day, q]);
+  const t = day?.totals;
 
   return (
-    <div className="page today">
-      <h2>Hoy <span className="mute">· {title}</span></h2>
-      {t.devices === 0 && t.errors === 0
-        ? <p className="mute">Todavía no se ha copiado nada hoy.</p>
-        : <>
-          <div className="kpis">
-            <Kpi label="Dispositivos" value={String(t.devices)} />
-            <Kpi label="Ficheros" value={String(t.files)} />
-            <Kpi label="Copiado" value={formatBytes(t.bytes)} />
-            <Kpi label="Recopias" value={String(t.recopies)} tip="Ficheros que se volvieron a copiar al mismo dispositivo: no cuentan como entregas nuevas" />
-            <Kpi label="Errores" value={String(t.errors)} tone={t.errors > 0 ? 'bad' : undefined} tip="Ficheros que fallaron y no se han copiado después" />
-          </div>
+    <>
+      <header className="counters">
+        <span className="chip total" data-tip="Copiado hoy"><b>{formatBytes(t?.bytes ?? 0)}</b></span>
+        <span className="chip"><b>{t?.devices ?? 0}</b> dispositivos</span>
+        <span className="chip"><b>{t?.files ?? 0}</b> ficheros</span>
+        {t && t.errors > 0 && <span className="chip bad" data-tip="Ficheros que fallaron y no se copiaron después"><b className="bad">{t.errors}</b> con error</span>}
+        <span className="grow" />
+        {searching || query
+          ? <div className="search"><Icon name="search" size={13} />
+              <input autoFocus placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
+                onBlur={() => setSearching(false)} onKeyDown={e => e.key === 'Escape' && (setQuery(''), setSearching(false))}
+                aria-label="Buscar dispositivo o fichero" /></div>
+          : <button className="ib" data-tip="Buscar" aria-label="Buscar" onClick={() => setSearching(true)}><Icon name="search" size={15} /></button>}
+      </header>
 
-          <Hours hourly={day.hourly} now={hour} />
-
-          <div className="cols">
-            <section>
-              <h3>Por tipo</h3>
-              {day.byKind.map(k => (
-                <div className="trow" key={k.kind}>
-                  <Icon name={iconOf(k.kind)} size={14} />
-                  <span className="tname">{kindOf(k.kind)}</span>
-                  <span className="mute">{k.devices} disp.</span>
-                  <span className="tnum">{formatBytes(k.bytes)}</span>
-                </div>
+      <main className="list">
+        {devices.length > 0 && (
+          <table className="clist today" aria-label="Copiado hoy">
+            <colgroup><col className="c-time" /><col /><col className="c-files" /><col className="c-size" /><col className="c-speed" /></colgroup>
+            <thead><tr><th>Hora</th><th>Dispositivo</th><th className="r">Ficheros</th><th className="r">Tamaño</th><th className="r">Media</th></tr></thead>
+            <tbody>
+              {devices.map(d => (
+                <Device key={d.session} d={d} open={open === d.session || (q.length > 0 && !d.name.toLowerCase().includes(q))} query={q}
+                  onToggle={() => setOpen(open === d.session ? null : d.session)} />
               ))}
-            </section>
-            <section>
-              <h3>Lo más copiado</h3>
-              {day.top.length === 0 && <p className="mute">—</p>}
-              {day.top.map(f => (
-                <div className="trow" key={f.name} data-tip={`${f.files} ficheros · ${formatBytes(f.bytes)}`}>
-                  <Icon name="folder" size={14} />
-                  <span className="tname">{f.name}</span>
-                  <span className="tnum">{f.devices} disp.</span>
-                </div>
-              ))}
-            </section>
+            </tbody>
+          </table>
+        )}
+        {!day && <div className="blank">{error ? <b className="bad">{error}</b> : <span>Cargando…</span>}</div>}
+        {day && day.devices.length === 0 && (
+          <div className="blank"><Icon name="history" size={22} />
+            <b>Todavía no se ha copiado nada hoy</b>
+            <span>Cada dispositivo atendido aparece aquí con lo que se llevó.</span>
           </div>
-
-          <div className="thead">
-            <h3>Dispositivos atendidos</h3>
-            <label className="search">
-              <Icon name="search" size={13} />
-              <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar" aria-label="Buscar dispositivo o fichero" />
-            </label>
-          </div>
-          <div className="tdevs">
-            {devices.length === 0 && <p className="mute">Nada coincide.</p>}
-            {devices.map(d => (
-              <Device key={d.session} d={d} open={open === d.session} query={query.trim().toLowerCase()}
-                onToggle={() => setOpen(open === d.session ? null : d.session)} />
-            ))}
-          </div>
-        </>}
-    </div>
-  );
-}
-
-function Kpi({ label, value, tone, tip }: { label: string; value: string; tone?: string; tip?: string }) {
-  return (
-    <div className="kpi" data-tip={tip}>
-      <small>{label}</small>
-      <b className={tone}>{value}</b>
-    </div>
-  );
-}
-
-/** Lo copiado por hora, de la primera hora con actividad a la hora actual. */
-function Hours({ hourly, now }: { hourly: number[]; now: number }) {
-  const first = hourly.findIndex(b => b > 0);
-  if (first < 0) return null;
-  const last = Math.max(now, hourly.findLastIndex(b => b > 0));
-  const hours = hourly.slice(first, last + 1);
-  const max = Math.max(...hours);
-  return (
-    <section className="hours" aria-label="Copiado por hora">
-      {hours.map((b, i) => (
-        <div key={first + i} className="hour" data-tip={`${first + i}:00 · ${formatBytes(b)}`}>
-          <span style={{ height: `${b > 0 ? Math.max(4, (b / max) * 100) : 0}%` }} />
-          <small>{first + i}</small>
-        </div>
-      ))}
-    </section>
+        )}
+        {day && day.devices.length > 0 && devices.length === 0 && <div className="blank"><b>Nada coincide con «{query}»</b></div>}
+      </main>
+    </>
   );
 }
 
 function Device({ d, open, query, onToggle }: { d: DayDevice; open: boolean; query: string; onToggle: () => void }) {
   const items = query && !d.name.toLowerCase().includes(query) ? d.items.filter(f => f.path.toLowerCase().includes(query)) : d.items;
+  const kind = d.kind ? kindName(d.kind as DeviceKind) : '';
   return (
-    <div className={`tdev${open ? ' open' : ''}`}>
-      <button className="tdrow" onClick={onToggle} aria-expanded={open}>
-        <Icon name={open ? 'chevronDown' : 'chevron'} size={13} />
-        <Icon name={iconOf(d.kind)} size={15} />
-        <span className="tname">{d.name}<small>{kindOf(d.kind)} · {time(d.start)} → {time(d.end)}</small></span>
-        <span className="tnum">{d.files} fich.</span>
-        <span className="tnum">{formatBytes(d.bytes)}</span>
-        <span className="tnum mute">{d.speed > 0 ? formatSpeed(d.speed) : ''}</span>
-        <span className="tflags">
-          {d.recopies > 0 && <span className="mute" data-tip="Recopias">↻ {d.recopies}</span>}
-          {d.errors > 0 && <span className="bad" data-tip="Errores">⚠ {d.errors}</span>}
-        </span>
-      </button>
-      {open && (
-        <div className="tfiles">
-          {items.map((f, i) => (
-            <div key={i} className={`tfile${f.failed ? ' bad' : ''}`} data-tip={f.reason ?? f.path}>
-              <time>{time(f.at)}</time>
-              <span className="tname">{f.path}</span>
-              <span className="mute">{f.failed ? 'error' : f.repeat ? 'recopia' : ''}</span>
-              <span className="tnum">{formatBytes(f.size)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+    <Fragment>
+      <tr className={`tday${open ? ' open' : ''}`} onClick={onToggle} aria-expanded={open}>
+        <td className="mute">{time(d.end)}</td>
+        <td>
+          <div className="cname">
+            <Icon name={open ? 'chevronDown' : 'chevron'} size={12} />
+            <Icon name={d.kind ? kindIcon(d.kind as DeviceKind) : 'disk'} size={14} />
+            <span className="name" data-tip={`${kind}${kind ? ' · ' : ''}${time(d.start)} → ${time(d.end)} · ${d.root}`}>{d.name}</span>
+            {d.recopies > 0 && <span className="now" data-tip="Ficheros que se volvieron a copiar">{d.recopies} recopiados</span>}
+            {d.errors > 0 && <span className="now bad">{d.errors} con error</span>}
+          </div>
+        </td>
+        <td className="r">{d.files}</td>
+        <td className="r">{formatBytes(d.bytes)}</td>
+        <td className="r mute">{d.speed > 0 ? formatSpeed(d.speed) : '—'}</td>
+      </tr>
+      {open && items.map((f, i) => (
+        <tr key={i} className={`tfile${f.failed ? ' bad' : ''}`}>
+          <td className="mute">{time(f.at)}</td>
+          <td><span className="fname" data-tip={f.reason ?? f.path}>{fileName(f.path)}</span>
+            {f.failed ? <span className="now bad"> error</span> : f.repeat ? <span className="now"> recopia</span> : null}</td>
+          <td />
+          <td className="r mute">{formatBytes(f.size)}</td>
+          <td />
+        </tr>
+      ))}
+    </Fragment>
   );
 }

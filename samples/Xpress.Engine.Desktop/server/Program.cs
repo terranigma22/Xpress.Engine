@@ -246,7 +246,7 @@ app.MapGet("/api/snapshot", () =>
 
 app.MapGet("/api/events", (long? after) => feed.Since(after ?? 0));
 
-// Lo copiado hoy: totales, por tipo, por hora, carpetas más copiadas y cada dispositivo con sus ficheros.
+// Lo copiado hoy: totales y cada dispositivo con sus ficheros.
 app.MapGet("/api/today", () => Today.Of(historyDir));
 
 // ── Copia sin terminar (apagón, cierre) y sesiones guardadas ──

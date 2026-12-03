@@ -290,7 +290,7 @@ export default function App() {
             )}
           </main>
         </>}
-        {page === 'today' && <main className="list"><TodayView fail={fail} /></main>}
+        {page === 'today' && <TodayView />}
         {page === 'log' && <main className="list"><LogView feed={feed} sessions={sessions} onSessionsChange={loadSessions} fail={fail} /></main>}
         {page === 'config' && <main className="list"><ConfigView settings={settings} onSave={saveSettings} /></main>}
         {page === 'settings' && <main className="list"><SettingsView devices={devices ?? []} fail={fail} /></main>}
