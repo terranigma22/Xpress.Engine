@@ -20,6 +20,7 @@ export interface AppSettings {
   unbufferedNetwork: boolean;
   unbufferedExternal: boolean;
   unbufferedMemory: boolean;
+  limitRam: boolean;
 }
 
 export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'idle' | 'cancelled';

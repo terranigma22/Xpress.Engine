@@ -16,6 +16,7 @@ const writeRows: { key: BoolKey; icon: IconName; label: string; hint: string }[]
 const tabs = [
   { id: 'structure', icon: 'tree', label: 'Estructura', hint: 'Dónde quedan los ficheros' },
   { id: 'write', icon: 'hdd', label: 'Escritura', hint: 'Cómo se escribe en cada tipo de dispositivo' },
+  { id: 'ram', icon: 'stack', label: 'Memoria', hint: 'Cuánta RAM usa la copia' },
 ] as const;
 type Tab = typeof tabs[number]['id'];
 
@@ -38,7 +39,9 @@ export function ConfigView({ settings, onSave }: {
       </div>
       {!settings
         ? <div className="page"><p className="mute">Cargando la configuración…</p></div>
-        : tab === 'structure' ? <StructureTab settings={settings} onSave={onSave} /> : <WriteTab settings={settings} onSave={onSave} />}
+        : tab === 'structure' ? <StructureTab settings={settings} onSave={onSave} />
+        : tab === 'write' ? <WriteTab settings={settings} onSave={onSave} />
+        : <RamTab settings={settings} onSave={onSave} />}
     </div>
   );
 }
@@ -103,6 +106,26 @@ function WriteTab({ settings, onSave }: { settings: AppSettings; onSave: (change
               onClick={e => { e.preventDefault(); onSave({ [r.key]: !settings[r.key] }); }} />
           </label>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function RamTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
+  return (
+    <div className="page" role="tabpanel">
+      <h2>Memoria</h2>
+      <p className="mute">Cómo reparte la RAM el lector entre los dispositivos que copian lo mismo.</p>
+      <div className="devlist">
+        <label className="dev">
+          <Icon name="stack" size={16} />
+          <div className="dinfo">
+            <span>Limitar uso de la RAM por dispositivo</span>
+            <small>Ningún dispositivo pasa de su parte de RAM, ni a mitad de un fichero. Usa menos memoria, pero un dispositivo lento frena más a los rápidos</small>
+          </div>
+          <button className="switch" role="switch" aria-checked={settings.limitRam} aria-label="Limitar uso de la RAM"
+            onClick={e => { e.preventDefault(); onSave({ limitRam: !settings.limitRam }); }} />
+        </label>
       </div>
     </div>
   );

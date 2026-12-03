@@ -207,7 +207,7 @@ internal sealed class SharedReader
 
             var size = (int)Math.Min(Chunk, file.Length - offset);
             await _engine.WaitForFreeRamAsync(ct).ConfigureAwait(false);
-            if (_engine.Options.LimitRam)
+            if (_engine.LimitRam)
             {
                 // «Limitar RAM»: ningún destino pasa de su tope ni a mitad de fichero.
                 while (live.Any(l => l.IsAlive && l.Transfer.Target.SharedQueued + size > _engine.SharedRamOf(l.Transfer.Target)))

@@ -38,6 +38,7 @@ var engine = app.Services.GetRequiredService<CopyEngine>();
 var feed = app.Services.GetRequiredService<EventFeed>();
 await feed.StartAsync(engine);
 var settings = app.Services.GetRequiredService<Settings>();
+engine.LimitRam = settings.LimitRam;
 app.Services.GetRequiredService<AutoAttach>().Start(app.Lifetime.ApplicationStopping);
 var jobs = new List<CopyJob>();
 var startedAt = DateTime.Now;
@@ -84,6 +85,7 @@ app.MapGet("/api/settings", () => settings.View());
 app.MapPost("/api/settings", (SettingsRequest request) =>
 {
     var error = settings.Apply(request);
+    engine.LimitRam = settings.LimitRam;
     return error is null ? Results.Ok(settings.View()) : Results.BadRequest(new { error });
 });
 

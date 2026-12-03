@@ -45,6 +45,7 @@ public sealed class CopyEngine : IAsyncDisposable
 
         Options = options;
         SharedBudget = new RamBudget(sharedRam);
+        LimitRam = options.LimitRam;
         _telemetry = RunTelemetryAsync(_shutdown.Token);
         _planner = RunPlannerAsync(_shutdown.Token);
         _watch = RunReconnectWatchAsync(_shutdown.Token);
@@ -256,6 +257,9 @@ public sealed class CopyEngine : IAsyncDisposable
 
     /// <summary>RAM compartida efectiva (la configurada o la adaptada a la RAM libre).</summary>
     public long SharedRam => SharedBudget.Capacity;
+
+    /// <summary>«Limitar RAM» (ver <see cref="EngineOptions.LimitRam"/>). Se puede cambiar en marcha.</summary>
+    public bool LimitRam { get; set; }
 
     /// <summary>
     /// RAM compartida por defecto, como el Copier: la mitad de la RAM libre menos la reserva, entre

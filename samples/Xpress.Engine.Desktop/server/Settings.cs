@@ -13,7 +13,8 @@ public sealed record SettingsRequest(
     bool? UnbufferedInternal,
     bool? UnbufferedNetwork,
     bool? UnbufferedExternal,
-    bool? UnbufferedMemory);
+    bool? UnbufferedMemory,
+    bool? LimitRam);
 
 /// <summary>
 /// Ajustes de la app, guardados en disco. La estructura va por categoría de dispositivo, como en el
@@ -38,6 +39,9 @@ public sealed class Settings
     public bool UnbufferedNetwork { get; set; } = true;
     public bool UnbufferedExternal { get; set; }
     public bool UnbufferedMemory { get; set; }
+
+    // «Limitar uso de la RAM por proceso», como el Copier: desactivado por defecto.
+    public bool LimitRam { get; set; }
 
     // XPRESS_ENGINE_SETTINGS permite usar otro fichero (pruebas con un servidor aparte).
     private static string FilePath => Environment.GetEnvironmentVariable("XPRESS_ENGINE_SETTINGS") is { Length: > 0 } custom
@@ -81,7 +85,7 @@ public sealed class Settings
             return new
             {
                 DiskStructure, MemoryStructure, CellStructure, CustomFolder, AddDateToCustomFolder, CustomFolderToday = CustomFolderName(),
-                UnbufferedInternal, UnbufferedNetwork, UnbufferedExternal, UnbufferedMemory,
+                UnbufferedInternal, UnbufferedNetwork, UnbufferedExternal, UnbufferedMemory, LimitRam,
             };
     }
 
@@ -107,6 +111,7 @@ public sealed class Settings
             if (r.UnbufferedNetwork is { } un) UnbufferedNetwork = un;
             if (r.UnbufferedExternal is { } ue) UnbufferedExternal = ue;
             if (r.UnbufferedMemory is { } um) UnbufferedMemory = um;
+            if (r.LimitRam is { } lr) LimitRam = lr;
             Save();
         }
         return null;
