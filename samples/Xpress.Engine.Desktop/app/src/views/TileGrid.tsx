@@ -20,7 +20,7 @@ export function TileGrid(p: ViewProps) {
             <div className="track"><i style={{ width: `${t.percent}%`, background: color }} /></div>
             <div className="tfoot">
               {dropping ? <span className="acc">Soltar aquí</span> : <>
-                <span>{t.state === 'copy' ? formatSpeed(t.speed) : stateLabel[t.state]}</span>
+                <span>{t.state === 'copy' ? formatSpeed(t.speed) : t.state === 'done' || t.state === 'idle' ? '' : stateLabel[t.state]}</span>
                 <span>{t.state === 'copy' ? formatEta(t.etaSeconds) : t.filesTotal ? `${t.filesDone}/${t.filesTotal}` : ''}</span>
               </>}
             </div>

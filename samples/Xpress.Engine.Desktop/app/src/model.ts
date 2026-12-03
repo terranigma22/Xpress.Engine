@@ -80,9 +80,9 @@ export function nowText(t: TargetView): string {
       t.filesRecopied && `${t.filesRecopied} recopiados`,
       t.filesFailed && `${t.filesFailed} fallaron`,
     ].filter(Boolean);
-    return ['Terminado', ...extra].join(' · ');
+    return extra.join(' · ');   // terminado sin novedades: nada (el color ya lo dice)
   }
-  return 'Sin trabajo';
+  return '';
 }
 
 /** Lo que cada vista necesita para pintar y para que la selección, el menú y el arrastre funcionen igual en todas. */
