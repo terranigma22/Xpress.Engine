@@ -35,8 +35,7 @@ export function ReaderList({ readers: all, targets }: { readers: ReaderView[]; t
               <div className="l2">
                 {r.file && <span className="nowfile" data-tip={`${r.file} · ${Math.floor(filePct)}%`}>
                   <FileRing percent={filePct} color={color} label={r.file} />
-                  <span className="fname">{r.file}</span>
-                  <span className="fpct">{formatBytes(r.fileRead)}/{formatBytes(r.fileLength)}</span>
+                  <span className="fpct">{Math.floor(filePct)}%</span>
                 </span>}
                 <span>{formatBytes(r.bytesRead)} leídos</span>
                 <span>{r.filesRead} {r.filesRead === 1 ? 'fichero' : 'ficheros'}</span>

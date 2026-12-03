@@ -13,14 +13,13 @@ export function FileRing({ percent, color = 'var(--accent)', label }: { percent:
   );
 }
 
-/** Los ficheros que se escriben ahora en un destino, cada uno con su círculo. */
+/** Progreso del fichero que se escribe ahora en un destino: círculo y porcentaje; el nombre, en el tooltip. */
 export function NowFiles({ files, color }: { files: { name: string; percent: number }[]; color?: string }) {
   return (
     <>
       {files.map(f => (
         <span className="nowfile" key={f.name} data-tip={`${f.name} · ${Math.floor(f.percent)}%`}>
           <FileRing percent={f.percent} color={color} label={f.name} />
-          <span className="fname">{f.name}</span>
           <span className="fpct">{Math.floor(f.percent)}%</span>
         </span>
       ))}
