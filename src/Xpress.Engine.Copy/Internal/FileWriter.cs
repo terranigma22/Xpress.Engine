@@ -15,6 +15,15 @@ internal sealed class FileWriter
     private readonly string _destination;
     private readonly AlignedBuffer? _aligned;   // solo sin caché
     private bool _closed;
+    private long _unflushed;
+
+    /// <summary>
+    /// Con búfer, fuera de Windows se vuelca al dispositivo cada tanto. Windows frena solo la
+    /// escritura al ritmo del dispositivo (como le pasa al Copier); macOS y Linux aceptan cientos de
+    /// MB en su caché al instante y luego tardan al cerrar: el progreso llegaba al 100 % y se quedaba
+    /// esperando. Volcando cada 16 MB el progreso es el real y el tiempo total es el mismo.
+    /// </summary>
+    private static readonly long FlushEvery = OperatingSystem.IsWindows() ? 0 : 16L * 1024 * 1024;
 
     private FileWriter(SafeFileHandle handle, string partial, string destination, bool unbuffered)
     {
@@ -48,15 +57,27 @@ internal sealed class FileWriter
     /// </summary>
     public ValueTask WriteAsync(ReadOnlyMemory<byte> data, long offset, CancellationToken ct)
     {
-        if (_aligned is null) return RandomAccess.WriteAsync(_handle, data, offset, ct);
+        if (_aligned is null) return FlushEvery > 0 ? WriteAndFlushAsync(data, offset, ct) : RandomAccess.WriteAsync(_handle, data, offset, ct);
         if (offset % Unbuffered.Alignment != 0)
             throw new InvalidOperationException($"Escritura sin caché en una posición no alineada ({offset}).");
         return RandomAccess.WriteAsync(_handle, _aligned.Fill(data.Span), offset, ct);
     }
 
+    private async ValueTask WriteAndFlushAsync(ReadOnlyMemory<byte> data, long offset, CancellationToken ct)
+    {
+        await RandomAccess.WriteAsync(_handle, data, offset, ct).ConfigureAwait(false);
+        _unflushed += data.Length;
+        if (_unflushed >= FlushEvery)
+        {
+            _unflushed = 0;
+            RandomAccess.FlushToDisk(_handle);
+        }
+    }
+
     /// <summary>Cierra, verifica, pone la fecha original y renombra al nombre final.</summary>
     public void Complete(Transfer transfer)
     {
+        if (_aligned is null && FlushEvery > 0 && _unflushed > 0) RandomAccess.FlushToDisk(_handle);
         Close();
         // Sin caché, el último bloque se escribió rellenado hasta la alineación: se deja en su tamaño real.
         if (_aligned is not null) Unbuffered.Trim(_partial, transfer.File.Length);

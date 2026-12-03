@@ -18,11 +18,10 @@ export function NowFiles({ files, color }: { files: { name: string; percent: num
   return (
     <>
       {files.map(f => (
-        <span className="nowfile" key={f.name} data-tip={f.percent >= 100 ? `${f.name} · escrito; el sistema lo está guardando en el dispositivo` : `${f.name} · ${Math.floor(f.percent)}%`}>
+        <span className="nowfile" key={f.name} data-tip={`${f.name} · ${Math.floor(f.percent)}%`}>
           <FileRing percent={f.percent} color={color} label={f.name} />
           <span className="fname">{f.name}</span>
-          {/* Con búfer, el sistema acepta el fichero entero en su caché y lo vuelca al cerrarlo. */}
-          <span className="fpct">{f.percent >= 100 ? 'guardando…' : `${Math.floor(f.percent)}%`}</span>
+          <span className="fpct">{Math.floor(f.percent)}%</span>
         </span>
       ))}
     </>

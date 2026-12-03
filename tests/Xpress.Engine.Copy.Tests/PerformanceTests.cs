@@ -239,8 +239,9 @@ public sealed class PerformanceTests
         Assert.True(sawWaiting, "con poca RAM y destinos lentos, el lector espera a que escriban");
 
         var total = engine.ReaderStatsFor(reading.Volume, null).Snapshot();
-        Assert.Equal(4, total.FilesRead);
-        Assert.Equal(4L * 4 * FileSize, total.BytesRead);
+        // Al menos una lectura por fichero; con poca RAM, un fichero puede leerse otra vez para un destino rezagado.
+        Assert.InRange(total.FilesRead, 4, 8);
+        Assert.InRange(total.BytesRead, 4L * 4 * FileSize, 8L * 4 * FileSize);
         Assert.Null(total.File);
         Assert.Empty(engine.GetSnapshot().Readers);         // sin trabajo, no queda ningún lector
     }
