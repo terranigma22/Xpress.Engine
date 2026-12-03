@@ -21,6 +21,8 @@ export interface AppSettings {
   unbufferedExternal: boolean;
   unbufferedMemory: boolean;
   limitRam: boolean;
+  /** Tope por dispositivo con limitRam, en MB (256–4096). */
+  limitedRamMb: number;
 }
 
 export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'idle' | 'cancelled';

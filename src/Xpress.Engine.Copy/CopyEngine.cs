@@ -40,12 +40,14 @@ public sealed class CopyEngine : IAsyncDisposable
         if (options.SharedChunk > sharedRam)
             throw new ArgumentException(
                 $"El trozo compartido ({options.SharedChunk} bytes) no cabe en SharedRam ({sharedRam} bytes).", nameof(options));
+        if (options.LimitedRam <= 0) throw new ArgumentException("LimitedRam debe ser positivo.", nameof(options));
         if (options.KeepFreeRam < 0) throw new ArgumentException("KeepFreeRam no puede ser negativo.", nameof(options));
         if (options.TelemetryInterval <= TimeSpan.Zero) throw new ArgumentException("TelemetryInterval debe ser positivo.", nameof(options));
 
         Options = options;
         SharedBudget = new RamBudget(sharedRam);
         LimitRam = options.LimitRam;
+        LimitedRam = options.LimitedRam;
         _telemetry = RunTelemetryAsync(_shutdown.Token);
         _planner = RunPlannerAsync(_shutdown.Token);
         _watch = RunReconnectWatchAsync(_shutdown.Token);
@@ -261,6 +263,9 @@ public sealed class CopyEngine : IAsyncDisposable
     /// <summary>«Limitar RAM» (ver <see cref="EngineOptions.LimitRam"/>). Se puede cambiar en marcha.</summary>
     public bool LimitRam { get; set; }
 
+    /// <summary>Tope por destino con «Limitar RAM» (ver <see cref="EngineOptions.LimitedRam"/>). Se puede cambiar en marcha.</summary>
+    public long LimitedRam { get; set; }
+
     /// <summary>
     /// RAM compartida por defecto, como el Copier: la mitad de la RAM libre menos la reserva, entre
     /// 512 MB y 4 GB. Sin forma de medir la RAM libre, 1 GB.
@@ -274,7 +279,7 @@ public sealed class CopyEngine : IAsyncDisposable
 
     /// <summary>Tope de RAM compartida de un destino (lo que puede tener esperando a ser escrito).</summary>
     internal long SharedRamOf(Target target) =>
-        Math.Max(Options.SharedChunk, (target.Config.Read as SharedRead)?.MaxRam ?? SharedBudget.Capacity / 2);
+        Math.Max(Options.SharedChunk, (target.Config.Read as SharedRead)?.MaxRam ?? (LimitRam ? LimitedRam : SharedBudget.Capacity / 2));
 
     private sealed record PlanRequest(CopyJob Job, IReadOnlyList<string> Paths);
 

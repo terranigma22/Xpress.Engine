@@ -87,4 +87,30 @@ public sealed class PerformanceTests
         Assertions.SameTree(show, Path.Combine(a.Path, "Show"));
         Assertions.SameTree(show, Path.Combine(b.Path, "Show"));
     }
+
+    [Fact]
+    public async Task Limit_ram_uses_the_global_cap_when_targets_have_none()
+    {
+        using var src = new TempDir("src");
+        using var a = new TempDir("a");
+        using var b = new TempDir("b");
+        for (var i = 0; i < 4; i++) src.File($"Show/E{i}.mkv", 3 * FileSize, seed: i + 1);
+        var show = Path.Combine(src.Path, "Show");
+
+        var cap = 256 * 1024;
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8L * 1024 * 1024, SharedChunk = Chunk, LimitRam = true, LimitedRam = cap });
+        var ta = engine.AddTarget(a.Path);
+        var tb = engine.AddTarget(b.Path);
+        long worst = 0;
+        engine.TestBeforeWrite = async (target, _) =>
+        {
+            worst = Math.Max(worst, target.SharedQueued);
+            if (target == tb) await Task.Delay(5);
+        };
+
+        await engine.Copy([show], [ta, tb]).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.InRange(worst, 0, cap);
+        Assertions.SameTree(show, Path.Combine(b.Path, "Show"));
+    }
 }

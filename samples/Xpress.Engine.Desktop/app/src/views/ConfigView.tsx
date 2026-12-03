@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AppSettings, StructureMode } from '../api';
+import { formatBytes, type AppSettings, type StructureMode } from '../api';
 import { Icon, type IconName } from '../icons';
 import { structureCategories, structureOf, structures } from '../model';
 
@@ -126,6 +126,18 @@ function RamTab({ settings, onSave }: { settings: AppSettings; onSave: (change: 
           <button className="switch" role="switch" aria-checked={settings.limitRam} aria-label="Limitar uso de la RAM"
             onClick={e => { e.preventDefault(); onSave({ limitRam: !settings.limitRam }); }} />
         </label>
+        {settings.limitRam && (
+          <label className="dev">
+            <Icon name="stack" size={16} />
+            <div className="dinfo">
+              <span>RAM por dispositivo</span>
+              <small>Lo máximo que el lector adelanta a cada dispositivo antes de esperarlo</small>
+            </div>
+            <select value={settings.limitedRamMb} onChange={e => onSave({ limitedRamMb: Number(e.target.value) })} aria-label="RAM por dispositivo">
+              {Array.from({ length: 16 }, (_, i) => (i + 1) * 256).map(mb => <option key={mb} value={mb}>{formatBytes(mb * 1024 * 1024)}</option>)}
+            </select>
+          </label>
+        )}
       </div>
     </div>
   );

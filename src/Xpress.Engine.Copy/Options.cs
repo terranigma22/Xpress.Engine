@@ -43,10 +43,14 @@ public sealed record EngineOptions
     /// <summary>
     /// «Limitar RAM», como la opción global del Copier. Desactivada (por defecto), un destino puede
     /// pasarse de su tope a mitad de un fichero mientras quede RAM compartida: el lector no se para
-    /// por él. Activada, ningún destino pasa nunca de su tope (<see cref="SharedRead.MaxRam"/>): si
-    /// uno lo alcanza, el lector espera a que escriba. Gasta menos RAM, pero el lento frena más.
+    /// por él. Activada, cada destino tiene como tope <see cref="LimitedRam"/> (o su
+    /// <see cref="SharedRead.MaxRam"/>) y nunca pasa de él: el lector espera a los destinos a los que
+    /// está tirando. Gasta menos RAM, pero el lento frena más.
     /// </summary>
     public bool LimitRam { get; init; }
+
+    /// <summary>Tope por destino con <see cref="LimitRam"/>: el «ProcessRAM» del Copier (512 MB por defecto).</summary>
+    public long LimitedRam { get; init; } = 512L * 1024 * 1024;
 }
 
 /// <summary>Cómo lee un destino: compartiendo el lector del origen o con un lector propio.</summary>

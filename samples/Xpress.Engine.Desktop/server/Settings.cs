@@ -14,7 +14,8 @@ public sealed record SettingsRequest(
     bool? UnbufferedNetwork,
     bool? UnbufferedExternal,
     bool? UnbufferedMemory,
-    bool? LimitRam);
+    bool? LimitRam,
+    int? LimitedRamMb);
 
 /// <summary>
 /// Ajustes de la app, guardados en disco. La estructura va por categoría de dispositivo, como en el
@@ -42,6 +43,7 @@ public sealed class Settings
 
     // «Limitar uso de la RAM por proceso», como el Copier: desactivado por defecto.
     public bool LimitRam { get; set; }
+    public int LimitedRamMb { get; set; } = 512;   // como ProcessRAM del Copier: 256–4096 MB
 
     // Tipo elegido a mano (clic derecho), por Id del volumen, como CustomDeviceType del Copier.
     public Dictionary<string, string> CustomKinds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -103,7 +105,7 @@ public sealed class Settings
             return new
             {
                 DiskStructure, MemoryStructure, CellStructure, CustomFolder, AddDateToCustomFolder, CustomFolderToday = CustomFolderName(),
-                UnbufferedInternal, UnbufferedNetwork, UnbufferedExternal, UnbufferedMemory, LimitRam,
+                UnbufferedInternal, UnbufferedNetwork, UnbufferedExternal, UnbufferedMemory, LimitRam, LimitedRamMb,
             };
     }
 
@@ -130,6 +132,7 @@ public sealed class Settings
             if (r.UnbufferedExternal is { } ue) UnbufferedExternal = ue;
             if (r.UnbufferedMemory is { } um) UnbufferedMemory = um;
             if (r.LimitRam is { } lr) LimitRam = lr;
+            if (r.LimitedRamMb is { } mb) LimitedRamMb = Math.Clamp(mb, 256, 4096);
             Save();
         }
         return null;
