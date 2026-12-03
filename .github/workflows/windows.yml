@@ -23,10 +23,20 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - name: Tests
-        # Con desconexión real: un VHD (diskpart, el runner es administrador) se desconecta a mitad de copia.
+        run: dotnet test tests/Xpress.Engine.Copy.Tests --blame-hang --blame-hang-timeout 5m
+      - name: Desconexión real
+        # Un VHD (diskpart; el runner es administrador) se desconecta a la fuerza a mitad de copia.
         env:
           XPRESS_REAL_DISCONNECT: "1"
-        run: dotnet test tests/Xpress.Engine.Copy.Tests --blame-hang --blame-hang-timeout 5m
+          XPRESS_DIAG_DIR: ${{ github.workspace }}/diag
+        run: dotnet test tests/Xpress.Engine.Copy.Tests --no-build --filter "FullyQualifiedName~RealDisconnect" --blame-crash --blame-hang --blame-hang-timeout 5m --logger "console;verbosity=detailed" --results-directory diag/results
+      - name: Subir la traza de la desconexión real
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-disconnect-diag
+          path: diag
+          if-no-files-found: ignore
 
   installer:
     name: Instalador de la app

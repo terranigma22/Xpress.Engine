@@ -25,7 +25,9 @@ public sealed class RealDisconnectTests
         for (var i = 0; i < 12; i++) src.File($"Show/e{i:00}.bin", 6 * 1024 * 1024, seed: i);
         var show = Path.Combine(src.Path, "Show");
 
+        Diag.Line($"=== {(isolated ? "aislado" : "compartido")} ===");
         await using var disk = await VirtualDisk.CreateAsync(isolated ? "XPISO" : "XPSHR");
+        Diag.Line($"disco en {disk.Root}");
         await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 1024 * 1024 });
         await using var log = await EventLog.StartAsync(engine);
         var config = isolated ? new TargetConfig { Read = Read.Isolated(chunk: 1024 * 1024, maxRam: 8 * 1024 * 1024) } : new TargetConfig();
@@ -37,19 +39,42 @@ public sealed class RealDisconnectTests
         engine.TestOnStarted = info =>
         {
             if (info.TargetId == target.Id && Interlocked.Increment(ref unplugged) == 4)
-                _ = Task.Run(async () => { await Task.Delay(300); await disk.DetachAsync(); });
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(300);
+                    Diag.Line($"desconectando (fichero {info.SourcePath})");
+                    try { await disk.DetachAsync(); Diag.Line($"desconectado; raíz existe={Directory.Exists(disk.Root)}"); }
+                    catch (Exception e) { Diag.Line($"FALLÓ la desconexión: {e}"); }
+                });
         };
 
         var job = engine.Copy([show], [target]);
-        await WaitUntilAsync(() => !target.IsConnected, "el engine lo da por desconectado", TimeSpan.FromSeconds(60));
+        try
+        {
+            await WaitUntilAsync(() => !target.IsConnected, "el engine lo da por desconectado", TimeSpan.FromSeconds(60));
+        }
+        finally
+        {
+            Diag.Line(engine.DebugState());
+            foreach (var e in log.All()) Diag.Line($"evento: {e}");
+        }
         Assert.Empty(log.Of<FileFailed>());
 
         var root = await disk.AttachAsync();
+        Diag.Line($"reconectado en {root}");
         // El cliente registra el dispositivo que aparece, como siempre: la marca lo reconoce.
         if (!target.IsConnected) Assert.Same(target, engine.AddTarget(root));
 
-        await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single() is { FilesDone: 12, FilesFailed: 0 },
-            "todo copiado", Timeout);
+        try
+        {
+            await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single() is { FilesDone: 12, FilesFailed: 0 },
+                "todo copiado", Timeout);
+        }
+        finally
+        {
+            Diag.Line(engine.DebugState());
+            foreach (var e in log.All()) Diag.Line($"evento: {e}");
+        }
         await job.Completion.WaitAsync(Timeout, Ct);
         // macOS deja sus «._» (atributos extendidos) en exFAT, como al copiar con el Finder: no son de la copia.
         foreach (var dot in Directory.EnumerateFiles(target.Root, "._*", SearchOption.AllDirectories)) File.Delete(dot);
@@ -62,6 +87,31 @@ public sealed class RealDisconnectTests
         {
             using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
             File.Delete(file);
+        }
+    }
+
+    /// <summary>
+    /// Traza al momento en un fichero (XPRESS_DIAG_DIR o temp), para saber qué pasó aunque el
+    /// proceso se caiga. También recoge excepciones no controladas.
+    /// </summary>
+    private static class Diag
+    {
+        private static readonly Lock Sync = new();
+        private static readonly string File = Path.Combine(
+            Environment.GetEnvironmentVariable("XPRESS_DIAG_DIR") ?? Path.GetTempPath(), "real-disconnect.log");
+
+        static Diag()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => Line($"NO CONTROLADA: {e.ExceptionObject}");
+            TaskScheduler.UnobservedTaskException += (_, e) => Line($"TAREA NO OBSERVADA: {e.Exception}");
+        }
+
+        public static void Line(string text)
+        {
+            var line = $"{DateTime.Now:HH:mm:ss.fff} {text}";
+            lock (Sync) System.IO.File.AppendAllText(File, line + Environment.NewLine);
+            try { TestContext.Current.TestOutputHelper?.WriteLine(line); } catch (InvalidOperationException) { }
         }
     }
 
@@ -142,6 +192,7 @@ public sealed class RealDisconnectTests
         {
             var script = Path.GetTempFileName();
             File.WriteAllLines(script, commands);
+            Diag.Line("diskpart: " + string.Join(" | ", commands));
             return RunAsync("diskpart", "/s", script);
         }
 
@@ -153,6 +204,7 @@ public sealed class RealDisconnectTests
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
+            Diag.Line($"{file} {string.Join(' ', args)} → {process.ExitCode}\n{(await output).Trim()}\n{(await error).Trim()}");
             if (process.ExitCode != 0)
                 throw new InvalidOperationException($"{file} {string.Join(' ', args)} → {process.ExitCode}: {await output} {await error}");
         }
