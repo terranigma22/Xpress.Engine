@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { AppSettings, StructureMode } from '../api';
 import { Icon, type IconName } from '../icons';
 import { structureCategories, structureOf, structures } from '../model';
@@ -11,15 +12,40 @@ const writeRows: { key: BoolKey; icon: IconName; label: string; hint: string }[]
   { key: 'unbufferedMemory', icon: 'usb', label: 'Memorias y celulares', hint: 'Como el Copier: con búfer' },
 ];
 
-/** Configuración general: estructura por categoría y escritura sin búfer por tipo de dispositivo. */
+/** Pestañas de la configuración: cada una agrupa lo que afecta a lo mismo. */
+const tabs = [
+  { id: 'structure', icon: 'tree', label: 'Estructura', hint: 'Dónde quedan los ficheros' },
+  { id: 'write', icon: 'hdd', label: 'Escritura', hint: 'Cómo se escribe en cada tipo de dispositivo' },
+] as const;
+type Tab = typeof tabs[number]['id'];
+
+/** Configuración general, agrupada en pestañas. */
 export function ConfigView({ settings, onSave }: {
   settings?: AppSettings;
   onSave: (change: Partial<AppSettings>) => void;
 }) {
-  if (!settings) return <div className="page"><p className="mute">Cargando la configuración…</p></div>;
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('configTab') as Tab) || 'structure');
+  const choose = (t: Tab) => { setTab(t); localStorage.setItem('configTab', t); };
 
   return (
-    <div className="page">
+    <div className="config">
+      <div className="tabs" role="tablist" aria-label="Configuración">
+        {tabs.map(t => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} data-tip={t.hint} onClick={() => choose(t.id)}>
+            <Icon name={t.icon} size={14} />{t.label}
+          </button>
+        ))}
+      </div>
+      {!settings
+        ? <div className="page"><p className="mute">Cargando la configuración…</p></div>
+        : tab === 'structure' ? <StructureTab settings={settings} onSave={onSave} /> : <WriteTab settings={settings} onSave={onSave} />}
+    </div>
+  );
+}
+
+function StructureTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
+  return (
+    <div className="page" role="tabpanel">
       <h2>Estructura</h2>
       <p className="mute">Dónde quedan los ficheros dentro de cada dispositivo. Cada categoría tiene la suya, como en el Copier.</p>
       <div className="devlist">
@@ -56,8 +82,14 @@ export function ConfigView({ settings, onSave }: {
         </label>
       </div>
       <p className="mute note">«Solo ficheros» en una tirada: el botón del documento en la barra de abajo, o Alt pulsada al soltar. Con Carpeta personalizada, los ficheros quedan sueltos dentro de esa carpeta.</p>
+    </div>
+  );
+}
 
-      <h2 className="sp">Escritura sin búfer</h2>
+function WriteTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
+  return (
+    <div className="page" role="tabpanel">
+      <h2>Escritura sin búfer</h2>
       <p className="mute">Escribir sin la caché del sistema, por tipo de dispositivo. Se aplica a los dispositivos que se conecten después de cambiarlo.</p>
       <div className="devlist">
         {writeRows.map(r => (
