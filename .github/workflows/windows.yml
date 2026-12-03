@@ -7,6 +7,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Una subida nueva cancela la ejecución anterior que siga en marcha: solo interesa el último instalador.
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   tests:
     name: Tests del engine en Windows
