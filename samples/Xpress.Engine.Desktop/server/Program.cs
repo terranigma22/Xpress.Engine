@@ -143,7 +143,7 @@ app.MapGet("/api/snapshot", () =>
     {
         t.Id,
         t.Root,
-        Name = DisplayName(t.Root),
+        Name = NameOf(t.Root),
         Mode = t.IsIsolated ? "isolated" : "shared",
         State = StateOf(t),
         t.IsPaused,
@@ -237,6 +237,11 @@ bool SameVolume(string root, string volume)
     return (Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar)
         .StartsWith(v + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 }
+
+// El nombre del dispositivo («DATOS (D:)»); si el destino es una carpeta dentro, el de la carpeta.
+string NameOf(string root) => DeviceOf(root) is { IsSystem: false } d
+    && string.Equals(Path.TrimEndingDirectorySeparator(d.Root), Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase)
+    ? d.Name : DisplayName(root);
 
 static string DisplayName(string root)
 {

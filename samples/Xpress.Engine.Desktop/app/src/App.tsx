@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, formatBytes, formatRam, type AppSettings, type Device, type FeedItem, type Snapshot } from './api';
+import { api, formatBytes, type AppSettings, type Device, type FeedItem, type Snapshot } from './api';
 import { Icon } from './icons';
 import { Confirm } from './Confirm';
 import { FilterSelect } from './FilterSelect';
@@ -339,8 +339,8 @@ function RamMeter({ snapshot }: { snapshot?: Snapshot }) {
   const used = free != null && total > 0 ? Math.min(100, (1 - free / total) * 100) : 0;
   const tone = free == null ? 'var(--mute)' : used > 90 ? 'var(--bad)' : used > 75 ? 'var(--warn)' : 'var(--ok)';
   const tip = free != null
-    ? `RAM: ${formatRam(free)} libres de ${formatRam(total)} · búfer de copia ${formatBytes(snapshot?.sharedRamInUse ?? 0)}`
-    : `RAM: ${formatRam(total)}`;
+    ? `RAM: ${formatBytes(free)} libres de ${formatBytes(total)} · búfer de copia ${formatBytes(snapshot?.sharedRamInUse ?? 0)}`
+    : `RAM: ${formatBytes(total)}`;
   return (
     <span className="info ram" data-tip={tip} data-tip-up="" role="meter" aria-label="RAM en uso"
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)}>

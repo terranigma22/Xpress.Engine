@@ -116,12 +116,16 @@ export const api = {
     call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles }) }),
 };
 
+/**
+ * El único formateador de tamaños. Base 1024, como Windows y el Copier: 10 × 1024³ bytes son «10.0 GB».
+ * El engine solo da bytes; las unidades son cosa de la interfaz.
+ */
 export function formatBytes(bytes: number): string {
-  if (bytes >= 1e12) return `${(bytes / 1e12).toFixed(1)} TB`;
-  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
-  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(0)} MB`;
-  if (bytes >= 1e3) return `${(bytes / 1e3).toFixed(0)} KB`;
-  return `${bytes} B`;
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
+  return unit === 0 ? `${bytes} B` : `${value.toFixed(unit >= 3 ? 1 : 0)} ${units[unit]}`;
 }
 
 export function formatSpeed(bytesPerSecond: number): string {
@@ -136,11 +140,6 @@ export function formatEta(seconds?: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
 }
 
-// La RAM se cuenta en binario (24 GB de un Mac son 24 × 1024³).
-export function formatRam(bytes: number): string {
-  const gib = bytes / 1024 ** 3;
-  return gib >= 1 ? `${gib.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
-}
 
 /** Reloj como el Copier: 00:20:25. */
 export function formatClock(seconds?: number): string {

@@ -21,7 +21,7 @@ public static class DeviceScanner
             var root = drive.RootDirectory.FullName;
             if (!IsCandidate(drive, root)) continue;
             var name = OperatingSystem.IsWindows()
-                ? $"{(string.IsNullOrWhiteSpace(drive.VolumeLabel) ? "Disco" : drive.VolumeLabel)} ({root.TrimEnd('\\')})"
+                ? $"{(string.IsNullOrWhiteSpace(drive.VolumeLabel) ? "Disco local" : drive.VolumeLabel)} ({root.TrimEnd('\\')})"
                 : Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
             devices.Add(new Device(name, root, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, false, TargetIn(targets, root), KindOf(drive)));
         }
