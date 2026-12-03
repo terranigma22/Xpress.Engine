@@ -74,7 +74,10 @@ export interface TargetView {
   device?: { id: string; format: string; freeBytes: number; totalBytes: number; kind: DeviceKind; detectedKind: DeviceKind; bus: string };
   speed: number;
   etaSeconds?: number;
-  now: { name: string; percent: number }[];
+  /** El fichero que se escribe ahora. */
+  current?: { name: string; percent: number } | null;
+  /** Ficheros ya leídos que esperan su turno en este destino. */
+  queued: number;
 }
 
 export type ReaderState = 'reading' | 'waitingFreeRam' | 'waitingWriters' | 'waitingPaused' | 'finished' | 'idle';
@@ -90,6 +93,9 @@ export interface ReaderView {
   fileRead: number;
   bytesRead: number;
   filesRead: number;
+  /** Lo leído en la sesión más lo que le queda. */
+  bytesTotal: number;
+  filesTotal: number;
   speed: number;
   state: ReaderState;
   /** Destinos a los que va el fichero que lee ahora. */

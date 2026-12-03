@@ -38,6 +38,8 @@ public enum ReaderState
 /// <param name="FilesRead">Ficheros leídos enteros en la sesión.</param>
 /// <param name="BytesPerSecond">Velocidad de lectura.</param>
 /// <param name="TargetIds">Destinos a los que va el fichero actual.</param>
+/// <param name="BytesTotal">Lo leído en la sesión más lo que le queda (el fichero actual y su cola).</param>
+/// <param name="FilesTotal">Ficheros leídos más los que le quedan, contando el actual.</param>
 public sealed record ReaderSnapshot(
     string Volume,
     bool IsIsolated,
@@ -49,7 +51,9 @@ public sealed record ReaderSnapshot(
     int FilesRead,
     double BytesPerSecond,
     ReaderState State,
-    IReadOnlyList<int> TargetIds);
+    IReadOnlyList<int> TargetIds,
+    long BytesTotal = 0,
+    int FilesTotal = 0);
 
 public sealed record TargetSnapshot(
     int Id,
@@ -91,4 +95,10 @@ public sealed record TargetSnapshot(
         : FilesTotal == FilesDone && FilesRecopying == 0 && FilesCancelledRecent == 0 ? 100 : 0;
 }
 
-public sealed record RunningFile(long TransferId, string Name, long BytesWritten, long Length);
+/// <summary>Un fichero en curso hacia un destino.</summary>
+/// <param name="TransferId">Id de la transferencia.</param>
+/// <param name="Name">Ruta dentro del destino.</param>
+/// <param name="BytesWritten">Lo escrito.</param>
+/// <param name="Length">Tamaño.</param>
+/// <param name="IsWriting">Se está escribiendo; si no, ya está leído y espera su turno en el destino.</param>
+public sealed record RunningFile(long TransferId, string Name, long BytesWritten, long Length, bool IsWriting = true);

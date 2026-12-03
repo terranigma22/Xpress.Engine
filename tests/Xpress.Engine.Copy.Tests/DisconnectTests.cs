@@ -90,6 +90,104 @@ public sealed class DisconnectTests
         Assert.False(File.Exists(SessionMarker.PathIn(b.Path)), "la marca se borra al terminar");
     }
 
+    /// <summary>
+    /// Como en Windows de verdad: la escritura falla ANTES de que la unidad desaparezca (y aún se ve
+    /// un momento). No puede contar como un fallo del fichero: es una desconexión.
+    /// </summary>
+    [Fact]
+    public async Task A_write_error_that_comes_before_the_device_vanishes_is_a_disconnection()
+    {
+        using var src = new TempDir("src");
+        using var b = new TempDir("b");
+        var show = MakeShow(src);
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        await using var log = await EventLog.StartAsync(engine);
+        var tb = engine.AddTarget(b.Path);
+        var unplugged = new bool[1];
+        var failed = 0;
+        tb.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
+        engine.TestBeforeWrite = (target, size) =>
+        {
+            if (target != tb || Volatile.Read(ref unplugged[0]) || Interlocked.Increment(ref failed) != 6) return Task.CompletedTask;
+            // El error llega ya; la unidad «desaparece» medio segundo después.
+            _ = Task.Run(async () => { await Task.Delay(500); Volatile.Write(ref unplugged[0], true); });
+            throw new IOException("El dispositivo no está listo.");
+        };
+
+        var job = engine.Copy([show], [tb]);
+        await WaitUntilAsync(() => !tb.IsConnected, "b queda desconectado");
+        Assert.Empty(log.Of<FileFailed>());
+        Assert.Empty(log.Of<FileRetrying>());
+
+        Volatile.Write(ref unplugged[0], false);            // vuelve, con su marca
+
+        Assert.Equal(new JobResult(6, 0, 0, 0), await job.Completion.WaitAsync(Timeout, Ct));
+        Assertions.SameTree(show, Path.Combine(b.Path, "Show"));
+        Assertions.NoPartials(b.Path);
+    }
+
+    /// <summary>
+    /// Red de seguridad: aunque un fichero llegue a fallar (el dispositivo seguía respondiendo), si
+    /// después ese dispositivo se desconecta y vuelve, se copia otra vez. Nada se pierde.
+    /// </summary>
+    [Fact]
+    public async Task A_file_that_failed_on_a_device_is_copied_again_when_the_device_comes_back()
+    {
+        using var src = new TempDir("src");
+        using var b = new TempDir("b");
+        var show = MakeShow(src, files: 3);
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        engine.DeviceProbeWindow = TimeSpan.FromMilliseconds(100);
+        await using var log = await EventLog.StartAsync(engine);
+        var tb = engine.AddTarget(b.Path);
+        var unplugged = new bool[1];
+        var failed = 0;
+        tb.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
+        engine.TestBeforeWrite = (target, _) =>
+            target == tb && Interlocked.Increment(ref failed) == 2 ? throw new IOException("Error de E/S.") : Task.CompletedTask;
+
+        var job = engine.Copy([show], [tb], new CopyOptions { Retries = 0 });
+        Assert.Equal(new JobResult(2, 0, 1, 0), await job.Completion.WaitAsync(Timeout, Ct));
+        Assert.Equal(1, engine.GetSnapshot().Targets.Single().FilesFailed);
+
+        Volatile.Write(ref unplugged[0], true);              // se desconecta...
+        await WaitUntilAsync(() => !tb.IsConnected, "b queda desconectado");
+        Volatile.Write(ref unplugged[0], false);             // ...y vuelve
+
+        await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single() is { FilesDone: 3, FilesFailed: 0 }, "se copia lo que falló");
+        Assertions.SameTree(show, Path.Combine(b.Path, "Show"));
+        Assertions.NoPartials(b.Path);
+        Assert.Contains(log.Of<FileRequeued>(), r => r.Reason.Contains("vuelve a copiar"));
+    }
+
+    [Fact]
+    public async Task A_definitive_error_is_not_retried_when_the_device_comes_back()
+    {
+        using var src = new TempDir("src");
+        using var b = new TempDir("b");
+        var show = MakeShow(src, files: 2);
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var tb = engine.AddTarget(b.Path);
+        var unplugged = new bool[1];
+        var failed = 0;
+        tb.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
+        var diskFull = OperatingSystem.IsWindows() ? unchecked((int)0x80070070) : 28;
+        engine.TestBeforeWrite = (target, _) =>
+            target == tb && Interlocked.Increment(ref failed) == 1 ? throw new IOException("Disco lleno.", diskFull) : Task.CompletedTask;
+
+        var job = engine.Copy([show], [tb]);
+        Assert.Equal(new JobResult(1, 0, 1, 0), await job.Completion.WaitAsync(Timeout, Ct));
+
+        Volatile.Write(ref unplugged[0], true);
+        await Task.Delay(1500, Ct);
+        Volatile.Write(ref unplugged[0], false);
+        await Task.Delay(1500, Ct);
+        Assert.Equal(1, engine.GetSnapshot().Targets.Single().FilesFailed);
+    }
+
     [Fact]
     public async Task Same_device_coming_back_with_another_path_is_recognised_by_its_marker()
     {

@@ -184,7 +184,9 @@ internal sealed class SharedReader
         var lanes = new List<Lane>(batch.Count);
         foreach (var t in batch)
         {
-            var lane = new Lane(t, ct);
+            CancellationToken offline;
+            lock (_engine.Sync) offline = t.Target.Offline.Token;
+            var lane = new Lane(t, ct, offline);
             lock (_engine.Sync)
             {
                 // Cada destino escribe sus ficheros de uno en uno y en orden: este espera al anterior.
@@ -362,7 +364,7 @@ internal sealed class SharedReader
             // Primero se cierra la cola (lo que el lector publique después se suelta allí) y luego se vacía.
             lane.Channel.Writer.TryComplete();
             while (lane.Channel.Reader.TryRead(out var block)) Release(lane, block);
-            lane.Writer?.Abort();
+            if (lane.Writer is { } writer) _engine.NoteLeftover(t, writer.Abort());
 
             if (lane.IsDetached) _engine.Requeue(t, "Destino pausado: se copiará entero al continuar.");
             else if (t.IsCancelled || lane.EngineToken.IsCancellationRequested) _engine.OnCancelled(t);
@@ -408,11 +410,12 @@ internal sealed class SharedReader
         private readonly CancellationTokenSource _cts;
         private int _state;
 
-        public Lane(Transfer transfer, CancellationToken engineToken)
+        public Lane(Transfer transfer, CancellationToken engineToken, CancellationToken offline)
         {
             Transfer = transfer;
             EngineToken = engineToken;
-            _cts = CancellationTokenSource.CreateLinkedTokenSource(transfer.Cts.Token, engineToken);
+            // Si el dispositivo se da por desconectado, se corta también la escritura que espera.
+            _cts = CancellationTokenSource.CreateLinkedTokenSource(transfer.Cts.Token, engineToken, offline);
             // Sin tope propio: la RAM compartida y el tope por destino limitan lo que espera aquí.
             Channel = System.Threading.Channels.Channel.CreateUnbounded<Block>(new UnboundedChannelOptions
             {

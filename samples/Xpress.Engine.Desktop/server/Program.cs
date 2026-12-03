@@ -181,7 +181,11 @@ app.MapGet("/api/snapshot", () =>
         Device = DeviceOf(t.Root) is { } d ? new { d.Id, d.Format, d.FreeBytes, d.TotalBytes, d.Kind, d.DetectedKind, d.Bus } : null,
         Speed = Math.Round(t.BytesPerSecond),
         EtaSeconds = t.Eta is { } eta ? (int?)Math.Round(eta.TotalSeconds) : null,
-        Now = t.Running.Select(r => new { Name = Path.GetFileName(r.Name), Percent = r.Length == 0 ? 100 : Math.Round(100.0 * r.BytesWritten / r.Length) }).ToList(),
+        // El fichero que se escribe ahora (uno) y cuántos esperan turno ya leídos.
+        Current = t.Running.FirstOrDefault(r => r.IsWriting) is { } w
+            ? new { Name = Path.GetFileName(w.Name), Percent = w.Length == 0 ? 100 : Math.Round(100.0 * w.BytesWritten / w.Length, 1) }
+            : null,
+        Queued = t.Running.Count(r => !r.IsWriting),
     }).ToList();
     return new
     {
@@ -198,6 +202,8 @@ app.MapGet("/api/snapshot", () =>
             r.FileRead,
             r.BytesRead,
             r.FilesRead,
+            r.BytesTotal,
+            r.FilesTotal,
             Speed = Math.Round(r.BytesPerSecond),
             State = r.State switch
             {

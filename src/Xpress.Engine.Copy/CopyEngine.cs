@@ -202,13 +202,19 @@ public sealed class CopyEngine : IAsyncDisposable
                 return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.IsConnected, t.Priority,
                     done, t.TotalBytes, t.FilesDone, t.FilesTotal, t.FilesFailed, t.FilesSkipped,
                     t.AverageSpeed, t.CurrentSpeed, eta,
-                    [.. t.Running.Select(r => new RunningFile(r.Id, RelativeOf(r), r.BytesWritten, r.File.Length))],
+                    [.. t.Running.OrderBy(r => r.Id).Select(r => new RunningFile(r.Id, RelativeOf(r), r.BytesWritten, r.File.Length, r.Writing))],
                     t.FilesRecopied, t.WorkingTime, progressDone, progressTotal, t.RepeatsOpen,
                     t.FilesCancelled, t.CancelledRecentFiles);
             }).ToList();
+            // Lo que le queda a cada lector: cada fichero de origen una vez, aunque vaya a varios destinos.
+            static ReaderSnapshot WithPending(ReaderStats stats, List<Transfer> pending)
+            {
+                var files = pending.DistinctBy(t => t.File.FullPath, StringComparer.Ordinal).ToList();
+                return stats.Snapshot(files.Sum(t => t.File.Length), files.Count);
+            }
             List<ReaderSnapshot> readers = [
-                .. _readers.Values.Select(r => r.Stats.Snapshot()),
-                .. _targets.Where(t => t.Isolated is not null).Select(t => t.Isolated!.Stats.Snapshot())];
+                .. _readers.Values.Select(r => WithPending(r.Stats, r.Pending)),
+                .. _targets.Where(t => t.Isolated is not null).Select(t => WithPending(t.Isolated!.Stats, t.Isolated!.Pending))];
             return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity, readers);
         }
     }
@@ -245,9 +251,19 @@ public sealed class CopyEngine : IAsyncDisposable
         catch (OperationCanceledException) { /* cierre normal */ }
 
         // Las marcas de sesión pendientes (se ponen o quitan en otro hilo) terminan antes de cerrar.
-        Task[] markers;
-        lock (_markerTasks) markers = [.. _markerTasks];
-        await Task.WhenAll(markers).ConfigureAwait(false);
+        // Igual con las tareas de fondo (comprobar un dispositivo, cortar su E/S), que pueden lanzar otras.
+        while (true)
+        {
+            Task[] markers;
+            lock (_markerTasks)
+            {
+                _markerTasks.RemoveAll(t => t.IsCompleted);
+                markers = [.. _markerTasks];
+            }
+            if (markers.Length == 0) break;
+            try { await Task.WhenAll(markers).ConfigureAwait(false); }
+            catch (Exception) { /* cada una ya trata sus errores; nada debe impedir el cierre */ }
+        }
 
         // Lo que quedó en cola o esperando un reintento se cierra como cancelado.
         lock (Sync)
@@ -441,6 +457,8 @@ public sealed class CopyEngine : IAsyncDisposable
 
     internal void OnStarted(Transfer t)
     {
+        t.Writing = true;
+        t.Target.LastProgressUtc = DateTime.UtcNow;
         TestOnStarted?.Invoke(t.Info);
         _hub.Publish(new FileStarted(t.Info));
     }
@@ -541,46 +559,104 @@ public sealed class CopyEngine : IAsyncDisposable
 
     /// <summary>
     /// Falló un intento. Si el error es definitivo (disco lleno, fichero demasiado grande...) falla
-    /// ya. Si no, se reintenta entero tras una espera; agotados los reintentos, falla.
+    /// ya. Si el dispositivo ya no está, el fichero espera a que vuelva sin gastar reintentos.
+    /// Si no, antes de contar el intento se comprueba un momento el dispositivo: al desconectarlo,
+    /// el error de escritura llega antes de que la unidad desaparezca. Agotados los reintentos,
+    /// falla, pero no se pierde: se vuelve a copiar si ese dispositivo se desconecta o vuelve.
     /// </summary>
     internal void OnAttemptFailed(Transfer t, Exception error)
     {
-        // ¿Falló porque el dispositivo ya no está? Eso no es un error del fichero: es una desconexión.
-        var disconnected = !t.Target.RootExists;
+        var gone = !t.Target.IsConnected || !t.Target.RootExists;
+        var permanent = Errors.Permanent(error);
         lock (Sync)
         {
             if (t.IsTerminal) return;
             if (t.IsCancelled) { OnCancelled(t); return; }
             if (t.State == TransferState.Running) LeaveRunning(t);
 
-            if (disconnected)
+            if (gone)
             {
-                MarkDisconnected(t.Target);
-                t.State = TransferState.Pending;
-                Enqueue(t);   // espera en su cola, sin gastar reintentos, hasta que vuelva
-                _hub.Publish(new FileRequeued(t.Info, "Dispositivo desconectado: se copiará entero al volver."));
-                return;
+                WaitForDevice(t);
             }
-
-            t.Attempts++;
-
-            var permanent = Errors.Permanent(error);
-            if (permanent is null && t.Attempts <= t.Job.Options.Retries)
+            else if (permanent is not null)
             {
-                t.State = TransferState.Pending;
-                _hub.Publish(new FileRetrying(t.Info, t.Attempts, error.Message));
-                var delays = t.Job.Options.RetryDelays;
-                var delay = delays.Count == 0 ? TimeSpan.Zero : delays[Math.Min(t.Attempts, delays.Count) - 1];
-                if (delay <= TimeSpan.Zero) Enqueue(t);
-                else _ = RequeueAfterAsync(t, delay);
+                Count(t, -1);
+                FailForGood(t, permanent, countAsOpen: true);
             }
             else
             {
-                Count(t, -1);
-                FailForGood(t, permanent ?? error.Message, countAsOpen: true);
+                t.State = TransferState.Pending;   // fuera de la cola mientras se comprueba el dispositivo
+                Track(ProbeThenRetryAsync(t, error));
+                return;
             }
         }
         Kick();
+    }
+
+    /// <summary>El dispositivo no está: el fichero espera en su cola, sin gastar reintentos, a que vuelva. Bajo <see cref="Sync"/>.</summary>
+    private void WaitForDevice(Transfer t)
+    {
+        MarkDisconnected(t.Target);
+        t.State = TransferState.Pending;
+        Enqueue(t);
+        _hub.Publish(new FileRequeued(t.Info, "Dispositivo desconectado: se copiará entero al volver."));
+    }
+
+    /// <summary>Cuánto se vigila el dispositivo tras un error antes de contarlo como intento.</summary>
+    internal TimeSpan DeviceProbeWindow { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Tras un error de escritura: vigila el dispositivo durante <see cref="DeviceProbeWindow"/>.
+    /// Si deja de responder, es una desconexión; si sigue bien, cuenta el intento y reintenta
+    /// (tras su espera) o falla. Nunca lanza.
+    /// </summary>
+    private async Task ProbeThenRetryAsync(Transfer t, Exception error)
+    {
+        try
+        {
+            var delays = t.Job.Options.RetryDelays;
+            var delay = delays.Count == 0 ? TimeSpan.Zero : delays[Math.Min(t.Attempts + 1, delays.Count) - 1];
+            var until = DateTime.UtcNow + DeviceProbeWindow;
+            while (true)
+            {
+                if (!await RespondsAsync(t.Target).ConfigureAwait(false))
+                {
+                    lock (Sync)
+                    {
+                        if (t.State != TransferState.Pending || t.Queued) return;   // cancelado mientras
+                        WaitForDevice(t);
+                    }
+                    Kick();
+                    return;
+                }
+                if (DateTime.UtcNow >= until) break;
+                await Task.Delay(200, _shutdown.Token).ConfigureAwait(false);
+            }
+
+            lock (Sync)
+            {
+                if (t.State != TransferState.Pending || t.Queued) return;
+                if (!t.Target.IsConnected) { WaitForDevice(t); }
+                else if (++t.Attempts <= t.Job.Options.Retries)
+                {
+                    _hub.Publish(new FileRetrying(t.Info, t.Attempts, error.Message));
+                    // La espera del reintento cuenta desde aquí: la comprobación del dispositivo va antes.
+                    if (delay <= TimeSpan.Zero) Enqueue(t);
+                    else Track(RequeueAfterAsync(t, delay));
+                }
+                else
+                {
+                    Count(t, -1);
+                    FailForGood(t, error.Message, countAsOpen: true);
+                    t.Target.FailedToRetry.Add(t);
+                }
+            }
+            Kick();
+        }
+        catch (OperationCanceledException)
+        {
+            OnCancelled(t);   // el engine se cierra
+        }
     }
 
     /// <summary>Vuelve a poner en cola un reintento tras su espera. Nunca lanza.</summary>
@@ -604,6 +680,14 @@ public sealed class CopyEngine : IAsyncDisposable
         Kick();
     }
 
+    /// <summary>¿Responde el dispositivo? Con tope: un dispositivo medio desconectado puede no contestar.</summary>
+    private static async Task<bool> RespondsAsync(Target target)
+    {
+        var probe = Task.Run(target.Responds);
+        try { return await probe.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+        catch (TimeoutException) { return false; }
+    }
+
     internal void CancelTransfer(long transferId) => CancelAll([transferId]);
 
     internal void CancelTarget(Target target)
@@ -621,6 +705,71 @@ public sealed class CopyEngine : IAsyncDisposable
         if (!target.IsConnected) return;
         target.SetConnected(false);
         _hub.Publish(new TargetDisconnected(target.Id, target.Root));
+        // Se corta la E/S que aún espera al dispositivo: sus ficheros se cierran y no quedan bloqueados.
+        // Fuera del candado (ver la regla en PauseGate).
+        var offline = target.Offline;
+        Track(Task.Run(offline.Cancel));
+        // Lo que falló antes de notar la desconexión seguramente falló por ella: espera a que vuelva.
+        RetryFailed(target);
+    }
+
+    /// <summary>
+    /// Vuelve a poner en cola lo que falló hacia este dispositivo por un error no definitivo. Se
+    /// copia entero cuando el dispositivo esté. Bajo <see cref="Sync"/>.
+    /// </summary>
+    private void RetryFailed(Target target)
+    {
+        foreach (var t in target.FailedToRetry)
+        {
+            // Si otra copia ya va a ese mismo fichero, esa manda.
+            if (_activeDestinations.ContainsKey(t.DestinationPath)) continue;
+            target.FilesFailed--;
+            t.State = TransferState.Pending;
+            t.Attempts = 0;
+            Count(t, +1);
+            t.Job.Open++;   // si el trabajo ya había terminado, el fichero se copia igual
+            _transfers[t.Id] = t;
+            _activeDestinations[t.DestinationPath] = t;
+            Enqueue(t);
+            _hub.Publish(new FileRequeued(t.Info, "Falló con el dispositivo: se vuelve a copiar."));
+        }
+        target.FailedToRetry.Clear();
+    }
+
+    /// <summary>Un parcial no se pudo borrar (el dispositivo no estaba): se borra al volver. Bajo <see cref="Sync"/> o fuera.</summary>
+    internal void NoteLeftover(Transfer t, bool deleted)
+    {
+        if (deleted) return;
+        lock (Sync) t.Target.Leftovers.Add(Path.GetRelativePath(t.Target.Root, t.DestinationPath) + FileWriter.PartialExtension);
+    }
+
+    /// <summary>Borra los parciales que quedaron en el dispositivo y que ya nadie está escribiendo. Nunca lanza.</summary>
+    private void CleanLeftovers(Target target)
+    {
+        List<string> paths;
+        lock (Sync)
+        {
+            if (!target.IsConnected) return;
+            var writing = _transfers.Values.Where(t => t.Target == target && t.State == TransferState.Running)
+                .Select(t => t.DestinationPath + FileWriter.PartialExtension).ToHashSet(Planner.PathComparer);
+            paths = [.. target.Leftovers.Select(r => Path.Combine(target.Root, r)).Where(p => !writing.Contains(p))];
+            target.Leftovers.Clear();
+        }
+        foreach (var path in paths)
+        {
+            try { File.Delete(path); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* se queda: nunca parece completo */ }
+        }
+    }
+
+    /// <summary>Sigue una tarea de fondo: el cierre del engine la espera.</summary>
+    private void Track(Task task)
+    {
+        lock (_markerTasks)
+        {
+            _markerTasks.RemoveAll(x => x.IsCompleted);
+            _markerTasks.Add(task);
+        }
     }
 
     /// <summary>
@@ -646,12 +795,18 @@ public sealed class CopyEngine : IAsyncDisposable
             target.SetRoot(newRoot);
         }
         target.MarkerOnDisk = false;   // se reescribirá antes del próximo fichero
+        target.Offline = new CancellationTokenSource();   // la vieja no se libera: puede estar cancelándose
         target.SetConnected(true);
         _hub.Publish(new TargetReconnected(target.Id, oldRoot, newRoot, how));
+        RetryFailed(target);
     }
 
-    /// <summary>Tras reenganchar: se despierta a quien tenga su trabajo (fuera del candado).</summary>
-    private void AfterReattach(Target target) => Kick();
+    /// <summary>Tras reenganchar: se borran sus parciales viejos y se despierta a quien tenga su trabajo (fuera del candado).</summary>
+    private void AfterReattach(Target target)
+    {
+        CleanLeftovers(target);
+        Kick();
+    }
 
     internal void ReconnectManually(Target target, string? newRoot)
     {
@@ -696,6 +851,13 @@ public sealed class CopyEngine : IAsyncDisposable
         {
             while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {
+                // Un dispositivo con ficheros fallidos que ya no está: se da por desconectado, así esos
+                // ficheros esperan a que vuelva (nadie más lo notaría si no le queda nada en curso).
+                List<Target> failed;
+                lock (Sync) failed = [.. _targets.Where(t => t.IsConnected && t.FailedToRetry.Count > 0)];
+                foreach (var target in failed.Where(t => !t.RootExists))
+                    lock (Sync) MarkDisconnected(target);
+
                 List<Target> offline;
                 lock (Sync) offline = [.. _targets.Where(t => !t.IsConnected)];
                 foreach (var target in offline)
@@ -750,6 +912,8 @@ public sealed class CopyEngine : IAsyncDisposable
         {
             bool open;
             lock (Sync) open = target.HasOpenWork;
+            // Con ficheros fallidos que se copiarán al volver, la marca se queda: es la que lo reconoce.
+            lock (Sync) open |= target.FailedToRetry.Count > 0;
             if (open || !target.MarkerOnDisk || !target.IsConnected) return;
             try
             {
@@ -943,6 +1107,7 @@ public sealed class CopyEngine : IAsyncDisposable
 
     private void LeaveRunning(Transfer t)
     {
+        t.Writing = false;
         t.Target.Running.Remove(t);
         var written = t.ResetBytes();
         if (!t.Repeat) t.Target.AddRunningBytes(-written);
@@ -1052,14 +1217,44 @@ public sealed class CopyEngine : IAsyncDisposable
                 lock (Sync)
                 {
                     foreach (var target in _targets)
+                    {
                         target.UpdateSpeed(Options.TelemetryInterval,
                             writing: target.Running.Count > 0,
                             paused: !target.CanWork,
                             idle: target.Running.Count == 0 && target.FilesDone == target.FilesTotal);
+                        // Una escritura que no avanza: ¿sigue ahí el dispositivo? Si no, se corta.
+                        if (target.CanWork && !target.Probing && target.Running.Any(r => r.Writing)
+                            && DateTime.UtcNow - target.LastProgressUtc > StallProbeAfter)
+                        {
+                            target.Probing = true;
+                            Track(ProbeStalledAsync(target));
+                        }
+                    }
                 }
             }
         }
         catch (OperationCanceledException) { /* cierre normal */ }
+    }
+
+    /// <summary>Tiempo sin escribir nada tras el que se comprueba si el dispositivo sigue ahí.</summary>
+    internal TimeSpan StallProbeAfter { get; set; } = TimeSpan.FromSeconds(8);
+
+    /// <summary>Un destino lleva rato sin escribir: si su dispositivo no responde, se da por desconectado. Nunca lanza.</summary>
+    private async Task ProbeStalledAsync(Target target)
+    {
+        try
+        {
+            var responds = await RespondsAsync(target).ConfigureAwait(false);
+            lock (Sync)
+            {
+                target.LastProgressUtc = DateTime.UtcNow;
+                if (!responds) MarkDisconnected(target);
+            }
+        }
+        finally
+        {
+            lock (Sync) target.Probing = false;
+        }
     }
 
     // ── Solo para tests: ganchos y contadores internos ──

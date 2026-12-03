@@ -94,14 +94,20 @@ internal sealed class FileWriter
         File.Move(_partial, _destination, overwrite: true);
     }
 
-    /// <summary>Cierra y borra el parcial. Nunca lanza.</summary>
-    public void Abort()
+    /// <summary>Cierra y borra el parcial. Devuelve si se pudo borrar. Nunca lanza.</summary>
+    public bool Abort()
     {
         Close();
-        try { File.Delete(_partial); }
+        try
+        {
+            File.Delete(_partial);
+            return true;
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // El dispositivo pudo desaparecer: el .xpart nunca se confunde con un fichero completo.
+            // El dispositivo pudo desaparecer: el .xpart nunca se confunde con un fichero completo
+            // y se borra cuando vuelva.
+            return false;
         }
     }
 
@@ -109,6 +115,10 @@ internal sealed class FileWriter
     {
         if (_closed) return;
         _closed = true;
-        _handle.Dispose();
+        try { _handle.Dispose(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Cerrar un fichero de un dispositivo que ya no está puede fallar: el descriptor se suelta igual.
+        }
     }
 }

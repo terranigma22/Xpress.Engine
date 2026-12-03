@@ -84,10 +84,17 @@ internal sealed class ReaderStats(string volume, int? targetId)
         }
     }
 
-    public ReaderSnapshot Snapshot()
+    /// <param name="pendingBytes">Lo que le queda en cola (sin el fichero actual).</param>
+    /// <param name="pendingFiles">Ficheros que le quedan en cola.</param>
+    public ReaderSnapshot Snapshot(long pendingBytes = 0, int pendingFiles = 0)
     {
         lock (_sync)
+        {
+            var current = _file is null ? 0 : 1;
             return new ReaderSnapshot(_volume, TargetId is not null, TargetId, _file, _fileLength, _fileRead,
-                _bytesRead, _filesRead, _speed, _state, _targets);
+                _bytesRead, _filesRead, _speed, _state, _targets,
+                BytesTotal: _bytesRead + (_fileLength - _fileRead) + pendingBytes,
+                FilesTotal: _filesRead + current + pendingFiles);
+        }
     }
 }

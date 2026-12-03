@@ -1,4 +1,4 @@
-import { NowFiles } from '../FileRing';
+import { NowFile } from '../FileRing';
 import { formatEta, formatSpeed } from '../api';
 import { StructureTag } from './StructureTag';
 import { deviceName, itemClass, itemProps, nowText, deviceTip, stateColor, type ViewProps } from '../model';
@@ -20,11 +20,11 @@ export function CompactList(p: ViewProps) {
                     <span className="dot" style={{ background: stateColor[t.state] }} />
                     <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
                     <StructureTag t={t} p={p} />
-                    {!(t.state === 'copy' && t.now.length > 0 && !dropping) &&
+                    {!(t.state === 'copy' && t.current && !dropping) &&
                       <span className={`now${dropping ? ' acc' : ''}`}>{dropping ? 'Soltar aquí' : nowText(t)}</span>}
                   </div>
                 </td>
-                <td><div className="prog">{t.state === 'copy' && <NowFiles files={t.now} color={stateColor[t.state]} />}<div className="track"><i style={{ width: `${t.percent}%`, background: stateColor[t.state] }} /></div>
+                <td><div className="prog">{t.state === 'copy' && <NowFile t={t} color={stateColor[t.state]} />}<div className="track"><i style={{ width: `${t.percent}%`, background: stateColor[t.state] }} /></div>
                   <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b></div></td>
                 <td className="r">{formatSpeed(t.speed)}</td>
                 <td className="r">{t.state === 'copy' ? formatEta(t.etaSeconds) : '—'}</td>

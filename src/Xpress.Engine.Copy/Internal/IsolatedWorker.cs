@@ -80,7 +80,10 @@ internal sealed class IsolatedWorker
 
     private async Task CopyAsync(Transfer t, CancellationToken engineToken)
     {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(t.Cts.Token, engineToken);
+        CancellationToken offline;
+        lock (_engine.Sync) offline = t.Target.Offline.Token;
+        // Si el dispositivo se da por desconectado, se corta también la escritura que espera.
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(t.Cts.Token, engineToken, offline);
         var token = cts.Token;
         var channel = Channel.CreateBounded<Block>(new BoundedChannelOptions((int)Math.Max(1, _read.MaxRam / _read.Chunk))
         {
@@ -140,7 +143,7 @@ internal sealed class IsolatedWorker
             catch (Exception we) when (we is not OperationCanceledException) { writeFailure = we; }
             catch (OperationCanceledException) { /* el escritor se detuvo por la cancelación de arriba */ }
             while (channel.Reader.TryRead(out var block)) block.Release();
-            writer?.Abort();
+            if (writer is not null) _engine.NoteLeftover(t, writer.Abort());
 
             if (t.IsCancelled || engineToken.IsCancellationRequested) _engine.OnCancelled(t);
             else _engine.OnAttemptFailed(t, writeFailure ?? e);
@@ -160,6 +163,7 @@ internal sealed class IsolatedWorker
                 try
                 {
                     await _target.Gate.WaitAsync(cts.Token).ConfigureAwait(false);
+                    if (_engine.TestBeforeWrite is { } slow) await slow(_target, block.Length).ConfigureAwait(false);
                     await writer.WriteAsync(block.Data, block.Offset, cts.Token).ConfigureAwait(false);
                     _engine.OnProgress(t, block.Length);
                 }

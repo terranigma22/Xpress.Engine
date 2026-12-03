@@ -39,6 +39,9 @@ internal sealed class Transfer
     public bool Repeat { get; set; }
     public int Attempts { get; set; }
 
+    /// <summary>Ya abrió su fichero y escribe (los demás en curso son ficheros leídos que esperan turno).</summary>
+    public volatile bool Writing;
+
     /// <summary>Está en la cola de su lector. Falso mientras espera un reintento.</summary>
     public bool Queued { get; set; }
 

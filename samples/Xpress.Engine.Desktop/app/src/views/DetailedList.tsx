@@ -1,6 +1,6 @@
 import { formatBytes, formatClock, formatEta, formatSpeed } from '../api';
 import { Icon } from '../icons';
-import { NowFiles } from '../FileRing';
+import { NowFile } from '../FileRing';
 import { StructureTag } from './StructureTag';
 import { deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, stateColor, type ViewProps } from '../model';
 
@@ -28,7 +28,7 @@ export function DetailedList(p: ViewProps) {
                   <span>{t.filesDone}/{t.filesTotal}</span>
                   <span data-tip="Tiempo trabajando">{formatClock(t.elapsedSeconds)}</span>
                 </>}
-                {!(t.state === 'copy' && t.now.length > 0 && !dropping) &&
+                {!(t.state === 'copy' && t.current && !dropping) &&
                   <span className={`now${dropping ? ' acc' : ''}`}>{dropping ? 'Soltar aquí' : nowText(t)}</span>}
               </div>
             </div>
@@ -39,7 +39,7 @@ export function DetailedList(p: ViewProps) {
                 <b>{Math.floor(t.percent)}%</b>
               </div>
               <div className="tline">
-                {t.state === 'copy' && <NowFiles files={t.now} color={color} />}
+                {t.state === 'copy' && <NowFile t={t} color={color} />}
                 <div className="track"><i style={{ width: `${t.percent}%`, background: color }} /></div>
               </div>
             </div> : <div />}

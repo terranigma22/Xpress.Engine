@@ -84,6 +84,47 @@ public sealed class Target
     internal bool CanWork => _connected && !Gate.IsPaused;
 
     internal void SetConnected(bool connected) => _connected = connected;
+
+    /// <summary>
+    /// Se cancela cuando el dispositivo se da por desconectado: corta la E/S en curso hacia él, así
+    /// ningún fichero se queda abierto (y bloqueado) esperando a un dispositivo que ya no está.
+    /// Se renueva al reconectar. Bajo Sync.
+    /// </summary>
+    internal CancellationTokenSource Offline { get; set; } = new();
+
+    /// <summary>
+    /// ¿Responde el dispositivo? La raíz existe y se puede leer. Un dispositivo que se acaba de
+    /// desconectar puede seguir «existiendo» un momento, pero ya no deja leerla.
+    /// </summary>
+    internal bool Responds()
+    {
+        if (!RootExists) return false;
+        try
+        {
+            using var entries = Directory.EnumerateFileSystemEntries(Root).GetEnumerator();
+            entries.MoveNext();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return e is UnauthorizedAccessException;   // sin permiso para listar, pero está
+        }
+    }
+
+    /// <summary>
+    /// Ficheros que fallaron hacia este dispositivo por un error que no es definitivo: no se
+    /// pierden. Si el dispositivo se desconecta o vuelve, se copian otra vez. Bajo Sync.
+    /// </summary>
+    internal List<Transfer> FailedToRetry { get; } = [];
+
+    /// <summary>Parciales (.xpart) que no se pudieron borrar porque el dispositivo no estaba. Bajo Sync.</summary>
+    internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Última vez que se escribió algo en él, para notar una escritura colgada. Bajo Sync.</summary>
+    internal DateTime LastProgressUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Hay una comprobación del dispositivo en marcha (para no lanzar otra). Bajo Sync.</summary>
+    internal bool Probing { get; set; }
     internal void SetRoot(string root) => _root = root;
 
     // Marca de sesión: un candado propio para escribirla o borrarla (E/S fuera del candado del engine).
@@ -198,6 +239,7 @@ public sealed class Target
         var delta = written - _lastWritten;
         _lastWritten = written;
 
+        if (delta > 0) LastProgressUtc = DateTime.UtcNow;
         var instant = delta / interval.TotalSeconds;
         CurrentSpeed = !writing ? 0 : CurrentSpeed == 0 ? instant : 0.3 * instant + 0.7 * CurrentSpeed;
 

@@ -70,7 +70,7 @@ export const matches = (t: TargetView, f: DeviceFilter, reading: ReadonlySet<num
 export function nowText(t: TargetView): string {
   if (t.state === 'off') return 'Desconectado: su trabajo espera';
   if (t.state === 'paused') return 'En pausa';
-  if (t.now.length > 0) return t.now.map(n => n.name).join(', ');
+  if (t.current) return t.current.name;
   if (t.state === 'queued') {
     const n = t.filesTotal - t.filesDone + t.filesRecopying;
     return `En cola: ${n} ${n === 1 ? 'fichero' : 'ficheros'}`;

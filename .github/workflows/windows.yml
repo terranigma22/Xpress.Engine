@@ -23,6 +23,9 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - name: Tests
+        # Con desconexión real: un VHD (diskpart, el runner es administrador) se desconecta a mitad de copia.
+        env:
+          XPRESS_REAL_DISCONNECT: "1"
         run: dotnet test tests/Xpress.Engine.Copy.Tests --blame-hang --blame-hang-timeout 5m
 
   installer:

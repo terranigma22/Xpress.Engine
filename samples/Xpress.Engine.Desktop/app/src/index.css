@@ -78,6 +78,7 @@ button.chip:hover{border-color:var(--accent)}
 .ring{flex:none;display:block}
 .ring circle:last-child{transition:stroke-dashoffset .3s linear}
 .nowfile{display:inline-flex;align-items:center;flex:none}
+.queued{flex:none;font-size:10px;line-height:1;color:var(--mute);font-variant-numeric:tabular-nums}
 .tline{display:flex;align-items:center;gap:6px}
 .tline .track{flex:1}
 
