@@ -34,6 +34,16 @@ export const kinds: { kind: DeviceKind; icon: IconName; label: string }[] = [
   { kind: 'cell', icon: 'phone', label: 'Celulares' },
   { kind: 'network', icon: 'net', label: 'Red' },
 ];
+const kindSingular: Record<DeviceKind, string> = {
+  boot: 'Disco de arranque', hdd: 'Disco interno', external: 'Disco externo', memory: 'Memoria', cell: 'Celular', network: 'Red',
+};
+export const kindName = (k: DeviceKind) => kindSingular[k];
+
+/** «Disco interno · SATA · NTFS», y si el tipo se cambió a mano, cuál se había detectado. */
+export const deviceDescription = (d: { kind: DeviceKind; detectedKind: DeviceKind; bus: string; format: string }) =>
+  [kindName(d.kind) + (d.kind !== d.detectedKind ? ` (detectado: ${kindName(d.detectedKind).toLowerCase()})` : ''), d.bus, d.format]
+    .filter(Boolean).join(' · ');
+
 export const kindIcon = (k: DeviceKind): IconName => kinds.find(x => x.kind === k)?.icon ?? 'disk';
 export const kindLabel = (k: DeviceKind) => kinds.find(x => x.kind === k)?.label ?? '';
 

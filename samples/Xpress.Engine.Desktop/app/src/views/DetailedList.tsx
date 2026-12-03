@@ -17,7 +17,7 @@ export function DetailedList(p: ViewProps) {
             <div className="dmain">
               <div className="l1">
                 <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
-                {t.device && <span className="mute">{t.device.format} · {formatBytes(t.device.freeBytes)} libres</span>}
+                {t.device && <span className="mute">{[t.device.bus, t.device.format].filter(Boolean).join(' · ')} · {formatBytes(t.device.freeBytes)} libres</span>}
                 <StructureTag t={t} p={p} />
               </div>
               <div className="l2">

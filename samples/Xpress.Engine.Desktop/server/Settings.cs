@@ -43,6 +43,24 @@ public sealed class Settings
     // «Limitar uso de la RAM por proceso», como el Copier: desactivado por defecto.
     public bool LimitRam { get; set; }
 
+    // Tipo elegido a mano (clic derecho), por Id del volumen, como CustomDeviceType del Copier.
+    public Dictionary<string, string> CustomKinds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public string? KindFor(string id)
+    {
+        lock (_sync) return CustomKinds.TryGetValue(id, out var kind) ? kind : null;
+    }
+
+    /// <summary>Fija el tipo de un dispositivo; null vuelve al detectado.</summary>
+    public void SetKind(string id, string? kind)
+    {
+        lock (_sync)
+        {
+            if (kind is null) CustomKinds.Remove(id); else CustomKinds[id] = kind;
+            Save();
+        }
+    }
+
     // XPRESS_ENGINE_SETTINGS permite usar otro fichero (pruebas con un servidor aparte).
     private static string FilePath => Environment.GetEnvironmentVariable("XPRESS_ENGINE_SETTINGS") is { Length: > 0 } custom
         ? custom

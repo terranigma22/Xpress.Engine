@@ -52,7 +52,7 @@ IReadOnlyList<Device> Devices()
 {
     if (DateTime.UtcNow - devicesAt > TimeSpan.FromSeconds(1.5))
     {
-        cachedDevices = DeviceScanner.List(engine.Targets);
+        cachedDevices = DeviceScanner.List(engine.Targets, settings);
         devicesAt = DateTime.UtcNow;
     }
     return cachedDevices;
@@ -68,12 +68,26 @@ Device? DeviceOf(string root) => Devices()
 app.MapGet("/api/health", () => Results.Ok(new { ok = true }));
 
 // Dispositivos detectados (esto es del cliente, no del engine).
-app.MapGet("/api/devices", () => DeviceScanner.List(engine.Targets));
+app.MapGet("/api/devices", () => DeviceScanner.List(engine.Targets, settings));
+
+// Cambiar el tipo de un dispositivo a mano (null: el detectado). La estructura cambia ya; la
+// lectura y la escritura, al volver a conectarlo (el destino activo no se toca a mitad de copia).
+app.MapPost("/api/devices/kind", (DeviceKindRequest request) =>
+{
+    if (request.Kind is not null && !DeviceScanner.Kinds.Contains(request.Kind))
+        return Results.BadRequest(new { error = $"Tipo desconocido: {request.Kind}" });
+    var device = DeviceScanner.List(engine.Targets, settings).FirstOrDefault(d => d.Id == request.Id);
+    if (device is null) return Results.BadRequest(new { error = "Ese dispositivo no está disponible." });
+    settings.SetKind(device.Id, request.Kind == device.DetectedKind ? null : request.Kind);
+    devicesAt = DateTime.MinValue;
+    feed.Note($"{device.Name}: tipo cambiado a mano; la lectura y la escritura se aplican al volver a conectarlo", "acc");
+    return Results.Ok(DeviceScanner.List(engine.Targets, settings));
+});
 
 // Usar un dispositivo como destino a mano (los externos se activan solos; el del equipo, no).
 app.MapPost("/api/targets", (AddTargetRequest request) =>
 {
-    var device = DeviceScanner.List(engine.Targets).FirstOrDefault(d => d.Root == request.Root);
+    var device = DeviceScanner.List(engine.Targets, settings).FirstOrDefault(d => d.Root == request.Root);
     if (device is null || !Directory.Exists(device.Root))
         return Results.BadRequest(new { error = "Ese dispositivo no está disponible." });
     var target = AutoAttach.Activate(engine, settings, device);
@@ -164,7 +178,7 @@ app.MapGet("/api/snapshot", () =>
         t.ProgressDone,
         t.ProgressTotal,
         ElapsedSeconds = (int)t.Elapsed.TotalSeconds,
-        Device = DeviceOf(t.Root) is { } d ? new { d.Format, d.FreeBytes, d.TotalBytes, d.Kind } : null,
+        Device = DeviceOf(t.Root) is { } d ? new { d.Id, d.Format, d.FreeBytes, d.TotalBytes, d.Kind, d.DetectedKind, d.Bus } : null,
         Speed = Math.Round(t.BytesPerSecond),
         EtaSeconds = t.Eta is { } eta ? (int?)Math.Round(eta.TotalSeconds) : null,
         Now = t.Running.Select(r => new { Name = Path.GetFileName(r.Name), Percent = r.Length == 0 ? 100 : Math.Round(100.0 * r.BytesWritten / r.Length) }).ToList(),
@@ -256,6 +270,7 @@ static string Describe(List<string> paths) =>
     paths.Count == 1 ? Path.GetFileName(Path.TrimEndingDirectorySeparator(paths[0])) : $"{paths.Count} elementos";
 
 internal sealed record AddTargetRequest(string Root);
+internal sealed record DeviceKindRequest(string Id, string? Kind);
 
 internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles);
 internal sealed record PriorityRequest(int Delta);

@@ -1,60 +1,98 @@
 using Xpress.Engine.Copy;
+using Xpress.Engine.Devices;
 namespace Xpress.Engine.Server;
 
 /// <summary>Un dispositivo montado que se puede usar como destino.</summary>
+/// <param name="Id">Identificador estable del volumen (para recordar el tipo elegido a mano).</param>
 /// <param name="IsSystem">El disco del propio equipo: se lista, pero nunca se activa solo (suele ser el origen).</param>
-/// <param name="Kind">Tipo, como en el Copier: boot, hdd, external, memory, cell, network.</param>
-public sealed record Device(string Name, string Root, long TotalBytes, long FreeBytes, string Format, bool IsSystem, int? TargetId, string Kind = "external");
+/// <param name="Kind">Tipo efectivo, como en el Copier: boot, hdd, external, memory, cell, network.</param>
+/// <param name="DetectedKind">El tipo que detectó el sistema; distinto de <paramref name="Kind"/> si se cambió a mano.</param>
+/// <param name="Bus">Conexión del disco: USB, SATA, NVMe, SAS, RAID...</param>
+public sealed record Device(
+    string Id, string Name, string Root, long TotalBytes, long FreeBytes, string Format, bool IsSystem, int? TargetId,
+    string Kind, string DetectedKind, string Bus, string? Model,
+    [property: System.Text.Json.Serialization.JsonIgnore] DeviceIdentity Identity);
 
 /// <summary>
-/// Detección de dispositivos. Esto es del cliente, NO del engine: cada sistema tiene su forma.
-/// En esta prueba de concepto se usa lo que da .NET (DriveInfo), sin identidad todavía.
+/// Dispositivos para la app, a partir del proveedor de <c>Xpress.Engine.Devices</c> (tipo por bus,
+/// nunca por tamaño). Aquí solo se decide lo que es de esta app: nombres, tipo cambiado a mano y el
+/// disco del equipo, que se ofrece por la carpeta del usuario.
 /// </summary>
 public static class DeviceScanner
 {
-    public static IReadOnlyList<Device> List(IReadOnlyList<Target> targets)
+    public static IDeviceProvider Provider { get; set; } = DeviceProvider.Default;
+
+    public static IReadOnlyList<Device> List(IReadOnlyList<Target> targets, Settings settings)
     {
+        var all = Provider.List();
         var devices = new List<Device>();
-        if (SystemDevice(targets) is { } system) devices.Add(system);
-        foreach (var drive in SafeDrives())
-        {
-            var root = drive.RootDirectory.FullName;
-            if (!IsCandidate(drive, root)) continue;
-            var name = OperatingSystem.IsWindows()
-                ? $"{(string.IsNullOrWhiteSpace(drive.VolumeLabel) ? "Disco local" : drive.VolumeLabel)} ({root.TrimEnd('\\')})"
-                : Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
-            devices.Add(new Device(name, root, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, false, TargetIn(targets, root), KindOf(drive)));
-        }
+        if (SystemDevice(targets, settings, all.FirstOrDefault(d => d.IsSystem)) is { } system) devices.Add(system);
+        foreach (var info in all.Where(d => !d.IsSystem))
+            devices.Add(ToDevice(info, info.Root, NameOf(info), false, targets, settings));
         return devices;
     }
 
-    /// <summary>
-    /// Tipo del dispositivo. Primera aproximación con lo que da .NET (igual en Mac, Linux y Windows):
-    /// red por tipo de unidad o sistema de ficheros; memoria si es pequeña; si no, disco externo.
-    /// En Windows se afinará como el Copier (internos frente a externos, celulares por MTP).
-    /// </summary>
-    private static string KindOf(DriveInfo drive)
+    private static Device ToDevice(DeviceInfo info, string root, string name, bool isSystem, IReadOnlyList<Target> targets, Settings settings)
     {
-        if (drive.DriveType == DriveType.Network
-            || drive.DriveFormat is "smbfs" or "afpfs" or "nfs" or "webdav" or "cifs" or "smb3" or "fuse.sshfs")
-            return "network";
-        if (drive.DriveType == DriveType.Removable || drive.TotalSize < 300_000_000_000) return "memory";
-        return "external";
+        var detected = KindText(info.Kind);
+        return new Device(info.Id, name, root, info.TotalBytes, info.FreeBytes, info.FileSystem, isSystem, TargetIn(targets, root),
+            settings.KindFor(info.Id) ?? detected, detected, BusText(info.Bus), info.Model, info.Identity);
     }
 
-    /// <summary>Memorias y discos pequeños leen aislados; los discos grandes comparten lector. Decisión del cliente.</summary>
-    public static bool LooksLikeMemory(Device device) => device.TotalBytes < 300_000_000_000;
+    /// <summary>«DATOS (D:)» en Windows, «Disco local (D:)» sin etiqueta; en Mac y Linux, el nombre del volumen.</summary>
+    private static string NameOf(DeviceInfo info)
+    {
+        if (OperatingSystem.IsWindows())
+            return $"{info.Label ?? (info.Kind == DeviceKind.Network ? "Unidad de red" : "Disco local")} ({info.Root.TrimEnd('\\')})";
+        return info.Label ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(info.Root));
+    }
+
+    public static string KindText(DeviceKind kind) => kind switch
+    {
+        DeviceKind.Boot => "boot",
+        DeviceKind.Internal => "hdd",
+        DeviceKind.External => "external",
+        DeviceKind.Memory => "memory",
+        DeviceKind.Phone => "cell",
+        _ => "network",
+    };
+
+    public static readonly string[] Kinds = ["boot", "hdd", "external", "memory", "cell", "network"];
+
+    private static string BusText(DeviceBus bus) => bus switch
+    {
+        DeviceBus.Usb => "USB",
+        DeviceBus.Sata => "SATA",
+        DeviceBus.Nvme => "NVMe",
+        DeviceBus.Sas => "SAS",
+        DeviceBus.Raid => "RAID",
+        DeviceBus.Scsi => "SCSI",
+        DeviceBus.Ata => "ATA",
+        DeviceBus.SdCard => "SD",
+        DeviceBus.Thunderbolt => "Thunderbolt",
+        DeviceBus.FireWire => "FireWire",
+        DeviceBus.AppleFabric => "Apple",
+        DeviceBus.Spaces => "Espacios",
+        DeviceBus.Virtual => "Virtual",
+        DeviceBus.Network => "Red",
+        _ => "",
+    };
+
+    /// <summary>Memorias y celulares leen aislados; los discos comparten lector. Por tipo, nunca por tamaño.</summary>
+    public static bool ReadsIsolated(Device device) => device.Kind is "memory" or "cell";
 
     // El disco del equipo se ofrece por la carpeta del usuario (la raíz del sistema no es escribible).
-    private static Device? SystemDevice(IReadOnlyList<Target> targets)
+    private static Device? SystemDevice(IReadOnlyList<Target> targets, Settings settings, DeviceInfo? system)
     {
         try
         {
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (string.IsNullOrEmpty(home) || !Directory.Exists(home)) return null;
-            var drive = new DriveInfo(Path.GetPathRoot(home)!);
             var name = OperatingSystem.IsMacOS() ? "Este Mac" : "Este equipo";
-            return new Device(name, home, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, true, TargetIn(targets, home), "boot");
+            if (system is not null) return ToDevice(system, home, name, true, targets, settings);
+            var drive = new DriveInfo(Path.GetPathRoot(home)!);
+            return new Device(home, name, home, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, true, TargetIn(targets, home),
+                "boot", "boot", "", null, DeviceIdentity.Empty);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -70,36 +108,6 @@ public static class DeviceScanner
         var prefix = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
         return targets.Where(t =>
             (Path.TrimEndingDirectorySeparator(t.Root) + Path.DirectorySeparatorChar).StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static IEnumerable<DriveInfo> SafeDrives()
-    {
-        foreach (var drive in DriveInfo.GetDrives())
-        {
-            bool ready;
-            try { ready = drive.IsReady && drive.TotalSize > 0; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ready = false; }
-            if (ready) yield return drive;
-        }
-    }
-
-    private static bool IsCandidate(DriveInfo drive, string root)
-    {
-        if (OperatingSystem.IsMacOS())
-            return root.StartsWith("/Volumes/", StringComparison.Ordinal)
-                && !root.StartsWith("/Volumes/Recovery", StringComparison.Ordinal)
-                && !root.StartsWith("/Volumes/Macintosh HD", StringComparison.Ordinal);
-        if (OperatingSystem.IsLinux())
-            return root.StartsWith("/media/", StringComparison.Ordinal)
-                || root.StartsWith("/run/media/", StringComparison.Ordinal)
-                || root.StartsWith("/mnt/", StringComparison.Ordinal);
-        if (OperatingSystem.IsWindows())
-        {
-            var system = Path.GetPathRoot(Environment.SystemDirectory);
-            return !string.Equals(root, system, StringComparison.OrdinalIgnoreCase)
-                && drive.DriveType is DriveType.Removable or DriveType.Fixed or DriveType.Network;
-        }
-        return false;
     }
 }
 
@@ -124,7 +132,7 @@ public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings setti
 
     private void Scan()
     {
-        var devices = DeviceScanner.List(engine.Targets);
+        var devices = DeviceScanner.List(engine.Targets, settings);
         _failed.IntersectWith(devices.Select(d => d.Root)); // si lo quitan y vuelven a poner, se reintenta
         var previous = _present;
         _present = new HashSet<string>(devices.Select(d => d.Root), StringComparer.OrdinalIgnoreCase);
@@ -176,9 +184,9 @@ public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings setti
     {
         var config = new TargetConfig
         {
-            Read = DeviceScanner.LooksLikeMemory(device) ? Read.Isolated() : Read.Shared(),
+            Read = DeviceScanner.ReadsIsolated(device) ? Read.Isolated() : Read.Shared(),
             WriteMode = settings.WriteModeFor(device.Kind),
         };
-        return engine.AddTarget(device.Root, config);
+        return engine.AddTarget(device.Root, config, device.Identity);
     }
 }

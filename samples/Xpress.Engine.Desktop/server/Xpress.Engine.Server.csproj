@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../src/Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />
+    <ProjectReference Include="../../../src/Xpress.Engine.Devices/Xpress.Engine.Devices.csproj" />
   </ItemGroup>
 </Project>

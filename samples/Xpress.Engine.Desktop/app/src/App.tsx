@@ -11,6 +11,7 @@ import { ConfigView } from './views/ConfigView';
 import { DetailedList } from './views/DetailedList';
 import { LogView } from './views/LogView';
 import { SettingsView } from './views/SettingsView';
+import { KindMenuItems } from './KindMenu';
 import { TileGrid } from './views/TileGrid';
 
 type Action = 'pause' | 'resume' | 'cancel' | 'priority';
@@ -214,7 +215,7 @@ export default function App() {
       e.preventDefault();
       e.stopPropagation();
       if (!selection.includes(id)) { setSelection([id]); setAnchor(id); }
-      setMenu({ x: Math.min(e.clientX, window.innerWidth - 190), y: Math.min(e.clientY, window.innerHeight - 140) });
+      setMenu({ x: Math.min(e.clientX, window.innerWidth - 190), y: Math.max(4, Math.min(e.clientY, window.innerHeight - 340)) });
     },
   };
 
@@ -306,6 +307,7 @@ export default function App() {
           <button role="menuitem" onClick={() => act(selection, allPaused ? 'resume' : 'pause')}><Icon name={allPaused ? 'play' : 'pause'} size={13} />{allPaused ? 'Continuar' : 'Pausar'}</button>
           <button role="menuitem" onClick={() => act(selection, 'priority')}><Icon name="up" size={13} />Subir prioridad</button>
           {chosen.length === 1 && <button role="menuitem" onClick={() => { api.targetAction(chosen[0].id, 'open').catch(fail); setMenu(null); }}><Icon name="folder" size={13} />Abrir carpeta</button>}
+          {chosen.length === 1 && chosen[0].device && <><hr /><KindMenuItems device={chosen[0].device} onDone={() => setMenu(null)} fail={fail} /></>}
           <hr />
           <button role="menuitem" className="danger" onClick={() => act(selection, 'cancel')}><Icon name="x" size={13} />Cancelar{chosen.length > 1 ? ` (${chosen.length})` : ''}</button>
         </div>

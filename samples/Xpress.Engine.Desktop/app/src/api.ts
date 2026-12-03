@@ -26,6 +26,7 @@ export interface AppSettings {
 export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'idle' | 'cancelled';
 
 export interface Device {
+  id: string;
   name: string;
   root: string;
   totalBytes: number;
@@ -33,6 +34,11 @@ export interface Device {
   format: string;
   isSystem: boolean;
   kind: DeviceKind;
+  /** El tipo detectado; distinto de kind si se cambió a mano. */
+  detectedKind: DeviceKind;
+  /** Conexión del disco como texto: USB, SATA, NVMe, SAS, RAID… (vacío si no se sabe). */
+  bus: string;
+  model?: string;
   targetId?: number;
 }
 
@@ -59,7 +65,7 @@ export interface TargetView {
   filesCancelled: number;
   filesCancelledRecent: number;
   elapsedSeconds: number;
-  device?: { format: string; freeBytes: number; totalBytes: number; kind: DeviceKind };
+  device?: { id: string; format: string; freeBytes: number; totalBytes: number; kind: DeviceKind; detectedKind: DeviceKind; bus: string };
   speed: number;
   etaSeconds?: number;
   now: { name: string; percent: number }[];
@@ -106,6 +112,9 @@ export const api = {
   addTarget: (root: string) =>
     call<{ id: number }>('/targets', { method: 'POST', body: JSON.stringify({ root }) }),
   settings: () => call<AppSettings>('/settings'),
+  /** Cambia el tipo de un dispositivo; null vuelve al detectado. */
+  setDeviceKind: (id: string, kind: DeviceKind | null) =>
+    call<Device[]>('/devices/kind', { method: 'POST', body: JSON.stringify({ id, kind }) }),
   /** Guarda solo lo que se pasa; devuelve los ajustes completos. */
   saveSettings: (change: Partial<AppSettings>) => call<AppSettings>('/settings', { method: 'POST', body: JSON.stringify(change) }),
   targetAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'priority' | 'open', delta?: number) =>
