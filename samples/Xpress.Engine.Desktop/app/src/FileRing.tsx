@@ -20,7 +20,6 @@ export function NowFiles({ files, color }: { files: { name: string; percent: num
       {files.map(f => (
         <span className="nowfile" key={f.name} data-tip={`${f.name} · ${Math.floor(f.percent)}%`}>
           <FileRing percent={f.percent} color={color} label={f.name} />
-          <span className="fpct">{Math.floor(f.percent)}%</span>
         </span>
       ))}
     </>

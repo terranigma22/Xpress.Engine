@@ -78,7 +78,6 @@ button.chip:hover{border-color:var(--accent)}
 .ring{flex:none;display:block}
 .ring circle:last-child{transition:stroke-dashoffset .3s linear}
 .nowfile{display:inline-flex;align-items:center;gap:5px;min-width:0;color:var(--mute)}
-.nowfile .fpct{flex:none;font-variant-numeric:tabular-nums}
 
 /* área de la lista */
 .list{overflow:auto;min-width:0;min-height:0;position:relative}
