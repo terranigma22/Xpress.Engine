@@ -74,6 +74,13 @@ public sealed record EngineOptions
     /// continúa con <see cref="CopyEngine.Restore"/>. Por defecto, ninguno.
     /// </summary>
     public string? JournalPath { get; init; }
+
+    /// <summary>
+    /// Carpeta del historial (<see cref="DayHistory"/>): si se indica, cada fichero copiado o fallido
+    /// se anota ahí, un fichero por día, volcado al disco al momento. Se lee con
+    /// <see cref="DayHistory.Read"/>. Por defecto, ninguno.
+    /// </summary>
+    public string? HistoryDir { get; init; }
 }
 
 /// <summary>Cómo lee un destino: compartiendo el lector del origen o con un lector propio.</summary>

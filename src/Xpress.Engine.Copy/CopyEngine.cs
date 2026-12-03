@@ -12,6 +12,7 @@ public sealed class CopyEngine : IAsyncDisposable
 {
     private readonly CancellationTokenSource _shutdown = new();
     private readonly EventHub _hub = new();
+    private readonly HistoryWriter? _history;
     private readonly List<Target> _targets = [];
     // Lectores vivos, uno por volumen de origen. Nacen con el primer fichero y mueren al quedarse sin trabajo.
     private readonly Dictionary<string, SharedReader> _readers = new(Planner.PathComparer);
@@ -53,6 +54,7 @@ public sealed class CopyEngine : IAsyncDisposable
         KeepFreeRam = options.KeepFreeRam;
         _telemetry = RunTelemetryAsync(_shutdown.Token);
         _planner = RunPlannerAsync(_shutdown.Token);
+        _history = options.HistoryDir is { Length: > 0 } dir ? new HistoryWriter(dir) : null;
         _watch = RunReconnectWatchAsync(_shutdown.Token);
     }
 
@@ -273,8 +275,20 @@ public sealed class CopyEngine : IAsyncDisposable
         {
             foreach (var t in _transfers.Values.ToList()) OnCancelled(t);
         }
+        if (_history is not null) await _history.DisposeAsync().ConfigureAwait(false);
         _hub.Complete();
         _shutdown.Dispose();
+    }
+
+    /// <summary>Anota un fichero en el historial del día (si hay). Bajo <see cref="Sync"/>.</summary>
+    private void LogHistory(Transfer t, HistoryEvent what, string? reason = null)
+    {
+        if (_history is null) return;
+        var now = DateTime.UtcNow;
+        var ms = t.StartedUtc is { } started ? Math.Max(0, (long)(now - started).TotalMilliseconds) : 0;
+        _history.Add(new HistoryEntry(now, what, t.Target.SessionId, t.Target.Root, t.Target.Identity.Values, t.Target.Labels,
+            Path.GetRelativePath(t.Target.Root, t.DestinationPath), t.File.FullPath, t.File.Length,
+            what == HistoryEvent.Copied && t.Repeat, ms, reason));
     }
 
     // ───────────────────────── interno ─────────────────────────
@@ -462,6 +476,7 @@ public sealed class CopyEngine : IAsyncDisposable
     internal void OnStarted(Transfer t)
     {
         t.Writing = true;
+        t.StartedUtc = DateTime.UtcNow;
         t.Target.LastProgressUtc = DateTime.UtcNow;
         TestOnStarted?.Invoke(t.Info);
         _hub.Publish(new FileStarted(t.Info));
@@ -516,6 +531,7 @@ public sealed class CopyEngine : IAsyncDisposable
             if (sample.Count > 20) sample.RemoveAt(0);
             Forget(t);
             _journalDirty = true;
+            LogHistory(t, HistoryEvent.Copied);
             _hub.Publish(new FileCompleted(t.Info, t.Repeat));
             idle = !t.Target.HasOpenWork;
             if (!idle) t.Job.TryFinish(_hub);
@@ -1200,6 +1216,7 @@ public sealed class CopyEngine : IAsyncDisposable
         if (countAsOpen) t.Job.Open--;
         Forget(t);
         _journalDirty = true;
+        LogHistory(t, HistoryEvent.Failed, reason);
         _hub.Publish(new FileFailed(t.Info, reason));
         t.Job.TryFinish(_hub);
         if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
@@ -1311,7 +1328,7 @@ public sealed class CopyEngine : IAsyncDisposable
                 var failed = target.Failed.Where(f => !f.Transient).OrderBy(t => t.Id).Select(FileOf).ToList();
                 if (open.Count + failed.Count == 0) continue;
                 targets.Add(new JournalTarget(target.SessionId, target.Root, target.Identity.Values, JournalConfig.Of(target.Config),
-                    target.MarkerFailed, [.. target.Delivered.Values], open, failed));
+                    target.MarkerFailed, [.. target.Delivered.Values], open, failed, target.Labels));
             }
             return targets.Count == 0 ? null : new JournalSession(DateTime.UtcNow, targets);
         }
@@ -1415,6 +1432,7 @@ public sealed class CopyEngine : IAsyncDisposable
                     {
                         MarkerFailed = entry.MarkerFailed,
                         MarkerOnDisk = found is not null,   // su marca está ahí: se quita al terminar
+                        Labels = entry.Labels ?? new Dictionary<string, string>(),
                     };
                     target.SetConnected(found is not null);
                     _targets.Add(target);

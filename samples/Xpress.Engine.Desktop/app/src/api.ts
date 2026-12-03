@@ -156,6 +156,23 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+/** Lo hecho hoy (GET /api/today). Fechas en UTC. */
+export interface DayView {
+  date: string;
+  totals: { devices: number; files: number; bytes: number; recopies: number; errors: number };
+  byKind: { kind: string; devices: number; files: number; bytes: number }[];
+  /** Bytes entregados por hora local (0–23). */
+  hourly: number[];
+  /** Las carpetas que más dispositivos se llevaron. */
+  top: { name: string; devices: number; files: number; bytes: number }[];
+  devices: DayDevice[];
+}
+export interface DayDevice {
+  session: string; name: string; kind: string; root: string; start: string; end: string;
+  files: number; bytes: number; recopies: number; errors: number; speed: number;
+  items: { path: string; size: number; at: string; repeat: boolean; failed: boolean; reason?: string }[];
+}
+
 export const api = {
   health: () => call<{ ok: boolean }>('/health'),
   devices: () => call<Device[]>('/devices'),
@@ -182,6 +199,8 @@ export const api = {
   sessions: () => call<SessionView[]>('/sessions'),
   loadSession: (name: string) => call<void>(`/sessions/${encodeURIComponent(name)}/load`, { method: 'POST' }),
   deleteSession: (name: string) => call<void>(`/sessions/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  /** Lo hecho hoy, del historial del engine. */
+  today: () => call<DayView>('/today'),
   copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean) =>
     call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles }) }),
 };

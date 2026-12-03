@@ -36,6 +36,12 @@ public sealed class Target
     /// <summary>Datos opcionales del dispositivo que dio el cliente (para reconocerlo y para estadísticas).</summary>
     public DeviceIdentity Identity { get; }
 
+    /// <summary>
+    /// Datos libres del cliente (nombre, tipo, cliente…) que se anotan con cada fichero en el
+    /// historial del día. No cuentan para reconocer el dispositivo. Se pueden cambiar en marcha.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Labels { get; set; } = new Dictionary<string, string>();
+
     /// <summary>Id único de la sesión de este destino. Es el que se escribe en la marca del dispositivo.</summary>
     public Guid SessionId { get; }
 

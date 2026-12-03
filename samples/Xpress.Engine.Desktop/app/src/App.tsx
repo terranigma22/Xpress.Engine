@@ -15,9 +15,10 @@ import { KindMenuItems } from './KindMenu';
 import { ReaderList } from './ReaderList';
 import { RecoveryBar } from './Recovery';
 import { TileGrid } from './views/TileGrid';
+import { TodayView } from './views/TodayView';
 
 type Action = 'pause' | 'resume' | 'cancel' | 'priority' | 'retry';
-type Page = 'targets' | 'log' | 'settings' | 'config';
+type Page = 'targets' | 'today' | 'log' | 'settings' | 'config';
 
 const views: { kind: ViewKind; icon: 'rows' | 'list' | 'grid'; label: string }[] = [
   { kind: 'detailed', icon: 'rows', label: 'Detallada' },
@@ -239,6 +240,7 @@ export default function App() {
     <div className="window">
       <nav className="rail" aria-label="Secciones">
         <button className={page === 'targets' ? 'on' : ''} data-tip="Destinos" data-tip-right="" aria-label="Destinos" onClick={() => goTo('targets')}><Icon name="stack" size={17} /></button>
+        <button className={page === 'today' ? 'on' : ''} data-tip="Hoy" data-tip-right="" aria-label="Hoy" onClick={() => goTo('today')}><Icon name="chart" size={17} /></button>
         <button className={page === 'log' ? 'on' : ''} data-tip="Registro" data-tip-right="" aria-label="Registro" onClick={() => goTo('log')}>
           <Icon name="history" size={17} />
           {newBad > 0 && <span className="badge">{newBad}</span>}
@@ -288,6 +290,7 @@ export default function App() {
             )}
           </main>
         </>}
+        {page === 'today' && <main className="list"><TodayView fail={fail} /></main>}
         {page === 'log' && <main className="list"><LogView feed={feed} sessions={sessions} onSessionsChange={loadSessions} fail={fail} /></main>}
         {page === 'config' && <main className="list"><ConfigView settings={settings} onSave={saveSettings} /></main>}
         {page === 'settings' && <main className="list"><SettingsView devices={devices ?? []} fail={fail} /></main>}

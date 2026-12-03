@@ -70,6 +70,7 @@ public sealed record JournalSession(DateTime SavedUtc, IReadOnlyList<JournalTarg
 /// <param name="Delivered">Lo ya entregado en la sesión (base de estadísticas y cobros).</param>
 /// <param name="Pending">Lo que falta por copiar.</param>
 /// <param name="Failed">Lo que falló por un error definitivo («Copiar ficheros con errores» lo vuelve a intentar).</param>
+/// <param name="Labels">Los datos libres del cliente (<see cref="Target.Labels"/>).</param>
 public sealed record JournalTarget(
     Guid SessionId,
     string Root,
@@ -78,7 +79,8 @@ public sealed record JournalTarget(
     bool MarkerFailed,
     IReadOnlyList<DeliveredFile> Delivered,
     IReadOnlyList<JournalFile> Pending,
-    IReadOnlyList<JournalFile> Failed)
+    IReadOnlyList<JournalFile> Failed,
+    IReadOnlyDictionary<string, string>? Labels = null)
 {
     internal TargetConfig ToConfig() => new()
     {

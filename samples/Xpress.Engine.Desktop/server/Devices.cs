@@ -187,6 +187,9 @@ public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings setti
             Read = DeviceScanner.ReadsIsolated(device) ? Read.Isolated() : Read.Shared(),
             WriteMode = settings.WriteModeFor(device.Kind),
         };
-        return engine.AddTarget(device.Root, config, device.Identity);
+        var target = engine.AddTarget(device.Root, config, device.Identity);
+        // Nombre y tipo van con cada fichero al historial del día.
+        target.Labels = new Dictionary<string, string> { ["name"] = device.Name, ["kind"] = device.Kind };
+        return target;
     }
 }

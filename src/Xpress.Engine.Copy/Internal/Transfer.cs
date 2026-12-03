@@ -31,6 +31,9 @@ internal sealed class Transfer
     /// </summary>
     public SourceFile File { get; set; }
 
+    /// <summary>Cuándo empezó a escribirse (el último intento).</summary>
+    public DateTime? StartedUtc { get; set; }
+
     public TransferInfo Info => new(Id, Job.Id, Target.Id, File.FullPath, DestinationPath, File.Length);
 
     public TransferState State { get; set; } = TransferState.Pending;

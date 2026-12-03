@@ -31,7 +31,9 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(policy => policy
 // empiece su propio diario: el operador decide si continuarla, guardarla o descartarla.
 var sessions = new Sessions(Settings.DataDir);
 sessions.TakePrevious();
-builder.Services.AddSingleton(_ => CopyEngine.Create(new EngineOptions { JournalPath = sessions.JournalPath }));
+// El engine anota cada fichero copiado o fallido en su historial del día (historial/aaaa-mm-dd.jsonl).
+var historyDir = Path.Combine(Settings.DataDir, "historial");
+builder.Services.AddSingleton(_ => CopyEngine.Create(new EngineOptions { JournalPath = sessions.JournalPath, HistoryDir = historyDir }));
 builder.Services.AddSingleton<EventFeed>();
 builder.Services.AddSingleton(_ => Settings.Load());
 builder.Services.AddSingleton<AutoAttach>();
@@ -84,6 +86,10 @@ app.MapPost("/api/devices/kind", (DeviceKindRequest request) =>
     if (device is null) return Results.BadRequest(new { error = "Ese dispositivo no está disponible." });
     settings.SetKind(device.Id, request.Kind == device.DetectedKind ? null : request.Kind);
     devicesAt = DateTime.MinValue;
+    // Lo que copie desde ahora se anota en el historial con su tipo nuevo.
+    var kind = request.Kind ?? device.DetectedKind;
+    foreach (var t in engine.Targets.Where(t => Path.GetFullPath(t.Root) == Path.GetFullPath(device.Root)))
+        t.Labels = new Dictionary<string, string>(t.Labels) { ["kind"] = kind };
     feed.Note($"{device.Name}: tipo cambiado a mano; la lectura y la escritura se aplican al volver a conectarlo", "acc");
     return Results.Ok(DeviceScanner.List(engine.Targets, settings));
 });
@@ -239,6 +245,9 @@ app.MapGet("/api/snapshot", () =>
 });
 
 app.MapGet("/api/events", (long? after) => feed.Since(after ?? 0));
+
+// Lo copiado hoy: totales, por tipo, por hora, carpetas más copiadas y cada dispositivo con sus ficheros.
+app.MapGet("/api/today", () => Today.Of(historyDir));
 
 // ── Copia sin terminar (apagón, cierre) y sesiones guardadas ──
 
