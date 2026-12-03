@@ -104,3 +104,20 @@ Teclas de la TUI:
 | `c` | Cancelar el fichero en curso |
 | `+` / `-` | Prioridad |
 | `q` | Salir |
+
+## App de escritorio en Windows
+
+**Instalar (sin instalar nada más):** cada push a `main` ejecuta la acción `Windows` en GitHub, que
+pasa los tests del engine en Windows y genera el instalador. En la ejecución, en **Artifacts**,
+descarga `Xpress-Copy-Windows` y ejecuta el instalador `.exe` (o el `.msi`). Lleva dentro el servidor
+del engine con su .NET, así que el PC no necesita .NET, Node ni Rust. Al no estar firmado, Windows
+puede mostrar el aviso de SmartScreen («Más información → Ejecutar de todas formas»).
+
+**Desarrollar en Windows:** hacen falta .NET 11, Node, Rust (rustup) y las Build Tools de Visual
+Studio con «Desarrollo para el escritorio con C++». Después:
+
+```
+cd samples\Xpress.Engine.Desktop\app
+npm install
+npx tauri dev
+```

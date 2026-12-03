@@ -1,0 +1,64 @@
+# Windows: tests del engine y el instalador de la app (Xpress Copy).
+# El instalador se descarga desde la ejecución, en «Artifacts».
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: Tests del engine en Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - name: Tests
+        run: dotnet test tests/Xpress.Engine.Copy.Tests --blame-hang --blame-hang-timeout 5m
+
+  installer:
+    name: Instalador de la app
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: npm
+          cache-dependency-path: samples/Xpress.Engine.Desktop/app/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: samples/Xpress.Engine.Desktop/app/src-tauri
+
+      # El servidor del engine en un solo .exe con su .NET dentro: el PC del cliente no necesita .NET.
+      - name: Publicar el servidor del engine
+        run: |
+          dotnet publish samples/Xpress.Engine.Desktop/server -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out/server
+          New-Item -ItemType Directory -Force samples/Xpress.Engine.Desktop/app/src-tauri/binaries | Out-Null
+          Copy-Item out/server/xpress-engine-server.exe samples/Xpress.Engine.Desktop/app/src-tauri/binaries/xpress-engine-server-x86_64-pc-windows-msvc.exe
+
+      - name: Compilar la app y el instalador
+        working-directory: samples/Xpress.Engine.Desktop/app
+        run: |
+          npm ci
+          npx tauri build
+
+      - name: Subir el instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xpress-Copy-Windows
+          path: |
+            samples/Xpress.Engine.Desktop/app/src-tauri/target/release/bundle/nsis/*.exe
+            samples/Xpress.Engine.Desktop/app/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
