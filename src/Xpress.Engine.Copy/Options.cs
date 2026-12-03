@@ -25,7 +25,11 @@ public sealed record EngineOptions
     /// </summary>
     public long SharedChunk { get; init; } = 7.MB();
 
-    /// <summary>RAM que siempre queda libre para el sistema. Por defecto 1 GB.</summary>
+    /// <summary>
+    /// «Memoria RAM libre» del Copier: RAM del sistema que la copia nunca ocupa. Si la libre baja de
+    /// aquí, los lectores se paran hasta que suba. Por defecto 1 GB. Se puede cambiar en marcha
+    /// (<see cref="CopyEngine.KeepFreeRam"/>).
+    /// </summary>
     public long KeepFreeRam { get; init; } = 1.GB();
 
     /// <summary>Cómo saber la RAM libre del sistema. <c>null</c> desactiva la reserva.</summary>
@@ -43,14 +47,25 @@ public sealed record EngineOptions
     /// <summary>
     /// «Limitar RAM», como la opción global del Copier. Desactivada (por defecto), un destino puede
     /// pasarse de su tope a mitad de un fichero mientras quede RAM compartida: el lector no se para
-    /// por él. Activada, cada destino tiene como tope <see cref="LimitedRam"/> (o su
-    /// <see cref="SharedRead.MaxRam"/>) y nunca pasa de él: el lector espera a los destinos a los que
-    /// está tirando. Gasta menos RAM, pero el lento frena más.
+    /// por él. Activada, ningún destino pasa nunca de <see cref="ProcessRam"/> + <see cref="ExtraRam"/>: el lector
+    /// espera a los destinos a los que está tirando. Gasta menos RAM, pero el lento frena más.
     /// </summary>
     public bool LimitRam { get; init; }
 
-    /// <summary>Tope por destino con <see cref="LimitRam"/>: el «ProcessRAM» del Copier (512 MB por defecto).</summary>
-    public long LimitedRam { get; init; } = 512L * 1024 * 1024;
+    /// <summary>
+    /// «Memoria RAM por proceso» del Copier (512 MB por defecto): lo que un destino compartido puede
+    /// tener leído y sin escribir para aceptar un fichero nuevo. Con <see cref="LimitRam"/> es además
+    /// su tope duro. Un <see cref="SharedRead.MaxRam"/> del destino manda sobre este valor, y nunca
+    /// pasa de la mitad de la RAM compartida (así un lento no la ocupa entera).
+    /// </summary>
+    public long ProcessRam { get; init; } = 512L * 1024 * 1024;
+
+    /// <summary>
+    /// «Memoria RAM extra por proceso» del Copier (256 MB por defecto), «para aceptar ficheros»: un
+    /// destino algo por encima de <see cref="ProcessRam"/>, pero dentro de este margen, se suma a la
+    /// lectura que ya van a hacer otros, en vez de esperar a que se le vuelva a leer el fichero.
+    /// </summary>
+    public long ExtraRam { get; init; } = 256L * 1024 * 1024;
 }
 
 /// <summary>Cómo lee un destino: compartiendo el lector del origen o con un lector propio.</summary>

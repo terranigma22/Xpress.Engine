@@ -3,6 +3,8 @@
     <AssemblyName>xpress-engine-server</AssemblyName>
     <RootNamespace>Xpress.Engine.Server</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- GC de estación: el de servidor (el de ASP.NET por defecto) retiene mucha más memoria. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../src/Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />

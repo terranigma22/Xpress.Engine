@@ -111,7 +111,9 @@ public sealed class HardeningTests
         using var dst = new TempDir("dst");
         var file = src.File("growing.bin", 2_000_000, seed: 1);
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        // Limitar RAM: el lector compartido no se adelanta más de 128 KB al escritor, así el cambio
+        // llega seguro con el fichero a medio leer (si no, podría haberlo leído entero antes).
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB(), LimitRam = true, ExtraRam = 0 });
         await using var log = await EventLog.StartAsync(engine);
         var target = engine.AddTarget(dst.Path, isolated
             ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 128.KB()) }

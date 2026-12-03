@@ -70,7 +70,7 @@ public sealed class PerformanceTests
         for (var i = 0; i < 6; i++) src.File($"Show/E{i}.mkv", 3 * FileSize, seed: i + 1);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 4L * 1024 * 1024, SharedChunk = Chunk, LimitRam = true });
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 4L * 1024 * 1024, SharedChunk = Chunk, LimitRam = true, ExtraRam = 0 });
         var cap = 256 * 1024;
         var ta = engine.AddTarget(a.Path, new TargetConfig { Read = Read.Shared(maxRam: cap) });
         var tb = engine.AddTarget(b.Path, new TargetConfig { Read = Read.Shared(maxRam: cap) });
@@ -98,7 +98,7 @@ public sealed class PerformanceTests
         var show = Path.Combine(src.Path, "Show");
 
         var cap = 256 * 1024;
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8L * 1024 * 1024, SharedChunk = Chunk, LimitRam = true, LimitedRam = cap });
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8L * 1024 * 1024, SharedChunk = Chunk, LimitRam = true, ProcessRam = cap, ExtraRam = 0 });
         var ta = engine.AddTarget(a.Path);
         var tb = engine.AddTarget(b.Path);
         long worst = 0;
@@ -112,5 +112,95 @@ public sealed class PerformanceTests
 
         Assert.InRange(worst, 0, cap);
         Assertions.SameTree(show, Path.Combine(b.Path, "Show"));
+    }
+
+    [Fact]
+    public async Task A_target_within_the_extra_margin_joins_the_read_instead_of_reading_again()
+    {
+        using var src = new TempDir("src");
+        using var a = new TempDir("a");
+        using var b = new TempDir("b");
+        for (var i = 0; i < 8; i++) src.File($"Show/E{i}.mkv", 2 * FileSize, seed: i + 1);
+        var show = Path.Combine(src.Path, "Show");
+
+        // b va lento y se pasa de su RAM por proceso; con margen extra se suma igual a cada lectura.
+        var reads = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
+        await using var engine = CopyEngine.Create(new EngineOptions
+        {
+            SharedRam = 64L * 1024 * 1024, SharedChunk = Chunk, ProcessRam = 256 * 1024, ExtraRam = 64L * 1024 * 1024,
+        });
+        var ta = engine.AddTarget(a.Path);
+        var tb = engine.AddTarget(b.Path);
+        engine.TestOnRead = path => reads.AddOrUpdate(path, 1, (_, n) => n + 1);
+        engine.TestBeforeWrite = async (target, _) => { if (target == tb) await Task.Delay(2); };
+
+        await engine.Copy([show], [ta, tb]).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.All(reads.Values, n => Assert.Equal(1, n));
+        Assertions.SameTree(show, Path.Combine(b.Path, "Show"));
+    }
+
+    [Fact]
+    public async Task The_reader_stops_while_free_ram_is_below_the_reserve()
+    {
+        using var src = new TempDir("src");
+        using var a = new TempDir("a");
+        var file = src.File("x.bin", 4 * FileSize, seed: 3);
+
+        var probe = new FakeProbe { Free = 4L * 1024 * 1024 * 1024 };
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = Chunk, MemoryProbe = probe, KeepFreeRam = 1L * 1024 * 1024 * 1024 });
+        var ta = engine.AddTarget(a.Path);
+        var writes = 0;
+        var gate = new TaskCompletionSource();
+        engine.TestBeforeWrite = async (_, _) =>
+        {
+            if (Interlocked.Increment(ref writes) == 1)
+            {
+                probe.Free = 100L * 1024 * 1024;   // el sistema se queda sin RAM libre
+                await gate.Task;                    // el primer bloque se retiene: el engine tiene RAM ocupada
+            }
+        };
+
+        var job = engine.Copy([file], [ta]);
+        while (Volatile.Read(ref writes) == 0) await Task.Delay(5, Ct);
+        await Task.Delay(300, Ct);
+        var queued = ta.SharedQueued;
+        await Task.Delay(300, Ct);
+        Assert.Equal(queued, ta.SharedQueued);      // el lector no lee más mientras falte RAM libre
+
+        probe.Free = 4L * 1024 * 1024 * 1024;
+        gate.SetResult();
+        await job.Completion.WaitAsync(Timeout, Ct);
+        Assertions.SameFile(file, Path.Combine(a.Path, "x.bin"));
+    }
+
+    private sealed class FakeProbe : IMemoryProbe
+    {
+        private long _free;
+        public long Free { get => Volatile.Read(ref _free); set => Volatile.Write(ref _free, value); }
+        public long? AvailableBytes() => Free;
+    }
+
+    [Fact]
+    public async Task Block_buffers_are_reused_during_the_copy_and_released_when_idle()
+    {
+        using var src = new TempDir("src");
+        using var a = new TempDir("a");
+        using var b = new TempDir("b");
+        for (var i = 0; i < 6; i++) src.File($"Show/E{i}.mkv", 3 * FileSize + 100, seed: i + 1);
+        var show = Path.Combine(src.Path, "Show");
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 2L * 1024 * 1024, SharedChunk = Chunk });
+        var ta = engine.AddTarget(a.Path);
+        var tb = engine.AddTarget(b.Path);
+        var pool = engine.SharedBudget.Pool;
+        await engine.Copy([show], [ta, tb]).Completion.WaitAsync(Timeout, Ct);
+
+        // Se reutilizan: nunca se crearon más búferes de los que caben en el presupuesto.
+        Assert.InRange((long)pool.Allocated * Chunk, Chunk, engine.SharedBudget.Capacity);
+        var limit = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (pool.Used && DateTime.UtcNow < limit) await Task.Delay(50, Ct);
+        Assert.False(pool.Used, "en reposo se sueltan los búferes");
+        Assert.Equal(0, pool.Retained);
     }
 }

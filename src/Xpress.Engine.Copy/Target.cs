@@ -22,7 +22,7 @@ public sealed class Target
         _root = root;
         Config = config;
         Identity = identity;
-        IsolatedBudget = config.Read is IsolatedRead read ? new RamBudget(read.MaxRam) : null;
+        IsolatedBudget = config.Read is IsolatedRead read ? new RamBudget(read.MaxRam, read.Chunk) : null;
     }
 
     public int Id { get; }

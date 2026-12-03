@@ -1,5 +1,3 @@
-using System.Buffers;
-
 namespace Xpress.Engine.Copy.Internal;
 
 /// <summary>
@@ -30,7 +28,7 @@ internal sealed class Block
     public static async ValueTask<Block> ReadAsync(
         Microsoft.Win32.SafeHandles.SafeFileHandle source, long offset, int size, RamBudget budget, CancellationToken ct)
     {
-        var buffer = ArrayPool<byte>.Shared.Rent(size);
+        var buffer = budget.Pool.Rent(size);
         try
         {
             var read = await RandomAccess.ReadAsync(source, buffer.AsMemory(0, size), offset, ct).ConfigureAwait(false);
@@ -40,7 +38,7 @@ internal sealed class Block
         }
         catch
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            budget.Pool.Return(buffer);
             budget.Return(size);
             throw;
         }
@@ -58,7 +56,7 @@ internal sealed class Block
         var left = Interlocked.Decrement(ref _refs);
         if (left == 0)
         {
-            ArrayPool<byte>.Shared.Return(_buffer);
+            _budget.Pool.Return(_buffer);
             _budget.Return(_reserved);
         }
         else if (left < 0)

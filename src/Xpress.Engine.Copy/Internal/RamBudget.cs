@@ -4,8 +4,11 @@ namespace Xpress.Engine.Copy.Internal;
 /// Presupuesto de RAM asíncrono. Quien pide más de lo disponible espera, en orden de llegada,
 /// hasta que alguien devuelve memoria.
 /// </summary>
-internal sealed class RamBudget(long capacity)
+internal sealed class RamBudget(long capacity, long chunk)
 {
+    /// <summary>Los búferes de los bloques de este presupuesto.</summary>
+    public BlockPool Pool { get; } = new(chunk);
+
     private readonly Lock _sync = new();
     private readonly LinkedList<Waiter> _waiters = new();
     private long _available = capacity;

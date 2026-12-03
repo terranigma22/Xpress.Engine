@@ -111,11 +111,16 @@ internal sealed class SharedReader
     private List<Transfer> PickNextFile(out bool waitingForRoom)
     {
         var ready = Pending.Where(t => t.Target.CanWork).ToList();
-        var withRoom = ready.Where(t => t.Target.SharedQueued < _engine.SharedRamOf(t.Target)).ToList();
-        waitingForRoom = ready.Count > 0 && withRoom.Count == 0;
-        var group = withRoom
+        // Como GetFileToRead del Copier: abre una lectura quien está por debajo de su RAM por proceso;
+        // se suman a ella los demás destinos del fichero que estén dentro del margen extra.
+        var hasRoom = ready.Where(t => t.Target.SharedQueued < _engine.SharedRamOf(t.Target)).ToList();
+        waitingForRoom = ready.Count > 0 && hasRoom.Count == 0;
+        var leaders = hasRoom.Select(t => t.File.FullPath).ToHashSet(StringComparer.Ordinal);
+        var group = ready
+            .Where(t => leaders.Contains(t.File.FullPath) && t.Target.SharedQueued < _engine.SharedRamWithExtraOf(t.Target))
             .GroupBy(t => t.File.FullPath, StringComparer.Ordinal)
             .OrderByDescending(g => g.Max(t => t.Target.Priority))
+            .ThenByDescending(g => g.Count() == ready.Count(t => t.File.FullPath == g.Key))   // entran todos sus destinos
             .ThenByDescending(g => g.Count())
             .ThenBy(g => g.Min(t => t.Id))
             .FirstOrDefault();
@@ -148,6 +153,7 @@ internal sealed class SharedReader
         {
             // Se relee tamaño y fecha: copiamos el fichero tal como está ahora, no como se planificó.
             file = _engine.RefreshSource(batch[0]);
+            _engine.TestOnRead?.Invoke(file.FullPath);
             foreach (var t in batch.Skip(1)) _engine.RefreshSource(t);
             source = File.OpenHandle(file.FullPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -210,7 +216,7 @@ internal sealed class SharedReader
             if (_engine.LimitRam)
             {
                 // «Limitar RAM»: ningún destino pasa de su tope ni a mitad de fichero.
-                while (live.Any(l => l.IsAlive && l.Transfer.Target.SharedQueued + size > _engine.SharedRamOf(l.Transfer.Target)))
+                while (live.Any(l => l.IsAlive && l.Transfer.Target.SharedQueued + size > _engine.SharedRamWithExtraOf(l.Transfer.Target)))
                 {
                     _step = $"limitando RAM offset={offset}";
                     foreach (var lane in live.Where(l => l.Transfer.Target.IsPaused)) lane.Detach();

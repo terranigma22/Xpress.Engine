@@ -15,7 +15,9 @@ public sealed record SettingsRequest(
     bool? UnbufferedExternal,
     bool? UnbufferedMemory,
     bool? LimitRam,
-    int? LimitedRamMb);
+    int? ProcessRamMb,
+    int? ExtraRamMb,
+    int? FreeRamGb);
 
 /// <summary>
 /// Ajustes de la app, guardados en disco. La estructura va por categoría de dispositivo, como en el
@@ -43,7 +45,10 @@ public sealed class Settings
 
     // «Limitar uso de la RAM por proceso», como el Copier: desactivado por defecto.
     public bool LimitRam { get; set; }
-    public int LimitedRamMb { get; set; } = 512;   // como ProcessRAM del Copier: 256–4096 MB
+    // Memoria, como el Copier: RAM por proceso (256–4096 MB), extra (0–1024 MB) y libre (0–8 GB).
+    public int ProcessRamMb { get; set; } = 512;
+    public int ExtraRamMb { get; set; } = 256;
+    public int FreeRamGb { get; set; } = 1;
 
     // Tipo elegido a mano (clic derecho), por Id del volumen, como CustomDeviceType del Copier.
     public Dictionary<string, string> CustomKinds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -105,8 +110,20 @@ public sealed class Settings
             return new
             {
                 DiskStructure, MemoryStructure, CellStructure, CustomFolder, AddDateToCustomFolder, CustomFolderToday = CustomFolderName(),
-                UnbufferedInternal, UnbufferedNetwork, UnbufferedExternal, UnbufferedMemory, LimitRam, LimitedRamMb,
+                UnbufferedInternal, UnbufferedNetwork, UnbufferedExternal, UnbufferedMemory, LimitRam, ProcessRamMb, ExtraRamMb, FreeRamGb,
             };
+    }
+
+    /// <summary>Lleva al engine las opciones de memoria.</summary>
+    public void ApplyTo(CopyEngine engine)
+    {
+        lock (_sync)
+        {
+            engine.LimitRam = LimitRam;
+            engine.ProcessRam = ProcessRamMb * 1024L * 1024;
+            engine.ExtraRam = ExtraRamMb * 1024L * 1024;
+            engine.KeepFreeRam = FreeRamGb * 1024L * 1024 * 1024;
+        }
     }
 
     /// <summary>Aplica un cambio. Devuelve el error (en español) o null si todo fue bien.</summary>
@@ -132,7 +149,9 @@ public sealed class Settings
             if (r.UnbufferedExternal is { } ue) UnbufferedExternal = ue;
             if (r.UnbufferedMemory is { } um) UnbufferedMemory = um;
             if (r.LimitRam is { } lr) LimitRam = lr;
-            if (r.LimitedRamMb is { } mb) LimitedRamMb = Math.Clamp(mb, 256, 4096);
+            if (r.ProcessRamMb is { } pm) ProcessRamMb = Math.Clamp(pm, 256, 4096);
+            if (r.ExtraRamMb is { } em) ExtraRamMb = Math.Clamp(em, 0, 1024);
+            if (r.FreeRamGb is { } fg) FreeRamGb = Math.Clamp(fg, 0, 8);
             Save();
         }
         return null;

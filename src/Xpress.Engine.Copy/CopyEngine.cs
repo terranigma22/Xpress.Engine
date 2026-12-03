@@ -40,14 +40,17 @@ public sealed class CopyEngine : IAsyncDisposable
         if (options.SharedChunk > sharedRam)
             throw new ArgumentException(
                 $"El trozo compartido ({options.SharedChunk} bytes) no cabe en SharedRam ({sharedRam} bytes).", nameof(options));
-        if (options.LimitedRam <= 0) throw new ArgumentException("LimitedRam debe ser positivo.", nameof(options));
+        if (options.ProcessRam <= 0) throw new ArgumentException("ProcessRam debe ser positivo.", nameof(options));
+        if (options.ExtraRam < 0) throw new ArgumentException("ExtraRam no puede ser negativo.", nameof(options));
         if (options.KeepFreeRam < 0) throw new ArgumentException("KeepFreeRam no puede ser negativo.", nameof(options));
         if (options.TelemetryInterval <= TimeSpan.Zero) throw new ArgumentException("TelemetryInterval debe ser positivo.", nameof(options));
 
         Options = options;
-        SharedBudget = new RamBudget(sharedRam);
+        SharedBudget = new RamBudget(sharedRam, options.SharedChunk);
         LimitRam = options.LimitRam;
-        LimitedRam = options.LimitedRam;
+        ProcessRam = options.ProcessRam;
+        ExtraRam = options.ExtraRam;
+        KeepFreeRam = options.KeepFreeRam;
         _telemetry = RunTelemetryAsync(_shutdown.Token);
         _planner = RunPlannerAsync(_shutdown.Token);
         _watch = RunReconnectWatchAsync(_shutdown.Token);
@@ -263,8 +266,16 @@ public sealed class CopyEngine : IAsyncDisposable
     /// <summary>«Limitar RAM» (ver <see cref="EngineOptions.LimitRam"/>). Se puede cambiar en marcha.</summary>
     public bool LimitRam { get; set; }
 
-    /// <summary>Tope por destino con «Limitar RAM» (ver <see cref="EngineOptions.LimitedRam"/>). Se puede cambiar en marcha.</summary>
-    public long LimitedRam { get; set; }
+    /// <summary>«RAM por proceso» (ver <see cref="EngineOptions.ProcessRam"/>). Se puede cambiar en marcha.</summary>
+    public long ProcessRam { get; set; }
+
+    /// <summary>«RAM extra por proceso» (ver <see cref="EngineOptions.ExtraRam"/>). Se puede cambiar en marcha.</summary>
+    public long ExtraRam { get; set; }
+
+    /// <summary>«RAM libre» (ver <see cref="EngineOptions.KeepFreeRam"/>). Se puede cambiar en marcha.</summary>
+    public long KeepFreeRam { get; set; }
+
+    internal Action<string>? TestOnRead { get; set; }
 
     /// <summary>
     /// RAM compartida por defecto, como el Copier: la mitad de la RAM libre menos la reserva, entre
@@ -278,8 +289,15 @@ public sealed class CopyEngine : IAsyncDisposable
     }
 
     /// <summary>Tope de RAM compartida de un destino (lo que puede tener esperando a ser escrito).</summary>
+    /// <summary>Hasta dónde puede estar un destino para sumarse a una lectura: su RAM por proceso más la extra, sin pasar de la mitad de la compartida.</summary>
+    internal long SharedRamWithExtraOf(Target target)
+    {
+        var cap = SharedRamOf(target);
+        return Math.Max(cap, Math.Min(cap + ExtraRam, SharedBudget.Capacity / 2));
+    }
+
     internal long SharedRamOf(Target target) =>
-        Math.Max(Options.SharedChunk, (target.Config.Read as SharedRead)?.MaxRam ?? (LimitRam ? LimitedRam : SharedBudget.Capacity / 2));
+        Math.Max(Options.SharedChunk, (target.Config.Read as SharedRead)?.MaxRam ?? Math.Min(ProcessRam, SharedBudget.Capacity / 2));
 
     private sealed record PlanRequest(CopyJob Job, IReadOnlyList<string> Paths);
 
@@ -775,9 +793,19 @@ public sealed class CopyEngine : IAsyncDisposable
     internal async Task WaitForFreeRamAsync(CancellationToken ct)
     {
         var probe = Options.MemoryProbe;
-        if (probe is null || Options.KeepFreeRam == 0) return;
-        while (probe.AvailableBytes() is long available && available < Options.KeepFreeRam && EngineRamInUse() > 0)
+        if (probe is null) return;
+        while (KeepFreeRam > 0 && probe.AvailableBytes() is long available && available < KeepFreeRam && EngineRamInUse() > 0)
             await Task.Delay(250, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Vacía los búferes guardados si se usaron. Devuelve si había algo que soltar.</summary>
+    private bool ReleaseIdleRam()
+    {
+        List<BlockPool> pools;
+        lock (Sync) pools = [SharedBudget.Pool, .. _targets.Where(t => t.IsolatedBudget is not null).Select(t => t.IsolatedBudget!.Pool)];
+        var used = pools.Where(p => p.Used).ToList();
+        foreach (var pool in used) pool.Clear();
+        return used.Count > 0;
     }
 
     private long EngineRamInUse()
@@ -968,10 +996,15 @@ public sealed class CopyEngine : IAsyncDisposable
     private async Task RunTelemetryAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(Options.TelemetryInterval);
+        var idleSince = DateTime.UtcNow;
         try
         {
             while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {
+                // Sin bloques en uso durante 2 s: se devuelve al sistema la RAM de la copia.
+                if (EngineRamInUse() > 0) idleSince = DateTime.UtcNow;
+                else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam()) BlockPool.ReleaseToSystem();
+
                 lock (Sync)
                 {
                     foreach (var target in _targets)

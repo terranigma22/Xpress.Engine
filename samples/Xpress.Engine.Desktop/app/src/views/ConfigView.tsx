@@ -111,33 +111,45 @@ function WriteTab({ settings, onSave }: { settings: AppSettings; onSave: (change
   );
 }
 
+type NumberKey = 'processRamMb' | 'extraRamMb' | 'freeRamGb';
+
+const MB = 1024 * 1024;
+const ramRows: { key: NumberKey; label: string; hint: string; values: number[]; unit: number }[] = [
+  { key: 'freeRamGb', label: 'RAM libre que se deja al sistema', hint: 'La copia nunca la ocupa: si la RAM libre baja de aquí, la lectura espera',
+    values: Array.from({ length: 9 }, (_, i) => i), unit: 1024 * MB },
+  { key: 'processRamMb', label: 'RAM por dispositivo', hint: 'Lo que cada dispositivo puede tener leído sin escribir para aceptar otro fichero',
+    values: Array.from({ length: 16 }, (_, i) => (i + 1) * 256), unit: MB },
+  { key: 'extraRamMb', label: 'RAM extra por dispositivo', hint: 'Para aceptar ficheros: un dispositivo algo por encima de su RAM se suma a la lectura de los demás en vez de esperar otra',
+    values: Array.from({ length: 9 }, (_, i) => i * 128), unit: MB },
+];
+
 function RamTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
   return (
     <div className="page" role="tabpanel">
       <h2>Memoria</h2>
-      <p className="mute">Cómo reparte la RAM el lector entre los dispositivos que copian lo mismo.</p>
+      <p className="mute">Cómo reparte la RAM el lector entre los dispositivos que copian lo mismo. Se aplica al momento, también en plena copia.</p>
       <div className="devlist">
+        {ramRows.map(r => (
+          <label className="dev" key={r.key}>
+            <Icon name="stack" size={16} />
+            <div className="dinfo">
+              <span>{r.label}</span>
+              <small>{r.hint}</small>
+            </div>
+            <select value={settings[r.key]} onChange={e => onSave({ [r.key]: Number(e.target.value) })} aria-label={r.label}>
+              {r.values.map(v => <option key={v} value={v}>{v === 0 ? 'Nada' : formatBytes(v * r.unit)}</option>)}
+            </select>
+          </label>
+        ))}
         <label className="dev">
           <Icon name="stack" size={16} />
           <div className="dinfo">
             <span>Limitar uso de la RAM por dispositivo</span>
-            <small>Ningún dispositivo pasa de su parte de RAM, ni a mitad de un fichero. Usa menos memoria, pero un dispositivo lento frena más a los rápidos</small>
+            <small>Ningún dispositivo pasa de su RAM más la extra, ni a mitad de un fichero: el lector lo espera. Usa menos memoria, pero un dispositivo lento frena más a los rápidos</small>
           </div>
           <button className="switch" role="switch" aria-checked={settings.limitRam} aria-label="Limitar uso de la RAM"
             onClick={e => { e.preventDefault(); onSave({ limitRam: !settings.limitRam }); }} />
         </label>
-        {settings.limitRam && (
-          <label className="dev">
-            <Icon name="stack" size={16} />
-            <div className="dinfo">
-              <span>RAM por dispositivo</span>
-              <small>Lo máximo que el lector adelanta a cada dispositivo antes de esperarlo</small>
-            </div>
-            <select value={settings.limitedRamMb} onChange={e => onSave({ limitedRamMb: Number(e.target.value) })} aria-label="RAM por dispositivo">
-              {Array.from({ length: 16 }, (_, i) => (i + 1) * 256).map(mb => <option key={mb} value={mb}>{formatBytes(mb * 1024 * 1024)}</option>)}
-            </select>
-          </label>
-        )}
       </div>
     </div>
   );
