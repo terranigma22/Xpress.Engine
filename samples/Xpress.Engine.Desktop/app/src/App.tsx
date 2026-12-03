@@ -5,7 +5,7 @@ import { Confirm } from './Confirm';
 import { FilterSelect } from './FilterSelect';
 import { StructureButtons } from './StructureButtons';
 import { Tooltip } from './Tooltip';
-import { categoryOf, deviceName, matches, noFilter, structureOf, type DeviceFilter, type ViewKind, type ViewProps } from './model';
+import { categoryOf, deviceName, isEmptyFilter, matches, noFilter, structureOf, type DeviceFilter, type ViewKind, type ViewProps } from './model';
 import { CompactList } from './views/CompactList';
 import { ConfigView } from './views/ConfigView';
 import { DetailedList } from './views/DetailedList';
@@ -237,7 +237,7 @@ export default function App() {
         {page === 'targets' && <>
           <header className="counters">
             <span className="chip total" data-tip="Copiado en esta sesión"><b>{formatBytes(snapshot?.sessionBytes ?? 0)}</b></span>
-            <FilterSelect targets={targets} readers={readers.length} reading={reading} value={filter} onChange={setFilter} />
+            <FilterSelect targets={targets} readers={readers.filter(r => !r.isIsolated).length} reading={reading} value={filter} onChange={setFilter} />
             <span className="grow" />
             {searching || query
               ? <div className="search"><Icon name="search" size={13} />
@@ -253,10 +253,16 @@ export default function App() {
           </header>
 
           <main className="list" onClick={e => e.target === e.currentTarget && setSelection([])}>
-            <ReaderList readers={readers} targets={targets} />
+            {(isEmptyFilter(filter) || filter.readers) && <ReaderList readers={readers} targets={targets} />}
             {view === 'detailed' && <DetailedList {...viewProps} />}
             {view === 'compact' && <CompactList {...viewProps} />}
             {view === 'tiles' && <TileGrid {...viewProps} />}
+            {targets.length > 0 && visible.length === 0 && !query && (
+              <div className="blank"><Icon name="filter" size={22} />
+                <b>Ningún destino con este filtro</b>
+                <button className="link" style={{ pointerEvents: 'auto' }} onClick={() => setFilter(noFilter)}>Quitar filtro</button>
+              </div>
+            )}
             {targets.length === 0 && (
               <div className="blank"><Icon name="drag" size={22} />
                 <b>Conecta una memoria o un disco</b>

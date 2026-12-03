@@ -51,15 +51,20 @@ export const deviceIcon = (t: TargetView): IconName =>
   t.device ? kindIcon(t.device.kind) : t.mode === 'isolated' ? 'usb' : 'disk';
 
 /**
- * Filtro múltiple como el del Copier: dentro de un grupo vale cualquiera de los marcados;
- * entre grupos (tipo y estado) tienen que cumplirse los dos. Nada marcado = todos.
+ * Filtro múltiple como el del Copier (MatchFilter): se ve lo que cumpla CUALQUIERA de lo marcado
+ * (tipos, estados, Lectores, Escritores). Nada marcado = todos.
  */
-export interface DeviceFilter { kinds: DeviceKind[]; states: TargetState[]; readers?: boolean }
-export const noFilter: DeviceFilter = { kinds: [], states: [], readers: false };
-/** «Lectores» va con los estados (como el READER del Copier): cualquiera de los marcados vale. */
+export interface DeviceFilter { kinds: DeviceKind[]; states: TargetState[]; readers?: boolean; writers?: boolean }
+export const noFilter: DeviceFilter = { kinds: [], states: [], readers: false, writers: false };
+export const isEmptyFilter = (f: DeviceFilter) => f.kinds.length === 0 && f.states.length === 0 && !f.readers && !f.writers;
+/** Escritor, como el Writting del Copier: tiene trabajo sin terminar. */
+export const isWriter = (t: TargetView) => t.filesDone + t.filesFailed + t.filesSkipped < t.filesTotal;
 export const matches = (t: TargetView, f: DeviceFilter, reading: ReadonlySet<number> = new Set()) =>
-  (f.kinds.length === 0 || (t.device != null && f.kinds.includes(t.device.kind)))
-  && ((f.states.length === 0 && !f.readers) || f.states.includes(t.state) || (!!f.readers && reading.has(t.id)));
+  isEmptyFilter(f)
+  || (t.device != null && f.kinds.includes(t.device.kind))
+  || f.states.includes(t.state)
+  || (!!f.readers && reading.has(t.id))
+  || (!!f.writers && isWriter(t));
 
 /** Lo que pasa ahora en el destino, en una línea corta. */
 export function nowText(t: TargetView): string {

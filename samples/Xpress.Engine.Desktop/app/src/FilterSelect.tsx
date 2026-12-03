@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DeviceKind, TargetState, TargetView } from './api';
 import { Icon, type IconName } from './icons';
-import { counters, kinds, matches, noFilter, stateColor, stateLabel, type DeviceFilter } from './model';
+import { counters, isWriter, kinds, matches, noFilter, stateColor, stateLabel, type DeviceFilter } from './model';
 
 /**
  * Filtro múltiple (como el del Copier): tipos de dispositivo y estados.
@@ -9,7 +9,7 @@ import { counters, kinds, matches, noFilter, stateColor, stateLabel, type Device
  */
 export function FilterSelect({ targets, readers, reading, value, onChange }: {
   targets: TargetView[];
-  /** Cuántos volúmenes se están leyendo ahora. */
+  /** Cuántos lectores compartidos hay ahora. */
   readers: number;
   /** Destinos que se están leyendo (están en un volumen que se lee). */
   reading: ReadonlySet<number>;
@@ -32,11 +32,13 @@ export function FilterSelect({ targets, readers, reading, value, onChange }: {
     ...kinds.filter(k => value.kinds.includes(k.kind)).map(k => ({ icon: k.icon, label: k.label, color: undefined as string | undefined })),
     ...counters.filter(c => value.states.includes(c.state)).map(c => ({ icon: c.icon, label: stateLabel[c.state], color: stateColor[c.state] })),
     ...(value.readers ? [{ icon: 'reading' as IconName, label: 'Lectores', color: 'var(--ok)' as string | undefined }] : []),
+    ...(value.writers ? [{ icon: 'copying' as IconName, label: 'Escritores', color: 'var(--accent)' as string | undefined }] : []),
   ];
   const shown = targets.filter(t => matches(t, value, reading)).length;
   const icon: IconName = active.length === 0 ? 'list' : active.length === 1 ? active[0].icon : 'filter';
   const color = active.length === 1 ? active[0].color : undefined;
-  const tip = active.length === 0 ? 'Mostrar: todos' : `Mostrar: ${active.map(a => a.label).join(' + ')}`;
+  const tip = active.length === 0 ? 'Mostrar: todos' : `Mostrar: ${active.map(a => a.label).join(' o ')}`;
+  const writers = targets.filter(isWriter).length;
 
   const toggleKind = (k: DeviceKind) => onChange({
     ...value, kinds: value.kinds.includes(k) ? value.kinds.filter(x => x !== k) : [...value.kinds, k],
@@ -94,6 +96,13 @@ export function FilterSelect({ targets, readers, reading, value, onChange }: {
             <span className="fl">Lectores</span>
             <b>{readers}</b>
             <span className={`fbox${value.readers ? ' on' : ''}`}>{value.readers && <Icon name="check" size={10} />}</span>
+          </button>
+          <button role="option" aria-selected={!!value.writers} className={writers === 0 && !value.writers ? 'empty' : ''}
+            onClick={() => onChange({ ...value, writers: !value.writers })}>
+            <span className="fi" style={{ color: 'var(--accent)' }}><Icon name="copying" size={13} /></span>
+            <span className="fl">Escritores</span>
+            <b>{writers}</b>
+            <span className={`fbox${value.writers ? ' on' : ''}`}>{value.writers && <Icon name="check" size={10} />}</span>
           </button>
         </div>
       )}
