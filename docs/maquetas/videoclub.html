@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xpress Copy · Videoclub</title>
+<style>
+:root{
+  --wall:#d7dbe4; --win:#eef0f5; --shelf:#232a45; --shelf-edge:#151a30; --spine:#15161b; --spine-2:#22242c;
+  --label:#f4f4f1; --label-ink:#15161b; --ink:#141824; --mute:#5a6275; --line:#cdd2de;
+  --neon-green:#2fd48a; --neon-yellow:#ffd23f; --neon-red:#ff4d4f; --neon-orange:#ff8a1f; --neon-blue:#3fa9ff;
+  --focus:#1f6feb; --font:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --cond:"Avenir Next Condensed","Roboto Condensed","Arial Narrow",var(--font);
+}
+@media (prefers-color-scheme: dark){:root{
+  --wall:#07080d; --win:#0e1019; --shelf:#1a2038; --shelf-edge:#0b0e1c; --spine:#0b0c10; --spine-2:#17181f;
+  --label:#e9e9e4; --ink:#e6e9f2; --mute:#9aa2b6; --line:#232838; --focus:#6ea8ff;
+}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--wall);color:var(--ink);font:13px/1.4 var(--font);display:grid;place-items:center;padding:24px}
+::selection{background:var(--neon-yellow);color:#1a1400}
+.ic{display:block}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,.spine:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+.window{width:min(1240px,100%);height:min(780px,calc(100vh - 48px));min-height:560px;background:var(--win);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:grid;grid-template-rows:42px 1fr 108px;box-shadow:0 24px 60px rgb(0 0 0 / .25)}
+.bar{display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:1px solid var(--line)}
+.lights{display:flex;gap:7px}.lights i{width:11px;height:11px;border-radius:50%}
+.app{font:700 15px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase}
+.app span{color:var(--neon-orange)}
+.search{display:flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--ink) 6%,transparent);border-radius:7px;padding:4px 8px;color:var(--mute);width:220px;margin-left:10px}
+.status{margin-left:auto;display:flex;gap:16px;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.status b{color:var(--ink)}
+.reading{display:flex;align-items:center;gap:6px}
+.reading i{width:8px;height:8px;border-radius:50%;background:var(--neon-green)}
+
+.body{display:grid;grid-template-columns:1fr 250px;min-height:0}
+.shelves{overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:16px}
+.shelf h2{display:flex;align-items:baseline;gap:8px;font:700 14px/1 var(--cond);letter-spacing:.05em;text-transform:uppercase;margin:0 0 6px 2px}
+.shelf h2 small{font:500 12px/1 var(--font);letter-spacing:0;text-transform:none;color:var(--mute)}
+/* la balda: un mueble azul con los lomos de pie */
+.rack{background:var(--shelf);border-radius:8px;padding:6px;box-shadow:inset 0 -5px 0 var(--shelf-edge);display:grid;gap:4px}
+
+.spine{display:grid;grid-template-columns:34px 22px minmax(120px,1.2fr) minmax(180px,2fr) 56px 76px 52px 62px 92px;align-items:center;gap:10px;height:40px;padding:0 10px 0 6px;background:linear-gradient(90deg,var(--spine),var(--spine-2));color:#eef0f6;border-radius:4px;position:relative}
+.spine:hover{background:linear-gradient(90deg,#1d1f27,#2a2d37)}
+/* pegatina redonda del videoclub: el estado */
+.sticker{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:800 12px/1 var(--cond);color:#0b0c10;box-shadow:0 1px 2px rgb(0 0 0 / .5)}
+.copy .sticker{background:var(--neon-green)} .paused .sticker{background:var(--neon-yellow)} .off .sticker{background:var(--neon-red);color:#fff}
+.done .sticker{background:var(--label);color:#0b0c10} .queued .sticker{background:var(--neon-blue)} .idle .sticker{background:transparent;border:1.5px dashed #5b6070;color:#9097a8}
+.kind{color:#9097a8}
+.title{font:700 15px/1 var(--cond);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.title small{display:block;font:500 11px/1.3 var(--font);letter-spacing:0;text-transform:none;color:#9097a8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* la etiqueta blanca del lomo es la barra de progreso */
+.label{height:18px;border-radius:2px;background:var(--label);position:relative;overflow:hidden}
+.label i{position:absolute;inset:0 auto 0 0;width:var(--p);background:repeating-linear-gradient(90deg,var(--fill) 0 6px,color-mix(in srgb,var(--fill) 78%,#fff) 6px 8px)}
+.copy{--fill:var(--neon-green)} .paused{--fill:var(--neon-yellow)} .off{--fill:var(--neon-red)} .done{--fill:#cfd3dc} .queued,.idle{--fill:transparent}
+.label span{position:relative;font:700 11px/18px var(--cond);color:var(--label-ink);padding-left:6px;letter-spacing:.04em;text-transform:uppercase}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.pct{font:800 17px/1 var(--cond);font-variant-numeric:tabular-nums;text-align:right}
+.dim{color:#9097a8;font-size:12px}
+.acts{display:flex;gap:2px;justify-content:flex-end;opacity:0;transition:opacity .15s}
+.spine:hover .acts,.spine:focus-within .acts{opacity:1}
+.acts button{border:0;background:rgb(255 255 255 / .08);border-radius:5px;padding:5px;color:#eef0f6}
+.acts button:hover{background:rgb(255 255 255 / .18)}
+.spine.target{outline:2px dashed var(--neon-orange);outline-offset:2px}
+.spine.target::after{content:"Soltar aquí: solo a esta memoria";position:absolute;right:10px;top:-11px;background:var(--neon-orange);color:#1a0d00;font-weight:700;font-size:11px;padding:1px 7px;border-radius:3px}
+
+/* mostrador: lo que tienes seleccionado para tirar */
+.counter{border-left:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.counter h2{font:700 13px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase;margin:0}
+.lib button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:5px 6px;border-radius:6px;text-align:left}
+.lib button:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.lib button.sel{background:color-mix(in srgb,var(--neon-orange) 22%,transparent)}
+.lib .ic{color:var(--mute)}
+.ticket{border:1.5px dashed var(--line);border-radius:8px;padding:10px;color:var(--mute);display:grid;gap:6px}
+.ticket b{color:var(--ink)}
+
+.returns{border-top:1px solid var(--line);padding:8px 16px;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;align-content:start;font-size:12px;overflow:auto;font-variant-numeric:tabular-nums}
+.returns h2{grid-column:1/-1;font:700 12px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase;margin:2px 0 4px;color:var(--mute)}
+.returns time{color:var(--mute)}
+.ok{color:#14915a}.bad{color:#d4332f}.mute{color:var(--mute)}.acc{color:#c25f00}
+@media (prefers-color-scheme: dark){.ok{color:var(--neon-green)}.bad{color:var(--neon-red)}.acc{color:var(--neon-orange)}}
+</style>
+</head>
+<body>
+<div class="window">
+  <header class="bar">
+    <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+    <div class="app">Xpress <span>Copy</span></div>
+    <div class="search" id="search"></div>
+    <div class="status">
+      <span class="reading"><i></i>Leyendo <b>Macintosh HD</b></span>
+      <span>Hoy <b>14,2 GB</b> · <b>38</b> ficheros</span>
+      <span>RAM <b>96</b>/512 MB</span>
+    </div>
+  </header>
+
+  <div class="body">
+    <main class="shelves" id="shelves"></main>
+    <aside class="counter">
+      <h2>Biblioteca</h2>
+      <div class="lib" id="lib"></div>
+      <div class="ticket" id="ticket"></div>
+    </aside>
+  </div>
+
+  <footer class="returns" id="returns"></footer>
+</div>
+
+<script>
+// Datos de ejemplo compartidos por las tres maquetas (inventados para la prueba, no reales).
+window.XC = {
+  devices: [
+    { n: 1,  name: '@LEX_1TB',            kind: 'disk',  mode: 'C', state: 'copy',   pct: 72,  speed: '184 MB/s', eta: '0:41',  done: 26, total: 36, now: 'The Show S02E03.mkv' },
+    { n: 2,  name: 'BACKUP 2TB',          kind: 'disk',  mode: 'C', state: 'copy',   pct: 68,  speed: '176 MB/s', eta: '0:52',  done: 24, total: 36, now: 'The Show S02E03.mkv' },
+    { n: 3,  name: 'LINUX MINT',          kind: 'usb',   mode: 'A', state: 'copy',   pct: 31,  speed: '32 MB/s',  eta: '6:12',  done: 11, total: 36, now: 'The Show S01E12.mkv' },
+    { n: 4,  name: 'KINGSTON 32',         kind: 'usb',   mode: 'A', state: 'copy',   pct: 54,  speed: '29 MB/s',  eta: '3:05',  done: 7,  total: 12, now: 'Estreno 2026.mkv' },
+    { n: 5,  name: 'SANDISK 64',          kind: 'usb',   mode: 'A', state: 'off',    pct: 45,  speed: '28 MB/s',  eta: '',      done: 8,  total: 18, now: 'Desconectado: su trabajo espera' },
+    { n: 6,  name: 'Samsung A54 · Pedro', kind: 'phone', mode: 'A', state: 'copy',   pct: 12,  speed: '14 MB/s',  eta: '11:40', done: 2,  total: 20, now: 'Novela cap. 101.mp4' },
+    { n: 7,  name: 'TOSHIBA 1TB',         kind: 'disk',  mode: 'C', state: 'done',   pct: 100, speed: '201 MB/s', eta: '',      done: 36, total: 36, now: 'Terminado · 2 ya estaban' },
+    { n: 8,  name: 'MEM-08',              kind: 'usb',   mode: 'A', state: 'paused', pct: 80,  speed: '31 MB/s',  eta: '',      done: 16, total: 20, now: 'En pausa' },
+    { n: 9,  name: '\\\\PC2\\pelis',      kind: 'net',   mode: 'C', state: 'copy',   pct: 22,  speed: '41 MB/s',  eta: '8:30',  done: 5,  total: 36, now: 'The Show S01E05.mkv' },
+    { n: 10, name: 'VERBATIM 16',         kind: 'usb',   mode: 'A', state: 'queued', pct: 0,   speed: '',         eta: '',      done: 0,  total: 9,  now: 'En cola: 9 ficheros' },
+    { n: 11, name: 'iPhone · Ana',        kind: 'phone', mode: 'A', state: 'done',   pct: 100, speed: '18 MB/s',  eta: '',      done: 6,  total: 6,  now: 'Terminado' },
+    { n: 12, name: 'ADATA 128',           kind: 'usb',   mode: 'A', state: 'idle',   pct: 0,   speed: '',         eta: '',      done: 0,  total: 0,  now: 'Sin trabajo' },
+  ],
+  stateLabel: { copy: 'Copiando', off: 'Desconectado', done: 'Terminado', paused: 'En pausa', queued: 'En cola', idle: 'Libre' },
+  log: [
+    ['12:04:18', 'ok',   'The Show S02E02.mkv → @LEX_1TB, BACKUP 2TB'],
+    ['12:04:11', 'bad',  'SANDISK 64 se desconectó. Su trabajo espera a que vuelva.'],
+    ['12:03:57', 'ok',   'The Show S01E11.mkv → LINUX MINT'],
+    ['12:03:40', 'mute', 'Estreno 2026.mkv → TOSHIBA 1TB: ya estaba en el destino'],
+    ['12:03:02', 'acc',  'Tirado: The Show (36 ficheros, 18 GB) a 6 destinos'],
+  ],
+  explorer: ['Series', 'The Show', 'T01', 'T02', 'Películas', 'Estrenos 2026', 'Novelas', 'Música'],
+};
+
+// Iconos dibujados (un solo trazo de 1.5), para no usar emojis.
+window.XC.icon = (name, size = 16) => {
+  const p = {
+    disk:  '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h.01M11 15h6"/>',
+    usb:   '<rect x="7" y="2" width="10" height="7" rx="1"/><path d="M6 9h12v8a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z"/><path d="M10 5h.01M14 5h.01"/>',
+    phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+    net:   '<rect x="3" y="3" width="18" height="7" rx="1.5"/><rect x="3" y="14" width="18" height="7" rx="1.5"/><path d="M7 6.5h.01M7 17.5h.01"/>',
+    pause: '<path d="M9 5v14M15 5v14"/>',
+    play:  '<path d="M7 4l13 8-13 8z"/>',
+    x:     '<path d="M6 6l12 12M18 6L6 18"/>',
+    eject: '<path d="M5 15l7-9 7 9z"/><path d="M5 19h14"/>',
+    up:    '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    folder:'<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    plug:  '<path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"/>',
+    check: '<path d="M5 12l5 5 9-10"/>',
+    drag:  '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  }[name];
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+};
+
+</script>
+<script>
+const { devices, stateLabel, log, explorer, icon } = window.XC;
+const kindIcon = { disk: 'disk', usb: 'usb', phone: 'phone', net: 'net' };
+const sticker = { copy: d => d.n, paused: () => icon('pause', 13), off: () => '!', done: () => icon('check', 14), queued: d => d.n, idle: d => d.n };
+
+function spine(d){
+  const pct = d.state === 'idle' ? 0 : d.pct;
+  const label = { copy: d.now, paused: 'En pausa', off: 'Desconectado · esperando', done: 'Terminado', queued: 'En cola', idle: 'Libre' }[d.state];
+  const acts = d.state === 'done' ? [['eject','Expulsar']] : d.state === 'idle' ? [] : [[d.state === 'paused' ? 'play' : 'pause', 'Pausar o continuar'], ['up','Más prioridad'], ['x','Cancelar']];
+  return `<div class="spine ${d.state}${d.n === 4 ? ' target' : ''}" tabindex="0" style="--p:${pct}%" aria-label="${d.name}: ${stateLabel[d.state]}">
+    <div class="sticker">${sticker[d.state](d)}</div>
+    <div class="kind">${icon(kindIcon[d.kind], 16)}</div>
+    <div class="title">${d.name}<small>${d.mode === 'C' ? 'Compartido' : 'Aislado'} · ${d.done}/${d.total} ficheros</small></div>
+    <div class="label"><i></i><span>${label}</span></div>
+    <div class="pct">${d.state === 'idle' || d.state === 'queued' ? '' : pct + '%'}</div>
+    <div class="num">${d.speed || '<span class="dim">—</span>'}</div>
+    <div class="num dim">${d.eta || ''}</div>
+    <div class="num dim">${d.total ? d.done + '/' + d.total : ''}</div>
+    <div class="acts">${acts.map(([i, t]) => `<button title="${t}" aria-label="${t}">${icon(i, 14)}</button>`).join('')}</div>
+  </div>`;
+}
+
+const shared = devices.filter(d => d.mode === 'C');
+const isolated = devices.filter(d => d.mode === 'A');
+document.getElementById('shelves').innerHTML = `
+  <section class="shelf"><h2>Discos y red <small>${shared.length} · leen del lector compartido</small></h2><div class="rack">${shared.map(spine).join('')}</div></section>
+  <section class="shelf"><h2>Memorias y teléfonos <small>${isolated.length} · cada uno con su lector</small></h2><div class="rack">${isolated.map(spine).join('')}</div></section>`;
+
+document.getElementById('search').innerHTML = `${icon('search', 14)}<span>Buscar dispositivo o fichero</span>`;
+document.getElementById('lib').innerHTML = explorer.map((f, i) => `<button class="${i === 1 ? 'sel' : ''}">${icon('folder', 15)}${f}</button>`).join('');
+document.getElementById('ticket').innerHTML = `${icon('drag', 20)}<span>Arrastra a una balda para copiar <b>a todos</b>, o sobre un lomo para <b>solo ese</b>.</span>`;
+document.getElementById('returns').innerHTML = `<h2>Lo que va pasando</h2>` + log.map(([t, k, text]) => `<time>${t}</time><span class="${k}">${text}</span>`).join('');
+</script>
+</body>
+</html>

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xpress Copy — maqueta de la ventana</title>
+<style>
+:root{
+  --bg:#e9ebf0;--win:#f7f8fa;--side:#eef0f4;--card:#ffffff;--line:#dde1e8;--text:#161b26;--muted:#5d6678;
+  --accent:#2563eb;--accent-soft:#e7efff;--ok:#127a4c;--ok-soft:#e3f5ec;--warn:#8a5700;--warn-soft:#fdf1dc;
+  --bad:#b42323;--bad-soft:#fde8e8;--violet:#6a48d6;--violet-soft:#efeafe;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0b0d12;--win:#12151c;--side:#0f1218;--card:#181c25;--line:#262c39;--text:#e8ebf2;--muted:#98a1b3;
+  --accent:#5b9bff;--accent-soft:#16233d;--ok:#3ecf8e;--ok-soft:#0f2a1f;--warn:#f0b429;--warn-soft:#2b2210;
+  --bad:#ff7070;--bad-soft:#2d1416;--violet:#a78bfa;--violet-soft:#1f1a35
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,"Segoe UI",system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:28px}
+.note{max-width:1180px;width:100%;margin:0 auto 14px;color:var(--muted);font-size:13px}
+.note b{color:var(--text)}
+/* ventana */
+.window{width:min(1180px,100%);height:760px;background:var(--win);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:grid;grid-template-rows:44px 1fr 150px;box-shadow:0 30px 80px rgba(0,0,0,.18);position:relative}
+.titlebar{display:flex;align-items:center;gap:14px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--side)}
+.lights{display:flex;gap:8px}.lights i{width:12px;height:12px;border-radius:50%}
+.title{font-weight:600}
+.pills{display:flex;gap:8px;margin-left:auto;align-items:center}
+.pill{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.pill b{color:var(--text);font-weight:600}
+.pill .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:6px;animation:blink 1.4s infinite}
+@keyframes blink{50%{opacity:.3}}
+.body{display:grid;grid-template-columns:280px 1fr;min-height:0}
+/* barra lateral */
+.side{background:var(--side);border-right:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:12px;overflow:auto}
+.side h3{margin:4px 0 0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.dev{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:28px 1fr auto;gap:2px 10px;align-items:center}
+.dev .ico{grid-row:span 2;font-size:20px;text-align:center}
+.dev .n{font-weight:600}
+.dev .s{color:var(--muted);font-size:12px;grid-column:2}
+.switch{grid-row:span 2;width:34px;height:20px;border-radius:999px;background:var(--line);position:relative;cursor:pointer;border:0}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .2s}
+.switch.on{background:var(--ok)}.switch.on::after{transform:translateX(14px)}
+.field{display:flex;flex-direction:column;gap:5px}
+.field label{font-size:12px;color:var(--muted)}
+.field input,.field select{font:inherit;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+.hint{font-size:12px;color:var(--muted);background:var(--card);border:1px dashed var(--line);border-radius:10px;padding:10px 12px}
+/* zona principal */
+.main{padding:16px;display:flex;flex-direction:column;gap:14px;overflow:auto;position:relative}
+.toolbar{display:flex;align-items:center;gap:10px}
+.toolbar h2{margin:0;font-size:16px}
+.toolbar .sum{color:var(--muted)}
+.btn{font:inherit;font-size:12px;padding:6px 11px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger{color:var(--bad)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:9px;transition:border-color .15s, box-shadow .15s, transform .15s}
+.card.drop{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);transform:translateY(-2px)}
+.card .top{display:flex;align-items:center;gap:10px}
+.card .ico{font-size:22px}
+.card .nm{font-weight:600}
+.card .path{color:var(--muted);font-size:11px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+.card .top > div:nth-child(2){min-width:0}
+.state{margin-left:auto;font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;white-space:nowrap}
+.st-copy{background:var(--accent-soft);color:var(--accent)}
+.st-done{background:var(--ok-soft);color:var(--ok)}
+.st-pause{background:var(--warn-soft);color:var(--warn)}
+.st-off{background:var(--bad-soft);color:var(--bad)}
+.st-idle{background:var(--side);color:var(--muted)}
+.bar{height:8px;border-radius:5px;background:var(--side);overflow:hidden}
+.bar div{height:100%;background:var(--accent);border-radius:5px}
+.card.off .bar div{background:var(--bad)}.card.pause .bar div{background:var(--warn)}.card.done .bar div{background:var(--ok)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.stat{background:var(--side);border-radius:8px;padding:6px 8px}
+.stat span{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.stat b{font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.now{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:15px}
+.actions{display:flex;gap:6px}
+.tag{font-size:10px;padding:1px 7px;border-radius:999px;border:1px solid currentColor;margin-left:6px;font-weight:500}
+.tag.s{color:var(--accent)}.tag.i{color:var(--violet)}
+.offmsg{font-size:12px;color:var(--bad);background:var(--bad-soft);border-radius:8px;padding:6px 9px}
+.empty-drop{border:2px dashed var(--line);border-radius:12px;padding:16px;text-align:center;color:var(--muted)}
+/* capa de arrastre */
+.overlay{position:absolute;inset:0;background:color-mix(in srgb,var(--accent) 10%,transparent);border:3px dashed var(--accent);border-radius:12px;display:none;place-items:center;pointer-events:none}
+.overlay.show{display:grid}
+.overlay div{background:var(--card);border:1px solid var(--accent);border-radius:12px;padding:14px 18px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.15)}
+/* registro */
+.log{border-top:1px solid var(--line);background:var(--side);padding:10px 14px;overflow:auto;font-family:var(--mono);font-size:12px}
+.log h3{font-family:-apple-system,"Segoe UI",system-ui,sans-serif;margin:0 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.log div{padding:2px 0}
+.t{color:var(--muted);margin-right:8px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.acc{color:var(--accent)}
+.demo{max-width:1180px;width:100%;margin:14px auto 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<div>
+<p class="note"><b>Maqueta de la ventana</b> de la prueba de concepto (Tauri + React). Es estática, salvo los botones de abajo, que simulan un arrastre. A la izquierda, tus dispositivos; en el centro, los que usas como destino; abajo, lo que va pasando.</p>
+
+<div class="window" id="win">
+  <div class="titlebar">
+    <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+    <div class="title">Xpress Copy</div>
+    <div class="pills">
+      <span class="pill"><span class="dot"></span>Leyendo de <b>Macintosh HD</b></span>
+      <span class="pill">Hoy: <b>14,2 GB</b> · <b>38</b> ficheros</span>
+      <span class="pill">RAM <b>96 MB</b> / 512 MB</span>
+    </div>
+  </div>
+
+  <div class="body">
+    <aside class="side">
+      <h3>Dispositivos conectados</h3>
+      <div class="dev"><div class="ico">🖴</div><div class="n">@LEX_1TB</div><button class="switch on" title="Usar como destino"></button><div class="s">exFAT · 263 GB libres</div></div>
+      <div class="dev"><div class="ico">🔌</div><div class="n">LINUX MINT</div><button class="switch on" title="Usar como destino"></button><div class="s">FAT32 · 52 GB libres</div></div>
+      <div class="dev"><div class="ico">🔌</div><div class="n">KINGSTON</div><button class="switch" title="Usar como destino"></button><div class="s">FAT32 · 14 GB libres</div></div>
+
+      <h3>Al activar un dispositivo</h3>
+      <div class="field"><label>Copiar dentro de la carpeta</label><input value="xcopy-prueba"></div>
+      <div class="field"><label>Modo de lectura</label>
+        <select><option>Automático: memorias aisladas, discos compartidos</option><option>Siempre compartido</option><option>Siempre aislado</option></select>
+      </div>
+      <div class="hint">Arrastra carpetas o ficheros desde el Finder <b>a la ventana</b> para copiarlos a todos los destinos, o <b>sobre una tarjeta</b> para copiarlos solo a ese dispositivo. Puedes seguir tirando mientras copia.</div>
+    </aside>
+
+    <section class="main" id="main">
+      <div class="toolbar">
+        <h2>Destinos</h2><span class="sum">3 activos · 1 desconectado</span>
+        <span style="margin-left:auto"></span>
+        <button class="btn">Pausar todos</button>
+        <button class="btn">Abrir carpeta de origen…</button>
+      </div>
+
+      <div class="grid">
+        <article class="card" id="c1">
+          <div class="top"><div class="ico">🖴</div><div><div class="nm">@LEX_1TB<span class="tag s">compartido</span></div><div class="path">/Volumes/@LEX_1TB/xcopy-prueba</div></div><span class="state st-copy">Copiando</span></div>
+          <div class="bar"><div style="width:72%"></div></div>
+          <div class="stats"><div class="stat"><span>Progreso</span><b>72%</b></div><div class="stat"><span>Media</span><b>184 MB/s</b></div><div class="stat"><span>Quedan</span><b>0:41</b></div><div class="stat"><span>Ficheros</span><b>26/36</b></div></div>
+          <div class="now">The Show S02E03.mkv · 64%</div>
+          <div class="actions"><button class="btn">Pausar</button><button class="btn">Prioridad ↑</button><button class="btn danger">Cancelar</button></div>
+        </article>
+
+        <article class="card" id="c2">
+          <div class="top"><div class="ico">🔌</div><div><div class="nm">LINUX MINT<span class="tag i">aislado</span></div><div class="path">/Volumes/LINUX MINT/xcopy-prueba</div></div><span class="state st-copy">Copiando</span></div>
+          <div class="bar"><div style="width:31%"></div></div>
+          <div class="stats"><div class="stat"><span>Progreso</span><b>31%</b></div><div class="stat"><span>Media</span><b>32 MB/s</b></div><div class="stat"><span>Quedan</span><b>6:12</b></div><div class="stat"><span>Ficheros</span><b>11/36</b></div></div>
+          <div class="now">The Show S01E12.mkv · 18%</div>
+          <div class="actions"><button class="btn">Pausar</button><button class="btn">Prioridad ↑</button><button class="btn danger">Cancelar</button></div>
+        </article>
+
+        <article class="card off" id="c3">
+          <div class="top"><div class="ico">🔌</div><div><div class="nm">SANDISK<span class="tag i">aislado</span></div><div class="path">/Volumes/SANDISK/xcopy-prueba</div></div><span class="state st-off">Desconectado</span></div>
+          <div class="bar"><div style="width:45%"></div></div>
+          <div class="offmsg">Se desconectó a mitad de copia. Su trabajo espera: al volver a conectarlo continúa solo.</div>
+          <div class="stats"><div class="stat"><span>Progreso</span><b>45%</b></div><div class="stat"><span>Media</span><b>28 MB/s</b></div><div class="stat"><span>Quedan</span><b>—</b></div><div class="stat"><span>Ficheros</span><b>8/18</b></div></div>
+          <div class="actions"><button class="btn danger">Cancelar lo pendiente</button></div>
+        </article>
+
+        <article class="card done" id="c4">
+          <div class="top"><div class="ico">🖴</div><div><div class="nm">BACKUP<span class="tag s">compartido</span></div><div class="path">/Volumes/BACKUP/xcopy-prueba</div></div><span class="state st-done">Terminado</span></div>
+          <div class="bar"><div style="width:100%"></div></div>
+          <div class="stats"><div class="stat"><span>Progreso</span><b>100%</b></div><div class="stat"><span>Media</span><b>221 MB/s</b></div><div class="stat"><span>Quedan</span><b>—</b></div><div class="stat"><span>Ficheros</span><b>36/36</b></div></div>
+          <div class="now">2 omitidos: ya estaban en el destino</div>
+          <div class="actions"><button class="btn">Abrir</button><button class="btn">Expulsar</button></div>
+        </article>
+      </div>
+
+      <div class="empty-drop">Suelta aquí carpetas o ficheros para copiarlos a todos los destinos activos</div>
+      <div class="overlay" id="overlay"><div>Suelta para copiar <b>The Show</b> (36 ficheros, 18 GB) a <b>3 destinos</b></div></div>
+    </section>
+  </div>
+
+  <div class="log">
+    <h3>Lo que va pasando</h3>
+    <div><span class="t">12:04:18</span><span class="ok">✓</span> The Show S02E02.mkv → @LEX_1TB</div>
+    <div><span class="t">12:04:11</span><span class="bad">⏏</span> SANDISK se desconectó: su trabajo espera a que vuelva</div>
+    <div><span class="t">12:03:57</span><span class="ok">✓</span> The Show S01E11.mkv → LINUX MINT</div>
+    <div><span class="t">12:03:40</span><span class="warn">=</span> Pelicula.mkv → BACKUP: ya está en el destino</div>
+    <div><span class="t">12:03:02</span><span class="acc">⇣</span> Tirado: The Show (36 ficheros) a 4 destinos</div>
+  </div>
+</div>
+
+<div class="demo">
+  Simular:
+  <button class="btn" onclick="dragAll()">arrastrar sobre la ventana</button>
+  <button class="btn" onclick="dragCard()">arrastrar sobre LINUX MINT</button>
+  <button class="btn" onclick="clearDrag()">soltar</button>
+</div>
+</div>
+<script>
+const overlay = document.getElementById('overlay');
+function clearDrag(){ overlay.classList.remove('show'); document.querySelectorAll('.card').forEach(c => c.classList.remove('drop')); }
+function dragAll(){ clearDrag(); overlay.classList.add('show'); }
+function dragCard(){ clearDrag(); document.getElementById('c2').classList.add('drop'); }
+document.querySelectorAll('.switch').forEach(s => s.addEventListener('click', () => s.classList.toggle('on')));
+</script>
+</body>
+</html>

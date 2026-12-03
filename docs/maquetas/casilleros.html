@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xpress Copy · Casilleros</title>
+<style>
+:root{
+  --desk:#d9ddd6; --frame:#2f3d37; --frame-2:#3c4c45; --frame-ink:#dfe7e2; --frame-mute:#a7b7ae;
+  --cell:#f6f7f3; --cell-line:#c9d0ca; --ink:#18201c; --mute:#56625b;
+  --brass:#b8902f; --brass-ink:#2a1f05; --stack:#c79a3c; --stack-2:#e9cf8e;
+  --ok:#1f7a4d; --ok-soft:#d6eedf; --bad:#b3261e; --bad-soft:#f7dcd9; --wait:#6b7570; --focus:#1f6feb;
+  --panel:#eceee9; --font:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root{
+  --desk:#0b0f0d; --frame:#141c18; --frame-2:#1c2621; --frame-ink:#dfe7e2; --frame-mute:#93a49a;
+  --cell:#1b2420; --cell-line:#2c3832; --ink:#e7ede9; --mute:#9aa8a0;
+  --brass:#d1a849; --brass-ink:#1d1503; --stack:#b88b33; --stack-2:#5d4a1f;
+  --ok:#4cc38a; --ok-soft:#173326; --bad:#ff6b5f; --bad-soft:#3a1714; --wait:#8b968f; --focus:#6ea8ff;
+  --panel:#111814;
+}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--desk);color:var(--ink);font:13px/1.4 var(--font);display:grid;place-items:center;padding:24px}
+::selection{background:var(--brass);color:var(--brass-ink)}
+.ic{display:block}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+.window{width:min(1240px,100%);height:min(780px,calc(100vh - 48px));min-height:560px;background:var(--panel);border:1px solid color-mix(in srgb,var(--frame) 40%,transparent);border-radius:12px;overflow:hidden;display:grid;grid-template-rows:40px 1fr auto;box-shadow:0 24px 60px rgb(0 0 0 / .22)}
+
+/* barra de título */
+.bar{display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--frame);color:var(--frame-ink)}
+.lights{display:flex;gap:7px}.lights i{width:11px;height:11px;border-radius:50%}
+.app{font-weight:650;letter-spacing:.01em}
+.seg{display:flex;background:var(--frame-2);border-radius:7px;padding:2px;margin-left:8px}
+.seg button{border:0;background:none;color:var(--frame-mute);padding:3px 10px;border-radius:5px;font-size:12px}
+.seg button[aria-pressed=true]{background:var(--frame);color:var(--frame-ink);box-shadow:0 1px 2px rgb(0 0 0 / .3)}
+.status{margin-left:auto;display:flex;gap:14px;font-size:12px;color:var(--frame-mute);font-variant-numeric:tabular-nums}
+.status b{color:var(--frame-ink);font-weight:600}
+.reading{display:flex;align-items:center;gap:6px}
+.reading i{width:7px;height:7px;border-radius:50%;background:var(--brass);box-shadow:0 0 0 3px color-mix(in srgb,var(--brass) 30%,transparent)}
+
+.body{display:grid;grid-template-columns:200px 1fr;min-height:0}
+/* panel explorador (plegable) */
+.explorer{border-right:1px solid var(--cell-line);padding:10px 8px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.explorer h2,.drawer h2{font-size:12px;font-weight:650;margin:2px 6px 6px;color:var(--mute)}
+.explorer button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:5px 8px;border-radius:6px;text-align:left;color:var(--ink)}
+.explorer button:hover{background:color-mix(in srgb,var(--frame) 8%,transparent)}
+.explorer button.sub{padding-left:24px}
+.explorer button.sel{background:color-mix(in srgb,var(--brass) 22%,transparent)}
+.explorer .ic{color:var(--mute)}
+
+/* el mueble */
+.main{display:flex;flex-direction:column;min-height:0;padding:12px 12px 0}
+.tools{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.tools h1{font-size:15px;margin:0 8px 0 0;font-weight:650}
+.count{color:var(--mute);font-variant-numeric:tabular-nums}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--cell-line);background:var(--cell);padding:5px 10px;border-radius:7px;font-size:12px}
+.btn:hover{border-color:var(--frame-2)}
+.spacer{flex:1}
+.cabinet{flex:1;min-height:0;overflow:auto;background:var(--frame);border-radius:10px;padding:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));grid-auto-rows:132px;gap:6px;align-content:start}
+.cabinet.compact{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));grid-auto-rows:84px}
+
+.cell{position:relative;background:var(--cell);border-radius:5px;overflow:hidden;padding:8px 9px;display:grid;grid-template-rows:auto auto 1fr auto;gap:1px;border:1px solid transparent;transition:border-color .15s, transform .15s}
+.cell:hover{border-color:var(--brass)}
+/* la pila de correo: la casilla se llena desde abajo según avanza */
+.stack{position:absolute;left:0;right:0;bottom:0;height:var(--p);background:repeating-linear-gradient(0deg,var(--stack) 0 3px,var(--stack-2) 3px 6px);opacity:.38;transition:height .6s cubic-bezier(.2,.8,.2,1)}
+.cell.done .stack{background:repeating-linear-gradient(0deg,var(--ok) 0 3px,var(--ok-soft) 3px 6px);opacity:.3}
+.cell.paused .stack{filter:grayscale(1);opacity:.25}
+.cell.off .stack{background:repeating-linear-gradient(0deg,var(--bad) 0 3px,var(--bad-soft) 3px 6px);opacity:.22}
+.top{position:relative;display:flex;align-items:center;gap:6px}
+.plate{background:var(--brass);color:var(--brass-ink);font-weight:700;font-size:11px;padding:1px 6px;border-radius:3px;font-variant-numeric:tabular-nums;letter-spacing:.04em;box-shadow:inset 0 -1px 0 rgb(0 0 0 / .25)}
+.kind{color:var(--mute)}
+.st{margin-left:auto;font-size:11px;font-weight:600;color:var(--mute)}
+.cell.copy .st{color:var(--ink)} .cell.off .st{color:var(--bad)} .cell.done .st{color:var(--ok)}
+.name{position:relative;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
+.big{position:relative;font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;align-self:end;line-height:1}
+.big small{font-size:12px;font-weight:600;color:var(--mute);margin-left:4px;letter-spacing:0}
+.meta{position:relative;display:flex;justify-content:space-between;font-size:11px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cell.compact-hide{display:none}
+.cabinet.compact .meta,.cabinet.compact .kind{display:none}
+.cabinet.compact .big{font-size:20px}
+.cell.idle{background:color-mix(in srgb,var(--cell) 70%,var(--frame))}
+.cell.idle .big{color:var(--mute);font-size:13px;font-weight:600}
+/* sello de desconectado */
+.stamp{position:absolute;right:-6px;bottom:26px;transform:rotate(-10deg);border:2px solid var(--bad);color:var(--bad);font-weight:800;font-size:10px;letter-spacing:.08em;padding:2px 6px;border-radius:3px;background:color-mix(in srgb,var(--cell) 80%,transparent)}
+/* soltar sobre una casilla */
+.cell.target{border:2px dashed var(--brass);transform:translateY(-2px)}
+.droptip{position:absolute;inset:auto 6px 6px 6px;background:var(--frame);color:var(--frame-ink);font-size:11px;border-radius:4px;padding:4px 6px;display:flex;gap:6px;align-items:center}
+
+/* bandeja inferior: soltar + lo que pasa */
+.tray{display:grid;grid-template-columns:260px 1fr;gap:12px;padding:10px 12px 12px;border-top:1px solid var(--cell-line);margin-top:10px}
+.drop{border:1.5px dashed var(--cell-line);border-radius:8px;display:flex;align-items:center;gap:10px;padding:8px 10px;color:var(--mute)}
+.drop b{color:var(--ink)}
+.log{font-size:12px;display:grid;gap:3px;max-height:88px;overflow:auto;font-variant-numeric:tabular-nums}
+.log div{display:flex;gap:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log time{color:var(--mute)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.mute{color:var(--mute)}.acc{color:var(--brass)}
+.mark{width:6px;height:6px;border-radius:50%;margin-top:6px;flex:none}
+</style>
+</head>
+<body>
+<div class="window">
+  <header class="bar">
+    <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+    <div class="app">Xpress Copy</div>
+    <div class="seg" role="group" aria-label="Densidad">
+      <button aria-pressed="true" data-d="normal">Casillas</button>
+      <button aria-pressed="false" data-d="compact">Compactas</button>
+    </div>
+    <div class="status">
+      <span class="reading"><i></i>Leyendo <b>Macintosh HD</b></span>
+      <span>Hoy <b>14,2 GB</b> · <b>38</b> ficheros</span>
+      <span>RAM <b>96</b>/512 MB</span>
+    </div>
+  </header>
+
+  <div class="body">
+    <nav class="explorer" aria-label="Explorador">
+      <h2>Biblioteca</h2>
+      <div id="explorer"></div>
+    </nav>
+
+    <main class="main">
+      <div class="tools">
+        <h1>Casilleros</h1>
+        <span class="count" id="count"></span>
+        <span class="spacer"></span>
+        <button class="btn">Pausar todo</button>
+        <button class="btn">Expulsar terminados</button>
+      </div>
+      <section class="cabinet" id="cabinet" aria-label="Dispositivos"></section>
+    </main>
+  </div>
+
+  <footer class="tray">
+    <div class="drop" id="drop"></div>
+    <div class="log" id="log" aria-label="Lo que va pasando"></div>
+  </footer>
+</div>
+
+<script>
+// Datos de ejemplo compartidos por las tres maquetas (inventados para la prueba, no reales).
+window.XC = {
+  devices: [
+    { n: 1,  name: '@LEX_1TB',            kind: 'disk',  mode: 'C', state: 'copy',   pct: 72,  speed: '184 MB/s', eta: '0:41',  done: 26, total: 36, now: 'The Show S02E03.mkv' },
+    { n: 2,  name: 'BACKUP 2TB',          kind: 'disk',  mode: 'C', state: 'copy',   pct: 68,  speed: '176 MB/s', eta: '0:52',  done: 24, total: 36, now: 'The Show S02E03.mkv' },
+    { n: 3,  name: 'LINUX MINT',          kind: 'usb',   mode: 'A', state: 'copy',   pct: 31,  speed: '32 MB/s',  eta: '6:12',  done: 11, total: 36, now: 'The Show S01E12.mkv' },
+    { n: 4,  name: 'KINGSTON 32',         kind: 'usb',   mode: 'A', state: 'copy',   pct: 54,  speed: '29 MB/s',  eta: '3:05',  done: 7,  total: 12, now: 'Estreno 2026.mkv' },
+    { n: 5,  name: 'SANDISK 64',          kind: 'usb',   mode: 'A', state: 'off',    pct: 45,  speed: '28 MB/s',  eta: '',      done: 8,  total: 18, now: 'Desconectado: su trabajo espera' },
+    { n: 6,  name: 'Samsung A54 · Pedro', kind: 'phone', mode: 'A', state: 'copy',   pct: 12,  speed: '14 MB/s',  eta: '11:40', done: 2,  total: 20, now: 'Novela cap. 101.mp4' },
+    { n: 7,  name: 'TOSHIBA 1TB',         kind: 'disk',  mode: 'C', state: 'done',   pct: 100, speed: '201 MB/s', eta: '',      done: 36, total: 36, now: 'Terminado · 2 ya estaban' },
+    { n: 8,  name: 'MEM-08',              kind: 'usb',   mode: 'A', state: 'paused', pct: 80,  speed: '31 MB/s',  eta: '',      done: 16, total: 20, now: 'En pausa' },
+    { n: 9,  name: '\\\\PC2\\pelis',      kind: 'net',   mode: 'C', state: 'copy',   pct: 22,  speed: '41 MB/s',  eta: '8:30',  done: 5,  total: 36, now: 'The Show S01E05.mkv' },
+    { n: 10, name: 'VERBATIM 16',         kind: 'usb',   mode: 'A', state: 'queued', pct: 0,   speed: '',         eta: '',      done: 0,  total: 9,  now: 'En cola: 9 ficheros' },
+    { n: 11, name: 'iPhone · Ana',        kind: 'phone', mode: 'A', state: 'done',   pct: 100, speed: '18 MB/s',  eta: '',      done: 6,  total: 6,  now: 'Terminado' },
+    { n: 12, name: 'ADATA 128',           kind: 'usb',   mode: 'A', state: 'idle',   pct: 0,   speed: '',         eta: '',      done: 0,  total: 0,  now: 'Sin trabajo' },
+  ],
+  stateLabel: { copy: 'Copiando', off: 'Desconectado', done: 'Terminado', paused: 'En pausa', queued: 'En cola', idle: 'Libre' },
+  log: [
+    ['12:04:18', 'ok',   'The Show S02E02.mkv → @LEX_1TB, BACKUP 2TB'],
+    ['12:04:11', 'bad',  'SANDISK 64 se desconectó. Su trabajo espera a que vuelva.'],
+    ['12:03:57', 'ok',   'The Show S01E11.mkv → LINUX MINT'],
+    ['12:03:40', 'mute', 'Estreno 2026.mkv → TOSHIBA 1TB: ya estaba en el destino'],
+    ['12:03:02', 'acc',  'Tirado: The Show (36 ficheros, 18 GB) a 6 destinos'],
+  ],
+  explorer: ['Series', 'The Show', 'T01', 'T02', 'Películas', 'Estrenos 2026', 'Novelas', 'Música'],
+};
+
+// Iconos dibujados (un solo trazo de 1.5), para no usar emojis.
+window.XC.icon = (name, size = 16) => {
+  const p = {
+    disk:  '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h.01M11 15h6"/>',
+    usb:   '<rect x="7" y="2" width="10" height="7" rx="1"/><path d="M6 9h12v8a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z"/><path d="M10 5h.01M14 5h.01"/>',
+    phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+    net:   '<rect x="3" y="3" width="18" height="7" rx="1.5"/><rect x="3" y="14" width="18" height="7" rx="1.5"/><path d="M7 6.5h.01M7 17.5h.01"/>',
+    pause: '<path d="M9 5v14M15 5v14"/>',
+    play:  '<path d="M7 4l13 8-13 8z"/>',
+    x:     '<path d="M6 6l12 12M18 6L6 18"/>',
+    eject: '<path d="M5 15l7-9 7 9z"/><path d="M5 19h14"/>',
+    up:    '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    folder:'<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    plug:  '<path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"/>',
+    check: '<path d="M5 12l5 5 9-10"/>',
+    drag:  '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  }[name];
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+};
+
+</script>
+<script>
+const { devices, stateLabel, log, explorer, icon } = window.XC;
+const kindIcon = { disk: 'disk', usb: 'usb', phone: 'phone', net: 'net' };
+
+document.getElementById('explorer').innerHTML = explorer.map((f, i) =>
+  `<button class="${i === 1 ? 'sel' : ''} ${[2,3,5].includes(i) ? 'sub' : ''}">${icon('folder', 15)}${f}</button>`).join('');
+
+const active = devices.filter(d => d.state !== 'idle').length;
+const off = devices.filter(d => d.state === 'off').length;
+document.getElementById('count').textContent = `${devices.length} conectados · ${active} con trabajo · ${off} desconectado`;
+
+document.getElementById('cabinet').innerHTML = devices.map(d => {
+  const pct = d.state === 'idle' ? 0 : d.pct;
+  const big = d.state === 'idle' ? 'Libre' : d.state === 'queued' ? 'En cola' : `${pct}<small>%</small>`;
+  const right = d.state === 'copy' ? (d.eta ? `quedan ${d.eta}` : '') : '';
+  const meta = d.state === 'idle' ? '' : `<div class="meta"><span>${d.done}/${d.total} · ${d.speed || '—'}</span><span>${right}</span></div>`;
+  const target = d.n === 4 ? ' target' : '';
+  return `<article class="cell ${d.state}${target}" style="--p:${pct}%" tabindex="0" aria-label="${d.name}: ${stateLabel[d.state]}">
+    <div class="stack"></div>
+    <div class="top"><span class="plate">${String(d.n).padStart(2,'0')}</span><span class="kind">${icon(kindIcon[d.kind], 14)}</span><span class="st">${stateLabel[d.state]}</span></div>
+    <div class="name" title="${d.name}">${d.name}</div>
+    <div class="big">${big}</div>
+    ${meta}
+    ${d.state === 'off' ? '<span class="stamp">DESCONECTADO</span>' : ''}
+    ${target ? `<div class="droptip">${icon('drag', 13)}Soltar aquí: solo a ${d.name}</div>` : ''}
+  </article>`;
+}).join('');
+
+document.getElementById('drop').innerHTML = `${icon('drag', 22)}<span>Arrastra a la ventana para copiar <b>a todos</b>, o sobre una casilla para <b>solo esa</b>.</span>`;
+document.getElementById('log').innerHTML = log.map(([t, k, text]) =>
+  `<div><time>${t}</time><span class="${k}">${text}</span></div>`).join('');
+
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  document.getElementById('cabinet').classList.toggle('compact', b.dataset.d === 'compact');
+}));
+</script>
+</body>
+</html>

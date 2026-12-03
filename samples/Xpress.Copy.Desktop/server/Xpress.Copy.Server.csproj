@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>xcopy-server</AssemblyName>
+    <RootNamespace>Xpress.Copy.Server</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Xpress.Copy/Xpress.Copy.csproj" />
+  </ItemGroup>
+</Project>

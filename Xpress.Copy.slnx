@@ -7,5 +7,6 @@
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Xpress.Copy.Tui/Xpress.Copy.Tui.csproj" />
+    <Project Path="samples/Xpress.Copy.Desktop/server/Xpress.Copy.Server.csproj" />
   </Folder>
 </Solution>
