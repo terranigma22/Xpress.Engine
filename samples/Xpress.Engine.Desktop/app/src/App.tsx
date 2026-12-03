@@ -74,7 +74,16 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
-  useEffect(() => { api.settings().then(setSettings).catch(() => {}); }, []);
+  // Los ajustes se piden hasta conseguirlos: al arrancar, el servidor puede no estar listo todavía.
+  useEffect(() => {
+    let alive = true;
+    let timer: number | undefined;
+    const load = () => api.settings()
+      .then(s => { if (alive) setSettings(s); })
+      .catch(() => { if (alive) timer = window.setTimeout(load, 1000); });
+    void load();
+    return () => { alive = false; clearTimeout(timer); };
+  }, []);
   useEffect(() => { onlyNextRef.current = onlyNext; }, [onlyNext]);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => { altRef.current = e.altKey; };
