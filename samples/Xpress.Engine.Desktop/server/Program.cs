@@ -75,7 +75,7 @@ app.MapPost("/api/targets", (AddTargetRequest request) =>
     var device = DeviceScanner.List(engine.Targets).FirstOrDefault(d => d.Root == request.Root);
     if (device is null || !Directory.Exists(device.Root))
         return Results.BadRequest(new { error = "Ese dispositivo no está disponible." });
-    var target = AutoAttach.Activate(engine, settings, device.Root, DeviceScanner.LooksLikeMemory(device));
+    var target = AutoAttach.Activate(engine, settings, device);
     return Results.Ok(new { id = target.Id });
 });
 
@@ -155,6 +155,7 @@ app.MapGet("/api/snapshot", () =>
         t.FilesFailed,
         t.FilesSkipped,
         t.FilesRecopied,
+        Unbuffered = engine.Targets.FirstOrDefault(x => x.Id == t.Id)?.Config.WriteMode == WriteMode.Unbuffered,
         t.FilesRecopying,
         t.FilesCancelled,
         t.FilesCancelledRecent,

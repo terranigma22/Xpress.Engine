@@ -109,7 +109,8 @@ export const itemClass = (t: TargetView, p: ViewProps, base: string) =>
 /** Lo que antes era el detalle: va en el tooltip del nombre (una línea por dato). */
 export function deviceTip(t: TargetView): string {
   const lines = [
-    [stateLabel[t.state], t.device ? kindLabel(t.device.kind).toLowerCase() : '', t.mode === 'shared' ? 'compartido' : 'aislado'].filter(Boolean).join(' · '),
+    [stateLabel[t.state], t.device ? kindLabel(t.device.kind).toLowerCase() : '', t.mode === 'shared' ? 'compartido' : 'aislado',
+      t.unbuffered ? 'sin búfer' : 'con búfer'].filter(Boolean).join(' · '),
     t.bytesTotal > 0 ? `${formatBytes(t.bytesDone)} de ${formatBytes(t.bytesTotal)} · ${t.filesDone} de ${t.filesTotal} ficheros` : '',
     t.filesSkipped ? `${t.filesSkipped} ya estaban` : '',
     t.filesRecopying ? `Recopiando ${t.filesRecopying} (no cuentan)` : '',

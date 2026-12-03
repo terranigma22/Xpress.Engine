@@ -7,13 +7,14 @@ import { StructureButtons } from './StructureButtons';
 import { Tooltip } from './Tooltip';
 import { categoryOf, deviceName, matches, noFilter, structureOf, type DeviceFilter, type ViewKind, type ViewProps } from './model';
 import { CompactList } from './views/CompactList';
+import { ConfigView } from './views/ConfigView';
 import { DetailedList } from './views/DetailedList';
 import { LogView } from './views/LogView';
 import { SettingsView } from './views/SettingsView';
 import { TileGrid } from './views/TileGrid';
 
 type Action = 'pause' | 'resume' | 'cancel' | 'priority';
-type Page = 'targets' | 'log' | 'settings';
+type Page = 'targets' | 'log' | 'settings' | 'config';
 
 const views: { kind: ViewKind; icon: 'rows' | 'list' | 'grid'; label: string }[] = [
   { kind: 'detailed', icon: 'rows', label: 'Detallada' },
@@ -228,6 +229,7 @@ export default function App() {
         <button className={page === 'settings' ? 'on' : ''} data-tip="Dispositivos" data-tip-right="" aria-label="Dispositivos" onClick={() => goTo('settings')}><Icon name="devices" size={17} /></button>
         <span className="grow" />
         {!online && <span className="offline" data-tip="Sin conexión con el engine" data-tip-right="" />}
+        <button className={page === 'config' ? 'on' : ''} data-tip="Configuración" data-tip-right="" aria-label="Configuración" onClick={() => goTo('config')}><Icon name="gear" size={17} /></button>
       </nav>
 
       <div className="main">
@@ -271,7 +273,8 @@ export default function App() {
           </main>
         </>}
         {page === 'log' && <main className="list"><LogView feed={feed} /></main>}
-        {page === 'settings' && <main className="list"><SettingsView devices={devices ?? []} settings={settings} onSave={saveSettings} fail={fail} /></main>}
+        {page === 'config' && <main className="list"><ConfigView settings={settings} onSave={saveSettings} /></main>}
+        {page === 'settings' && <main className="list"><SettingsView devices={devices ?? []} fail={fail} /></main>}
 
         <footer className="actions">
           <div className="overall" data-tip={`Progreso de la sesión: ${snapshot?.sessionPercent ?? 0}%`} data-tip-up="">

@@ -9,7 +9,11 @@ public sealed record SettingsRequest(
     string? MemoryStructure,
     string? CellStructure,
     string? CustomFolder,
-    bool? AddDateToCustomFolder);
+    bool? AddDateToCustomFolder,
+    bool? UnbufferedInternal,
+    bool? UnbufferedNetwork,
+    bool? UnbufferedExternal,
+    bool? UnbufferedMemory);
 
 /// <summary>
 /// Ajustes de la app, guardados en disco. La estructura va por categoría de dispositivo, como en el
@@ -27,6 +31,13 @@ public sealed class Settings
     public string CellStructure { get; set; } = "customFolder";
     public string CustomFolder { get; set; } = "Xpress_Suite";
     public bool AddDateToCustomFolder { get; set; }
+
+    // Escritura sin búfer por tipo de dispositivo. Por defecto, como el Copier: sin búfer en los
+    // discos internos (y el de arranque) y en los de red; con búfer en externos, memorias y celulares.
+    public bool UnbufferedInternal { get; set; } = true;
+    public bool UnbufferedNetwork { get; set; } = true;
+    public bool UnbufferedExternal { get; set; }
+    public bool UnbufferedMemory { get; set; }
 
     // XPRESS_ENGINE_SETTINGS permite usar otro fichero (pruebas con un servidor aparte).
     private static string FilePath => Environment.GetEnvironmentVariable("XPRESS_ENGINE_SETTINGS") is { Length: > 0 } custom
@@ -67,7 +78,11 @@ public sealed class Settings
     public object View()
     {
         lock (_sync)
-            return new { DiskStructure, MemoryStructure, CellStructure, CustomFolder, AddDateToCustomFolder, CustomFolderToday = CustomFolderName() };
+            return new
+            {
+                DiskStructure, MemoryStructure, CellStructure, CustomFolder, AddDateToCustomFolder, CustomFolderToday = CustomFolderName(),
+                UnbufferedInternal, UnbufferedNetwork, UnbufferedExternal, UnbufferedMemory,
+            };
     }
 
     /// <summary>Aplica un cambio. Devuelve el error (en español) o null si todo fue bien.</summary>
@@ -88,6 +103,10 @@ public sealed class Settings
             if (r.CellStructure is not null) CellStructure = r.CellStructure;
             if (r.CustomFolder is not null) CustomFolder = r.CustomFolder.Trim();
             if (r.AddDateToCustomFolder is { } date) AddDateToCustomFolder = date;
+            if (r.UnbufferedInternal is { } ui) UnbufferedInternal = ui;
+            if (r.UnbufferedNetwork is { } un) UnbufferedNetwork = un;
+            if (r.UnbufferedExternal is { } ue) UnbufferedExternal = ue;
+            if (r.UnbufferedMemory is { } um) UnbufferedMemory = um;
             Save();
         }
         return null;
@@ -116,6 +135,22 @@ public sealed class Settings
                 "topFolder" => Structure.TopFolder,
                 _ => Structure.NoStructure,
             };
+        }
+    }
+
+    /// <summary>Modo de escritura de un dispositivo según su tipo y la configuración.</summary>
+    public WriteMode WriteModeFor(string kind)
+    {
+        lock (_sync)
+        {
+            var unbuffered = kind switch
+            {
+                "boot" or "hdd" => UnbufferedInternal,
+                "network" => UnbufferedNetwork,
+                "external" => UnbufferedExternal,
+                _ => UnbufferedMemory,   // memorias y celulares
+            };
+            return unbuffered ? WriteMode.Unbuffered : WriteMode.Buffered;
         }
     }
 

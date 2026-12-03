@@ -135,8 +135,8 @@ public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings setti
             if (device.IsSystem || device.TargetId is not null || _failed.Contains(device.Root)) continue;
             try
             {
-                var target = Activate(engine, settings, device.Root, DeviceScanner.LooksLikeMemory(device));
-                feed.Note($"{device.Name} conectado: listo como destino ({(target.Config.Read is IsolatedRead ? "aislado" : "compartido")})", "acc");
+                var target = Activate(engine, settings, device);
+                feed.Note($"{device.Name} conectado: listo como destino ({(target.Config.Read is IsolatedRead ? "aislado" : "compartido")}, {(target.Config.WriteMode == WriteMode.Unbuffered ? "sin búfer" : "con búfer")})", "acc");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -172,10 +172,13 @@ public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings setti
     }
 
     /// <summary>Da de alta el dispositivo como destino desde su raíz, como el Copier: dónde queda cada cosa lo decide la estructura.</summary>
-    public static Target Activate(CopyEngine engine, Settings settings, string root, bool isolated)
+    public static Target Activate(CopyEngine engine, Settings settings, Device device)
     {
-        _ = settings;
-        var config = new TargetConfig { Read = isolated ? Read.Isolated() : Read.Shared() };
-        return engine.AddTarget(root, config);
+        var config = new TargetConfig
+        {
+            Read = DeviceScanner.LooksLikeMemory(device) ? Read.Isolated() : Read.Shared(),
+            WriteMode = settings.WriteModeFor(device.Kind),
+        };
+        return engine.AddTarget(device.Root, config);
     }
 }

@@ -15,6 +15,11 @@ export interface AppSettings {
   addDateToCustomFolder: boolean;
   /** La carpeta personalizada tal como se usará hoy (con la fecha si está activada). */
   customFolderToday?: string;
+  /** Escritura sin búfer por tipo de dispositivo. */
+  unbufferedInternal: boolean;
+  unbufferedNetwork: boolean;
+  unbufferedExternal: boolean;
+  unbufferedMemory: boolean;
 }
 
 export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'idle' | 'cancelled';
@@ -47,6 +52,8 @@ export interface TargetView {
   filesFailed: number;
   filesSkipped: number;
   filesRecopied: number;
+  /** Escribe sin la caché del sistema (discos internos y red, como el Copier). */
+  unbuffered: boolean;
   filesRecopying: number;
   filesCancelled: number;
   filesCancelledRecent: number;
