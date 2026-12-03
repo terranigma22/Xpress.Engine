@@ -43,7 +43,9 @@ public sealed class RecopyTests
         Assert.Equal(2, delivered.Count);                       // una entrada por fichero, nunca repetida
         Assert.All(delivered, d => Assert.Equal(2, d.Copies));
 
-        await log.WaitForAsync(e => e is FileCompleted { Repeat: true }, Timeout);
+        // Los eventos llegan por su canal: se espera a tener los dos de la recopia.
+        var limit = DateTime.UtcNow + Timeout;
+        while (log.Of<FileCompleted>().Count(c => c.Repeat) < 2 && DateTime.UtcNow < limit) await Task.Delay(20, Ct);
         var completed = log.Of<FileCompleted>().ToList();
         Assert.Equal(2, completed.Count(c => !c.Repeat));       // lo que se cobra
         Assert.Equal(2, completed.Count(c => c.Repeat));

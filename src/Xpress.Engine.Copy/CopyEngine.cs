@@ -241,6 +241,11 @@ public sealed class CopyEngine : IAsyncDisposable
         try { await Task.WhenAll(_telemetry, _watch).ConfigureAwait(false); }
         catch (OperationCanceledException) { /* cierre normal */ }
 
+        // Las marcas de sesión pendientes (se ponen o quitan en otro hilo) terminan antes de cerrar.
+        Task[] markers;
+        lock (_markerTasks) markers = [.. _markerTasks];
+        await Task.WhenAll(markers).ConfigureAwait(false);
+
         // Lo que quedó en cola o esperando un reintento se cierra como cancelado.
         lock (Sync)
         {
@@ -755,8 +760,18 @@ public sealed class CopyEngine : IAsyncDisposable
         }
     }
 
-    /// <summary>Igual que <see cref="SyncMarker"/>, pero desde dentro del candado: se hace en otro hilo.</summary>
-    private void SyncMarkerLater(Target target) => _ = Task.Run(() => SyncMarker(target));
+    /// <summary>Igual que <see cref="SyncMarker"/>, pero desde dentro del candado: se hace en otro hilo.
+    /// El cierre del engine las espera: después de <see cref="DisposeAsync"/> no se toca el disco.</summary>
+    private void SyncMarkerLater(Target target)
+    {
+        lock (_markerTasks)
+        {
+            _markerTasks.RemoveAll(t => t.IsCompleted);
+            _markerTasks.Add(Task.Run(() => SyncMarker(target)));
+        }
+    }
+
+    private readonly List<Task> _markerTasks = [];
 
     internal void CancelJob(CopyJob job)
     {

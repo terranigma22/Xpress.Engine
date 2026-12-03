@@ -39,8 +39,12 @@ internal sealed class TempDir : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(Path, recursive: true); }
-        catch (IOException) { /* el SO puede retener algo un instante; es una carpeta temporal */ }
+        // Windows puede retener un fichero recién borrado un instante («borrado pendiente»): se reintenta.
+        for (var attempt = 0; attempt < 20 && Directory.Exists(Path); attempt++)
+        {
+            try { Directory.Delete(Path, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(50); }
+        }
     }
 }
 
