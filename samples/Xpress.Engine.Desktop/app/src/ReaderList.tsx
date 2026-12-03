@@ -1,5 +1,5 @@
 import { formatBytes, formatSpeed, type ReaderState, type ReaderView, type TargetView } from './api';
-import { FileRing } from './FileRing';
+import { NowFile } from './FileRing';
 import { Icon } from './icons';
 import { deviceName } from './model';
 
@@ -47,9 +47,7 @@ export function ReaderList({ readers: all, targets }: { readers: ReaderView[]; t
               </div>
               {/* Como un escritor: el círculo es el fichero que lee (nombre y %, en el tooltip); la barra, el total. */}
               <div className="tline">
-                {r.file && <span className="nowfile" data-tip={`${r.file} · ${Math.floor(filePct)}%`}>
-                  <FileRing percent={filePct} color={color} label={r.file} />
-                </span>}
+                <NowFile current={r.file ? { name: r.file, percent: filePct } : null} color={color} />
                 <div className="track"><i style={{ width: `${pct}%`, background: color }} /></div>
               </div>
             </div>

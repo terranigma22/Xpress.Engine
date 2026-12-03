@@ -19,7 +19,7 @@ export function TileGrid(p: ViewProps) {
               <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b>
             </div>
             <div className="tline">
-              {t.state === 'copy' && <NowFile t={t} color={color} />}
+              <NowFile current={t.state === 'copy' ? t.current : null} queued={t.queued} color={color} />
               <div className="track"><i style={{ width: `${t.percent}%`, background: color }} /></div>
             </div>
             <div className="tfoot">

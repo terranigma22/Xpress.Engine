@@ -24,7 +24,7 @@ export function CompactList(p: ViewProps) {
                       <span className={`now${dropping ? ' acc' : ''}`}>{dropping ? 'Soltar aquí' : nowText(t)}</span>}
                   </div>
                 </td>
-                <td><div className="prog">{t.state === 'copy' && <NowFile t={t} color={stateColor[t.state]} />}<div className="track"><i style={{ width: `${t.percent}%`, background: stateColor[t.state] }} /></div>
+                <td><div className="prog"><NowFile current={t.state === 'copy' ? t.current : null} queued={t.queued} color={stateColor[t.state]} /><div className="track"><i style={{ width: `${t.percent}%`, background: stateColor[t.state] }} /></div>
                   <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b></div></td>
                 <td className="r">{formatSpeed(t.speed)}</td>
                 <td className="r">{t.state === 'copy' ? formatEta(t.etaSeconds) : '—'}</td>
