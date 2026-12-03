@@ -77,7 +77,6 @@ export function nowText(t: TargetView): string {
   if (t.state === 'done') {
     const extra = [
       t.filesSkipped && `${t.filesSkipped} ya estaban`,
-      t.filesRecopied && `${t.filesRecopied} recopiados`,
       t.filesFailed && `${t.filesFailed} fallaron`,
     ].filter(Boolean);
     return extra.join(' · ');   // terminado sin novedades: nada (el color ya lo dice)
@@ -123,8 +122,6 @@ export function deviceTip(t: TargetView): string {
       t.unbuffered ? 'sin búfer' : 'con búfer'].filter(Boolean).join(' · '),
     t.bytesTotal > 0 ? `${formatBytes(t.bytesDone)} de ${formatBytes(t.bytesTotal)} · ${t.filesDone} de ${t.filesTotal} ficheros` : '',
     t.filesSkipped ? `${t.filesSkipped} ya estaban` : '',
-    t.filesRecopying ? `Recopiando ${t.filesRecopying} (no cuentan)` : '',
-    t.filesRecopied ? `${t.filesRecopied} recopiados (no cuentan)` : '',
     t.filesFailed ? `${t.filesFailed} fallaron` : '',
     t.filesCancelled ? `${t.filesCancelled} cancelados en la sesión` : '',
     t.priority ? `Prioridad ${t.priority}` : '',
