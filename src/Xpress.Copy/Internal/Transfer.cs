@@ -7,30 +7,44 @@ internal sealed class Transfer
 {
     private long _bytesWritten;
 
-    public Transfer(long id, CopyJob job, Target target, Source source, SourceFile file, string destinationPath)
+    public Transfer(long id, CopyJob job, Target target, string volume, SourceFile file, string destinationPath)
     {
         Id = id;
         Job = job;
         Target = target;
-        Source = source;
+        Volume = volume;
         File = file;
         DestinationPath = destinationPath;
-        Info = new TransferInfo(id, job.Id, target.Id, file.FullPath, destinationPath, file.Length);
     }
 
     public long Id { get; }
     public CopyJob Job { get; }
     public Target Target { get; }
-    public Source Source { get; }
-    public SourceFile File { get; }
+    /// <summary>Volumen del origen: decide qué lector compartido la atiende.</summary>
+    public string Volume { get; }
     public string DestinationPath { get; }
-    public TransferInfo Info { get; }
+
+    /// <summary>
+    /// Tamaño y fecha del origen. Se vuelven a leer al empezar cada intento, por si el fichero
+    /// cambió desde que se planificó. Se cambia bajo <see cref="CopyEngine.Sync"/>.
+    /// </summary>
+    public SourceFile File { get; set; }
+
+    public TransferInfo Info => new(Id, Job.Id, Target.Id, File.FullPath, DestinationPath, File.Length);
 
     public TransferState State { get; set; } = TransferState.Pending;
     public int Attempts { get; set; }
 
+    /// <summary>Está en la cola de su lector. Falso mientras espera un reintento.</summary>
+    public bool Queued { get; set; }
+
     /// <summary>Se cancela cuando el usuario cancela este fichero o el trabajo.</summary>
     public CancellationTokenSource Cts { get; } = new();
+
+    /// <summary>Se marcó para cancelar (bajo el candado), aunque el token se cancele un instante después.</summary>
+    public bool Cancelling { get; set; }
+
+    public bool IsCancelled => Cancelling || Cts.IsCancellationRequested;
 
     public long BytesWritten => Interlocked.Read(ref _bytesWritten);
     public void AddBytes(long bytes) => Interlocked.Add(ref _bytesWritten, bytes);

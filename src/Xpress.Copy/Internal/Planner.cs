@@ -1,6 +1,6 @@
 namespace Xpress.Copy.Internal;
 
-/// <summary>Convierte un <see cref="Source"/> en la lista de ficheros a copiar.</summary>
+/// <summary>Convierte las rutas a copiar en la lista de ficheros.</summary>
 internal static class Planner
 {
     private static readonly EnumerationOptions Enumeration = new()
@@ -11,10 +11,10 @@ internal static class Planner
         AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
     };
 
-    public static List<SourceFile> Expand(Source source, Structure structure)
+    public static List<SourceFile> Expand(IEnumerable<string> items, Structure structure)
     {
         var files = new List<SourceFile>();
-        foreach (var item in source.Items)
+        foreach (var item in items)
         {
             var full = Path.GetFullPath(item);
             if (File.Exists(full))
@@ -44,6 +44,25 @@ internal static class Planner
         files.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.RelativePath, b.RelativePath));
         return files;
     }
+
+    /// <summary>Vuelve a leer tamaño y fecha del origen (al empezar cada intento).</summary>
+    public static SourceFile Refresh(SourceFile file)
+    {
+        var info = new FileInfo(file.FullPath);
+        if (!info.Exists) throw new FileNotFoundException($"El origen ya no existe: '{file.FullPath}'.", file.FullPath);
+        return file with { Length = info.Length, LastWriteUtc = info.LastWriteTimeUtc };
+    }
+
+    /// <summary>Lanza si el origen cambió respecto a lo que se empezó a copiar.</summary>
+    public static void EnsureUnchanged(SourceFile file)
+    {
+        var info = new FileInfo(file.FullPath);
+        if (!info.Exists || info.Length != file.Length || info.LastWriteTimeUtc != file.LastWriteUtc)
+            throw new IOException(Errors.SourceChanged);
+    }
+
+    /// <summary>Rutas comparadas sin distinguir mayúsculas: FAT y exFAT tampoco las distinguen.</summary>
+    public static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
 
     private static SourceFile Describe(string path, string relative)
     {

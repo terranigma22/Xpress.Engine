@@ -15,29 +15,36 @@ internal sealed class PauseGate
         get { lock (_sync) return _pausedCts.Token; }
     }
 
+    // Regla: nunca se cancela ni se despierta a nadie con el candado cogido. Quien espera puede
+    // continuar en este mismo hilo y, si necesita otro candado, se bloquearían los dos.
+
     public bool Pause()
     {
+        CancellationTokenSource paused;
         lock (_sync)
         {
             if (IsPaused) return false;
             IsPaused = true;
             _open = NewOpen(completed: false);
-            _pausedCts.Cancel();
-            return true;
+            paused = _pausedCts;
         }
+        paused.Cancel();
+        return true;
     }
 
     public bool Resume()
     {
+        TaskCompletionSource open;
         lock (_sync)
         {
             if (!IsPaused) return false;
             IsPaused = false;
-            _pausedCts.Dispose();
+            // El anterior ya está cancelado; no se libera porque aún puede haber esperas enlazadas a él.
             _pausedCts = new CancellationTokenSource();
-            _open.TrySetResult();
-            return true;
+            open = _open;
         }
+        open.TrySetResult();
+        return true;
     }
 
     public Task WaitAsync(CancellationToken ct)

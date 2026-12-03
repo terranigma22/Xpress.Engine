@@ -1,24 +1,45 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text;
 using Spectre.Console;
 using Spectre.Console.Rendering;
 using Xpress.Copy;
 
 // xcopy-tui <origen> <destino> [iso:<destino> ...] [--ram MB] [--chunk MB] [--bench]
+// xcopy-tui --tirar <destino> [iso:<destino> ...]
 //   iso:<destino>  ese destino lee aislado (memorias USB, teléfonos)
+//   --tirar        arranca sin nada que copiar: arrastra ficheros o carpetas desde el Finder a la
+//                  ventana, pulsa Enter y se copian. Se puede seguir tirando mientras copia.
 //   --ram MB       RAM para el reparto compartido (por defecto 512)
 //   --chunk MB     trozo del lector compartido (por defecto 7)
 //   --bench        sin interfaz: copia y muestra tiempos y velocidades
+
+if (args is ["--probar-rutas", var sample])
+{
+    // Ayuda de diagnóstico: cómo se entiende lo que pega Terminal al arrastrar.
+    foreach (var p in DroppedPaths.Parse(sample)) Console.WriteLine($"[{p}]");
+    return 0;
+}
 
 var parsed = Arguments.Parse(args);
 if (parsed is null)
 {
     AnsiConsole.MarkupLine("[bold]Uso:[/] xcopy-tui <origen> <destino> [[iso:<destino> ...]] [[--ram MB]] [[--chunk MB]] [[--bench]]");
+    AnsiConsole.MarkupLine("     xcopy-tui --tirar <destino> [[iso:<destino> ...]]");
     return 1;
 }
 
-var engineOptions = parsed.RamMb is int ram ? new EngineOptions { SharedRam = ram.MB() } : new EngineOptions();
-await using var engine = CopyEngine.Create(engineOptions);
+var engineOptions = new EngineOptions();
+if (parsed.RamMb is int ram) engineOptions = engineOptions with { SharedRam = ram.MB() };
+if (parsed.ChunkMb is int chunk) engineOptions = engineOptions with { SharedChunk = chunk.MB() };
+CopyEngine engine;
+try { engine = CopyEngine.Create(engineOptions); }
+catch (ArgumentException e)
+{
+    AnsiConsole.MarkupLineInterpolated($"[red]{e.Message}[/]");
+    return 1;
+}
+await using var disposeEngine = engine;
 
 List<Target> targets;
 try
@@ -32,9 +53,6 @@ catch (Exception e) when (e is ArgumentException or DirectoryNotFoundException o
     AnsiConsole.MarkupLineInterpolated($"[red]{e.Message}[/]");
     return 1;
 }
-
-var source = Source.Paths(parsed.Source);
-if (parsed.ChunkMb is int chunk) source = source with { Chunk = chunk.MB() };
 
 using var quit = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
@@ -59,11 +77,7 @@ var listener = Task.Run(async () =>
         {
             if (events.Current is FileCompleted or FileFailed or FileCancelled)
                 finishedAt[TargetOf(events.Current)] = clock.Elapsed;
-            if (Describe(events.Current) is { } line)
-            {
-                log.Enqueue(line);
-                while (log.Count > 8) log.TryDequeue(out _);
-            }
+            if (Describe(events.Current) is { } line) AddLog(line);
             next = events.MoveNextAsync();
         }
     }
@@ -72,35 +86,64 @@ var listener = Task.Run(async () =>
 });
 await listening.Task;
 
+// Todos los trabajos lanzados (en --tirar, uno por cada vez que se tira algo).
+var jobs = new List<CopyJob>();
+var jobsLock = new Lock();
+void Throw(IReadOnlyList<string> paths)
+{
+    var job = engine.Copy(paths, targets);   // vuelve al instante: el engine encola y reparte
+    lock (jobsLock) jobs.Add(job);
+    AddLog(paths.Count == 1
+        ? $"[deepskyblue1]⇣[/] tirado: {Markup.Escape(Short(paths[0], 70))}"
+        : $"[deepskyblue1]⇣[/] tirados {paths.Count} elementos");
+}
+bool AllDone() { lock (jobsLock) return jobs.All(j => j.Completion.IsCompleted); }
+
 clock.Start();
-CopyJob job;
-try
-{
-    job = engine.Copy(source, targets);
-}
-catch (Exception e) when (e is ArgumentException or FileNotFoundException)
-{
-    AnsiConsole.MarkupLineInterpolated($"[red]{e.Message}[/]");
-    return 1;
-}
+if (parsed.Source is { } source) Throw([source]);
 
 if (parsed.Bench)
 {
-    var result = await job.Completion;
+    var result = await jobs[0].Completion;
     clock.Stop();
-    PrintSummary(engine.GetSnapshot(), result, clock.Elapsed);
+    PrintSummary(engine.GetSnapshot(), [result], clock.Elapsed);
     await quit.CancelAsync();
     await listener;
     return result.Failed == 0 ? 0 : 2;
 }
 
 var selected = 0;
+var typing = new StringBuilder();          // ruta que se está pegando al arrastrar desde el Finder
+var typingLock = new Lock();
+string TypingText() { lock (typingLock) return typing.ToString(); }
+
 var input = Console.IsInputRedirected ? Task.CompletedTask : Task.Run(async () =>
 {
-    while (!quit.IsCancellationRequested && !job.Completion.IsCompleted)
+    while (!quit.IsCancellationRequested && (parsed.Throwing || !AllDone()))
     {
-        if (!Console.KeyAvailable) { await Task.Delay(30); continue; }
+        if (!Console.KeyAvailable) { await Task.Delay(15); continue; }
         var key = Console.ReadKey(intercept: true);
+
+        // Al arrastrar, Terminal "teclea" la ruta: empieza por / ' " o ~. Mientras se escribe una
+        // ruta, las teclas van al texto; Enter la tira al engine y Esc la descarta.
+        lock (typingLock)
+        {
+            var isTyping = typing.Length > 0;
+            if (parsed.Throwing && (isTyping || key.KeyChar is '/' or '\'' or '"' or '~'))
+            {
+                if (key.Key == ConsoleKey.Enter)
+                {
+                    var paths = DroppedPaths.Parse(typing.ToString());
+                    typing.Clear();
+                    if (paths.Count > 0) Throw(paths);
+                }
+                else if (key.Key == ConsoleKey.Escape) typing.Clear();
+                else if (key.Key == ConsoleKey.Backspace) { if (typing.Length > 0) typing.Length--; }
+                else if (!char.IsControl(key.KeyChar)) typing.Append(key.KeyChar);
+                continue;
+            }
+        }
+
         var snapshot = engine.GetSnapshot();
         var target = targets[Math.Clamp(selected, 0, targets.Count - 1)];
         switch (key.Key)
@@ -112,12 +155,12 @@ var input = Console.IsInputRedirected ? Task.CompletedTask : Task.Run(async () =
                 break;
             case ConsoleKey.C:
                 var running = snapshot.Targets.First(t => t.Id == target.Id).Running.FirstOrDefault();
-                if (running is not null) job.CancelFile(running.TransferId);
+                if (running is not null)
+                    lock (jobsLock) foreach (var j in jobs) j.CancelFile(running.TransferId);
                 break;
             case ConsoleKey.OemPlus or ConsoleKey.Add: target.Priority++; break;
             case ConsoleKey.OemMinus or ConsoleKey.Subtract: target.Priority--; break;
             case ConsoleKey.Q or ConsoleKey.Escape:
-                job.Cancel();
                 await quit.CancelAsync();
                 return;
         }
@@ -128,24 +171,32 @@ await AnsiConsole.Live(Render(engine.GetSnapshot(), selected, clock.Elapsed, fin
     .AutoClear(false)
     .StartAsync(async ctx =>
     {
-        while (!job.Completion.IsCompleted && !quit.IsCancellationRequested)
+        while (!quit.IsCancellationRequested && (parsed.Throwing || !AllDone()))
         {
             ctx.UpdateTarget(Render(engine.GetSnapshot(), selected, clock.Elapsed, finished: false));
-            try { await Task.Delay(250, quit.Token); }
+            try { await Task.Delay(200, quit.Token); }
             catch (OperationCanceledException) { break; }
         }
         ctx.UpdateTarget(Render(engine.GetSnapshot(), selected, clock.Elapsed, finished: true));
     });
 
-if (quit.IsCancellationRequested && !job.Completion.IsCompleted) job.Cancel();
-var final = await job.Completion;
+List<CopyJob> all;
+lock (jobsLock) all = [.. jobs];
+if (quit.IsCancellationRequested) foreach (var j in all) j.Cancel();
+var results = await Task.WhenAll(all.Select(j => j.Completion));
 clock.Stop();
 await quit.CancelAsync();
 await Task.WhenAll(listener, input);
-PrintSummary(engine.GetSnapshot(), final, clock.Elapsed);
-return final.Failed == 0 ? 0 : 2;
+PrintSummary(engine.GetSnapshot(), results, clock.Elapsed);
+return results.Sum(r => r.Failed) == 0 ? 0 : 2;
 
 // ───────────────────────── pintado ─────────────────────────
+
+void AddLog(string line)
+{
+    log.Enqueue(line);
+    while (log.Count > 8) log.TryDequeue(out _);
+}
 
 IRenderable Render(EngineSnapshot snapshot, int sel, TimeSpan elapsed, bool finished)
 {
@@ -180,20 +231,35 @@ IRenderable Render(EngineSnapshot snapshot, int sel, TimeSpan elapsed, bool fini
             new Markup(current is null ? "" : Markup.Escape(Short(Path.GetFileName(current.Name), 22))));
     }
 
+    var readers = snapshot.ActiveReaders.Count == 0
+        ? "[grey]ninguno[/]"
+        : string.Join(", ", snapshot.ActiveReaders.Select(r => $"[mediumpurple2]{Markup.Escape(r)}[/]"));
     var header = new Markup(
-        $"[bold]Xpress Copy Engine[/]  [grey]origen[/] [mediumpurple2]{Markup.Escape(Short(parsed.Source, 50))}[/]   " +
+        $"[bold]Xpress Copy Engine[/]  [grey]lectores vivos[/] {readers}   " +
         $"[grey]RAM compartida[/] {Size(snapshot.SharedRamInUse)}/{Size(snapshot.SharedRamCapacity)}   " +
         $"[grey]tiempo[/] {elapsed:hh\\:mm\\:ss}");
 
     var events = new Rows(log.Select(l => new Markup(l)).DefaultIfEmpty(new Markup("[grey]sin eventos todavía[/]")));
-    var keys = finished
-        ? new Markup("[green]Terminado.[/]")
-        : new Markup("[grey][[↑/↓]] elegir  [[espacio]] pausar  [[c]] cancelar fichero  [[+/-]] prioridad  [[q]] salir[/]");
+    IRenderable footer;
+    if (finished)
+        footer = new Markup("[green]Terminado.[/]");
+    else if (parsed.Throwing)
+    {
+        var typed = TypingText();
+        footer = new Rows(
+            new Panel(new Markup(typed.Length == 0
+                    ? "[grey]Arrastra aquí ficheros o carpetas desde el Finder y pulsa [bold]Enter[/]. Puedes seguir tirando mientras copia.[/]"
+                    : $"[white]{Markup.Escape(Short(typed, 110))}[/][deepskyblue1]▌[/]  [grey]Enter: tirar · Esc: descartar[/]"))
+                .Header("Tirar").BorderColor(typed.Length == 0 ? Color.Grey35 : Color.DeepSkyBlue1).Expand(),
+            new Markup("[grey][[↑/↓]] elegir  [[espacio]] pausar  [[c]] cancelar fichero  [[+/-]] prioridad  [[q]] salir[/]"));
+    }
+    else
+        footer = new Markup("[grey][[↑/↓]] elegir  [[espacio]] pausar  [[c]] cancelar fichero  [[+/-]] prioridad  [[q]] salir[/]");
 
-    return new Rows(header, table, new Panel(events).Header("Últimos eventos").BorderColor(Color.Grey35).Expand(), keys);
+    return new Rows(header, table, new Panel(events).Header("Últimos eventos").BorderColor(Color.Grey35).Expand(), footer);
 }
 
-void PrintSummary(EngineSnapshot snapshot, JobResult result, TimeSpan elapsed)
+void PrintSummary(EngineSnapshot snapshot, IReadOnlyList<JobResult> results, TimeSpan elapsed)
 {
     var table = new Table().Border(TableBorder.Rounded).BorderColor(Color.Grey35);
     table.AddColumn("Destino");
@@ -212,7 +278,7 @@ void PrintSummary(EngineSnapshot snapshot, JobResult result, TimeSpan elapsed)
     }
     AnsiConsole.Write(table);
     AnsiConsole.MarkupLineInterpolated(
-        $"[bold]{result.Completed}[/] copiados, {result.Skipped} omitidos, [red]{result.Failed}[/] fallidos, {result.Cancelled} cancelados en {elapsed:hh\\:mm\\:ss\\.f}.");
+        $"[bold]{results.Sum(r => r.Completed)}[/] copiados, {results.Sum(r => r.Skipped)} omitidos, [red]{results.Sum(r => r.Failed)}[/] fallidos, {results.Sum(r => r.Cancelled)} cancelados en {elapsed:hh\\:mm\\:ss\\.f} ({results.Count} tiradas).");
 }
 
 static int TargetOf(CopyEvent e) => e switch
@@ -230,6 +296,8 @@ static string? Describe(CopyEvent e) => e switch
     FileRetrying r => $"[yellow]↻[/] {Markup.Escape(Path.GetFileName(r.Transfer.DestinationPath))} reintento {r.Attempt}: {Markup.Escape(r.Reason)}",
     FileRequeued q => $"[mediumpurple2]⇢[/] {Markup.Escape(Path.GetFileName(q.Transfer.DestinationPath))}: {Markup.Escape(q.Reason)}",
     FileCancelled x => $"[grey]⊘ {Markup.Escape(Path.GetFileName(x.Transfer.DestinationPath))} cancelado[/]",
+    FileSkipped s => $"[grey]= {Markup.Escape(Path.GetFileName(s.Transfer.DestinationPath))}: {Markup.Escape(s.Reason)}[/]",
+    ItemFailed i => $"[red]✕[/] {Markup.Escape(Short(i.Path, 50))}: {Markup.Escape(i.Reason)}",
     _ => null,
 };
 
@@ -262,13 +330,13 @@ static string Short(string text, int max) => text.Length <= max ? text : "…" +
 
 internal sealed record TargetArg(string Path, bool Isolated);
 
-internal sealed record Arguments(string Source, List<TargetArg> Targets, int? RamMb, int? ChunkMb, bool Bench)
+internal sealed record Arguments(string? Source, List<TargetArg> Targets, int? RamMb, int? ChunkMb, bool Bench, bool Throwing)
 {
     public static Arguments? Parse(string[] args)
     {
         var positional = new List<string>();
         int? ram = null, chunk = null;
-        var bench = false;
+        bool bench = false, throwing = false;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -276,14 +344,59 @@ internal sealed record Arguments(string Source, List<TargetArg> Targets, int? Ra
                 case "--ram" when i + 1 < args.Length && int.TryParse(args[i + 1], out var r): ram = r; i++; break;
                 case "--chunk" when i + 1 < args.Length && int.TryParse(args[i + 1], out var c): chunk = c; i++; break;
                 case "--bench": bench = true; break;
+                case "--tirar": throwing = true; break;
                 default: positional.Add(args[i]); break;
             }
         }
-        if (positional.Count < 2) return null;
-        var targets = positional.Skip(1)
+
+        var targetArgs = throwing ? positional : positional.Skip(1).ToList();
+        if (targetArgs.Count == 0 || (!throwing && positional.Count < 2) || (throwing && bench)) return null;
+        var targets = targetArgs
             .Select(p => p.StartsWith("iso:", StringComparison.OrdinalIgnoreCase)
                 ? new TargetArg(p[4..], true) : new TargetArg(p, false))
             .ToList();
-        return new Arguments(positional[0], targets, ram, chunk, bench);
+        return new Arguments(throwing ? null : positional[0], targets, ram, chunk, bench, throwing);
+    }
+}
+
+/// <summary>
+/// Entiende lo que pega Terminal al arrastrar desde el Finder: una o varias rutas separadas por
+/// espacios, con los espacios internos escapados (<c>/Mis\ Series/</c>) o entre comillas.
+/// </summary>
+internal static class DroppedPaths
+{
+    public static List<string> Parse(string text)
+    {
+        var paths = new List<string>();
+        var current = new StringBuilder();
+        char? quote = null;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (quote is null && c == '\\' && i + 1 < text.Length) { current.Append(text[++i]); continue; }
+            if (c is '\'' or '"')
+            {
+                if (quote is null) { quote = c; continue; }
+                if (quote == c) { quote = null; continue; }
+            }
+            if (quote is null && char.IsWhiteSpace(c))
+            {
+                Flush();
+                continue;
+            }
+            current.Append(c);
+        }
+        Flush();
+        return paths;
+
+        void Flush()
+        {
+            if (current.Length == 0) return;
+            var path = current.ToString();
+            if (path.StartsWith('~'))
+                path = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + path[1..];
+            paths.Add(path);
+            current.Clear();
+        }
     }
 }

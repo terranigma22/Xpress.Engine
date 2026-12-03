@@ -22,7 +22,8 @@ var engine = CopyEngine.Create(new EngineOptions { SharedRam = 768.MB() });
 var disco  = engine.AddTarget(@"E:\");                                                      // compartido
 var usb    = engine.AddTarget(@"G:\", new TargetConfig { Read = Read.Isolated() });         // aislado
 
-var job = engine.Copy(Source.Paths(@"D:\Series\The Show"), [disco, usb]);
+// Se tiran rutas sin esperar: el engine crea el lector de cada disco de origen y lo quita al terminar.
+var job = engine.Copy([@"D:\Series\The Show", @"F:\Pelis\Estreno.mkv"], [disco, usb]);
 
 usb.Pause(); usb.Resume(); disco.Priority = 10; job.CancelFile(transferId);
 job.Add(@"D:\Pelis\Estreno.mkv");                                                          // en vivo
@@ -47,6 +48,18 @@ var foto = engine.GetSnapshot();                                                
 - **Para PCs modestos:** 512 MB para el reparto compartido, 200 MB por destino aislado y 1 GB
   de RAM siempre libre para el sistema (en Windows y Linux).
 - **Omite** los ficheros que ya están en el destino con el mismo tamaño y fecha (±100 s).
+- **Tirar sin detenerse:** `Copy` y `job.Add` vuelven al instante; recorrer carpetas se hace en
+  segundo plano, en orden. Una ruta que no existe se avisa con `ItemFailed` y no para lo demás.
+- **Lectores temporales, uno por volumen de origen:** el engine crea el lector de `D:\` cuando
+  le llega algo de ahí y lo quita al quedarse sin trabajo. Todo lo que se tire desde D va a su
+  cola: nunca dos lecturas a la vez del mismo volumen. Los lectores no son dispositivos. Los
+  escritores aislados también son temporales.
+- **Ficheros en vivo sin choques:** si un fichero ya va en camino hacia un destino, añadirlo otra
+  vez se omite ("ya está en cola").
+- **Reintentos con espera** (1 s y 3 s). Disco lleno o fichero demasiado grande para el destino
+  fallan al momento, sin reintentar. Si el origen cambia durante la copia, se copia otra vez.
+- **Contadores de sesión:** bytes, ficheros, % y media de cada destino acumulan todo lo tirado y
+  no se reinician mientras el destino exista (estadísticas y pagos dependen de ello).
 - **Velocidad media real:** el snapshot da la media de cada destino (bytes escritos entre el
   tiempo de trabajo, sin contar pausas) y la ETA sale de ella. Así no salta con la caché del
   sistema. La instantánea sigue disponible en `CurrentBytesPerSecond`.

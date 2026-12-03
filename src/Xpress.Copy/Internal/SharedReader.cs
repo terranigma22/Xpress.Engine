@@ -3,21 +3,29 @@ using System.Threading.Channels;
 namespace Xpress.Copy.Internal;
 
 /// <summary>
-/// El único lector de un <see cref="Source"/>. Lee cada fichero una vez y reparte cada trozo, por
-/// referencia, a todos los destinos compartidos que lo necesitan.
+/// Lector temporal de un volumen de origen. Nace con el primer fichero de ese volumen y muere al
+/// quedarse sin trabajo. Lee cada fichero una vez y reparte cada trozo, por referencia, a todos los
+/// destinos compartidos que lo necesitan. Nunca lee dos ficheros a la vez y nunca hay dos lectores
+/// vivos para el mismo volumen. No es un dispositivo: es trabajo en curso.
 /// </summary>
 internal sealed class SharedReader
 {
     private readonly CopyEngine _engine;
     private readonly SemaphoreSlim _signal = new(0);
 
-    public SharedReader(CopyEngine engine, Source source)
+    public SharedReader(CopyEngine engine, string volume)
     {
         _engine = engine;
-        Source = source;
+        Volume = volume;
     }
 
-    public Source Source { get; }
+    public string Volume { get; }
+
+    private long Chunk => _engine.Options.SharedChunk;
+
+    /// <summary>En qué paso está el lector (para diagnóstico).</summary>
+    public string DebugState => $"paso={_step}";
+    private volatile string _step = "inicio";
 
     /// <summary>Pendientes de este lector. Bajo <see cref="CopyEngine.Sync"/>.</summary>
     public List<Transfer> Pending { get; } = [];
@@ -34,18 +42,33 @@ internal sealed class SharedReader
     private async Task RunAsync(CancellationToken ct)
     {
         await Task.Yield();
-        while (!ct.IsCancellationRequested)
+        while (true)
         {
             List<Transfer> batch;
-            lock (_engine.Sync) batch = PickNextFile();
+            lock (_engine.Sync)
+            {
+                // Sin trabajo (o cerrando): el lector desaparece. Se decide bajo el candado, así lo
+                // que llegue después de este volumen crea un lector nuevo y nunca hay dos.
+                if (ct.IsCancellationRequested || Pending.Count == 0)
+                {
+                    _engine.ReaderFinished(this);
+                    return;
+                }
+                batch = PickNextFile();
+            }
 
             if (batch.Count == 0)
             {
+                // Hay trabajo, pero solo para destinos pausados: se espera a que alguien continúe.
+                _step = "esperando a destinos pausados";
                 try { await _signal.WaitAsync(ct).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return; }
+                catch (OperationCanceledException) { continue; }
+                // Quien nos despertó puede tener un candado: seguimos en otro hilo.
+                await Task.Yield();
                 continue;
             }
 
+            _step = $"copiando {Path.GetFileName(batch[0].File.FullPath)}";
             await CopyFileAsync(batch, ct).ConfigureAwait(false);
         }
     }
@@ -68,7 +91,7 @@ internal sealed class SharedReader
         var batch = group.ToList();
         foreach (var t in batch)
         {
-            Pending.Remove(t);
+            _engine.Dequeue(t);
             _engine.MarkRunning(t);
         }
         return batch;
@@ -76,10 +99,20 @@ internal sealed class SharedReader
 
     private async Task CopyFileAsync(List<Transfer> batch, CancellationToken ct)
     {
-        var file = batch[0].File;
+        _engine.ReadStarted(Volume);
+        try { await CopyFileCoreAsync(batch, ct).ConfigureAwait(false); }
+        finally { _engine.ReadEnded(Volume); }
+    }
+
+    private async Task CopyFileCoreAsync(List<Transfer> batch, CancellationToken ct)
+    {
+        SourceFile file;
         Microsoft.Win32.SafeHandles.SafeFileHandle source;
         try
         {
+            // Se relee tamaño y fecha: copiamos el fichero tal como está ahora, no como se planificó.
+            file = _engine.RefreshSource(batch[0]);
+            foreach (var t in batch.Skip(1)) _engine.RefreshSource(t);
             source = File.OpenHandle(file.FullPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
         }
@@ -123,13 +156,42 @@ internal sealed class SharedReader
         finally
         {
             foreach (var lane in lanes) lane.Channel.Writer.TryComplete();
-            await Task.WhenAll(lanes.Select(l => l.Task)).ConfigureAwait(false);
+            _step = "esperando carriles " + string.Join(",", lanes.Select(l => $"T{l.Transfer.Id}:{l.Task.Status}"));
+            await WaitLanesAsync(lanes).ConfigureAwait(false);
             foreach (var lane in lanes)
             {
                 lane.DrainAndRelease();
                 lane.Dispose();
             }
             source.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Espera a que todos los carriles terminen, pero sin quedarse bloqueado por un destino
+    /// pausado: ese se suelta (se copiará entero al continuar) para que el lector siga con los demás.
+    /// </summary>
+    private static async Task WaitLanesAsync(List<Lane> lanes)
+    {
+        while (true)
+        {
+            foreach (var lane in lanes.Where(l => !l.Task.IsCompleted && l.Transfer.Target.IsPaused))
+                lane.Detach();
+
+            var pending = lanes.Where(l => !l.Task.IsCompleted).ToList();
+            if (pending.Count == 0) return;
+
+            using var wake = CancellationTokenSource.CreateLinkedTokenSource(
+                [.. pending.Select(l => l.Transfer.Target.Gate.PausedToken)]);
+            try
+            {
+                await Task.WhenAll(pending.Select(l => l.Task)).WaitAsync(wake.Token).ConfigureAwait(false);
+                return;
+            }
+            catch (OperationCanceledException) when (wake.IsCancellationRequested)
+            {
+                // Se pausó un destino mientras esperábamos: se vuelve arriba para soltarlo.
+            }
         }
     }
 
@@ -142,8 +204,9 @@ internal sealed class SharedReader
             var live = lanes.Where(l => l.IsAlive).ToList();
             if (live.Count == 0) return;
 
-            var size = (int)Math.Min(Source.Chunk, file.Length - offset);
+            var size = (int)Math.Min(Chunk, file.Length - offset);
             await _engine.WaitForFreeRamAsync(ct).ConfigureAwait(false);
+            _step = $"reservando RAM offset={offset}";
             if (!await RentAsync(size, live, ct).ConfigureAwait(false)) continue;
 
             var block = await Block.ReadAsync(source, offset, size, _engine.SharedBudget, ct).ConfigureAwait(false);
@@ -159,10 +222,16 @@ internal sealed class SharedReader
             // El contador se fija ANTES de entregar el bloque a nadie.
             block.SetReferences(live.Count);
             foreach (var lane in live)
+            {
+                _step = $"publicando offset={offset} a T{lane.Transfer.Id}";
                 await PublishAsync(lane, block, ct).ConfigureAwait(false);
+            }
 
             offset += block.Length;
         }
+
+        // Antes de dar los carriles por buenos: si el origen cambió mientras se leía, este intento no vale.
+        Planner.EnsureUnchanged(file);
     }
 
     /// <summary>
@@ -247,7 +316,7 @@ internal sealed class SharedReader
             lane.Writer?.Abort();
 
             if (lane.IsDetached) _engine.Requeue(t, "Destino pausado: se copiará entero al continuar.");
-            else if (t.Cts.IsCancellationRequested || lane.EngineToken.IsCancellationRequested) _engine.OnCancelled(t);
+            else if (t.IsCancelled || lane.EngineToken.IsCancellationRequested) _engine.OnCancelled(t);
             else _engine.OnAttemptFailed(t, lane.Failure ?? e);
         }
     }
@@ -255,7 +324,7 @@ internal sealed class SharedReader
     private int Capacity(Transfer t)
     {
         var maxLag = ((SharedRead)t.Target.Config.Read).MaxLag;
-        return (int)Math.Max(1, maxLag / Source.Chunk);
+        return (int)Math.Max(1, maxLag / Chunk);
     }
 
     /// <summary>Un destino dentro de la lectura de un fichero: su cola de bloques y su escritor.</summary>

@@ -2,12 +2,17 @@ using Xpress.Copy.Internal;
 
 namespace Xpress.Copy;
 
-/// <summary>Un trabajo: ficheros de uno o varios orígenes hacia unos destinos.</summary>
+/// <summary>
+/// Un trabajo: rutas de uno o varios orígenes hacia unos destinos. Se le pueden seguir tirando
+/// rutas mientras copia; cada una se encola y el engine la reparte.
+/// </summary>
 public sealed class CopyJob
 {
     private readonly CopyEngine _engine;
     private readonly TaskCompletionSource<JobResult> _completion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource _planned = NewPlanned(completed: true);
+    private int _pendingPlans;
 
     internal CopyJob(CopyEngine engine, long id, IReadOnlyList<Target> targets, CopyOptions options)
     {
@@ -21,13 +26,22 @@ public sealed class CopyJob
     public IReadOnlyList<Target> Targets { get; }
     public CopyOptions Options { get; }
 
-    /// <summary>Termina cuando todos los ficheros acabaron (copiados, omitidos, fallidos o cancelados).</summary>
+    /// <summary>Termina cuando todo acabó (copiado, omitido, fallido o cancelado).</summary>
     public Task<JobResult> Completion => _completion.Task;
 
-    /// <summary>Añade más ficheros a este trabajo mientras copia.</summary>
-    public void Add(Source source) => _engine.AddToJob(this, source);
+    /// <summary>
+    /// Termina cuando todo lo tirado hasta ahora ya se recorrió y está en cola (por ejemplo, para
+    /// ver la lista de ficheros con <see cref="GetTransfers"/>).
+    /// </summary>
+    public Task WhenPlanned
+    {
+        get { lock (_engine.Sync) return _planned.Task; }
+    }
 
-    public void Add(string path) => Add(Source.Paths(path));
+    /// <summary>Tira más rutas a este trabajo. Vuelve al instante.</summary>
+    public void Add(IEnumerable<string> paths) => _engine.Enqueue(this, paths);
+
+    public void Add(string path) => Add([path]);
 
     /// <summary>Cancela un fichero hacia un destino. Los demás destinos siguen.</summary>
     public void CancelFile(long transferId) => _engine.CancelTransfer(transferId);
@@ -42,16 +56,36 @@ public sealed class CopyJob
     // Estado bajo CopyEngine.Sync.
     internal List<Transfer> Transfers { get; } = [];
     internal int Open { get; set; }
+    internal int PlanFailures { get; set; }
+    internal bool IsFinished => _completion.Task.IsCompleted;
+
+    internal void BeginPlan()
+    {
+        if (_pendingPlans++ == 0) _planned = NewPlanned(completed: false);
+    }
+
+    internal void EndPlan()
+    {
+        // RunContinuationsAsynchronously: completarla bajo el candado no ejecuta código ajeno aquí.
+        if (--_pendingPlans == 0) _planned.TrySetResult();
+    }
 
     internal void TryFinish(EventHub hub)
     {
-        if (Open > 0 || _completion.Task.IsCompleted) return;
+        if (Open > 0 || _pendingPlans > 0 || _completion.Task.IsCompleted) return;
         var result = new JobResult(
             Transfers.Count(t => t.State == TransferState.Completed),
             Transfers.Count(t => t.State == TransferState.Skipped),
-            Transfers.Count(t => t.State == TransferState.Failed),
+            Transfers.Count(t => t.State == TransferState.Failed) + PlanFailures,
             Transfers.Count(t => t.State == TransferState.Cancelled));
         hub.Publish(new JobFinished(Id, result));
         _completion.TrySetResult(result);
+    }
+
+    private static TaskCompletionSource NewPlanned(bool completed)
+    {
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (completed) tcs.SetResult();
+        return tcs;
     }
 }

@@ -4,7 +4,8 @@ namespace Xpress.Copy;
 public sealed record EngineSnapshot(
     IReadOnlyList<TargetSnapshot> Targets,
     long SharedRamInUse,
-    long SharedRamCapacity);
+    long SharedRamCapacity,
+    IReadOnlyList<string> ActiveReaders);   // volúmenes de origen que se están leyendo ahora
 
 public sealed record TargetSnapshot(
     int Id,

@@ -49,13 +49,12 @@ public sealed class CopyTests
         using var isolated = new TempDir("iso");
         var show = MakeShow(src);
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 1.MB() });
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 1.MB(), SharedChunk = 64.KB() });
         var t1 = engine.AddTarget(shared1.Path, new TargetConfig { Read = Read.Shared(maxLag: 256.KB()) });
         var t2 = engine.AddTarget(shared2.Path);
         var t3 = engine.AddTarget(isolated.Path, new TargetConfig { Read = Read.Isolated(chunk: 48.KB(), maxRam: 256.KB()) });
 
-        var source = Source.Paths(show) with { Chunk = 64.KB() };
-        var result = await engine.Copy(source, [t1, t2, t3]).Completion.WaitAsync(Timeout, Ct);
+        var result = await engine.Copy([show], [t1, t2, t3]).Completion.WaitAsync(Timeout, Ct);
 
         Assert.Equal(15, result.Completed);
         foreach (var root in new[] { shared1.Path, shared2.Path, isolated.Path })
@@ -141,7 +140,8 @@ public sealed class CopyTests
         var ta = engine.AddTarget(a.Path);
         var tb = engine.AddTarget(b.Path);
         tb.Pause();                                   // b no empieza: su transferencia queda pendiente
-        var job = engine.Copy(Source.Paths(file), [ta, tb]);
+        var job = engine.Copy([file], [ta, tb]);
+        await job.WhenPlanned.WaitAsync(Timeout, Ct);   // Copy vuelve al instante: se espera a que esté en cola
         var toB = job.GetTransfers().Single(t => t.TargetId == tb.Id);
         job.CancelFile(toB.Id);
         tb.Resume();
@@ -169,7 +169,7 @@ public sealed class CopyTests
         ts.Pause();
         ti.Pause();
 
-        var job = engine.Copy(Source.Paths(show), [tf, ts, ti]);
+        var job = engine.Copy([show], [tf, ts, ti]);
         // El destino no pausado termina aunque los otros dos estén pausados.
         while (engine.GetSnapshot().Targets.Single(t => t.Id == tf.Id).FilesDone < 5)
             await Task.Delay(20, Ct);
@@ -194,7 +194,7 @@ public sealed class CopyTests
         using var b = new TempDir("b");
         var file = src.File("movie.bin", 32 * 1024 * 1024);
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8.MB() });
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8.MB(), SharedChunk = 1.MB() });
         var ta = engine.AddTarget(a.Path);
         var tb = engine.AddTarget(b.Path, new TargetConfig { Read = Read.Shared(maxLag: 2.MB()) });
 
@@ -212,7 +212,7 @@ public sealed class CopyTests
         }, Ct);
         await listening.Task;
 
-        var job = engine.Copy(Source.Paths(file) with { Chunk = 1.MB() }, [ta, tb]);
+        var job = engine.Copy([file], [ta, tb]);
         await startedB.Task.WaitAsync(Timeout, Ct);
 
         // a termina aunque b esté pausado a mitad del fichero.
@@ -238,9 +238,8 @@ public sealed class CopyTests
         var dirs = Enumerable.Range(0, 5).Select(i => new TempDir($"t{i}")).ToList();
         try
         {
-            await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 2.MB() });
-            var source = Source.Paths(file) with { Chunk = 512.KB() };
-            var result = await engine.Copy(source, dirs.Select(d => engine.AddTarget(d.Path)))
+            await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 2.MB(), SharedChunk = 512.KB() });
+            var result = await engine.Copy([file], dirs.Select(d => engine.AddTarget(d.Path)))
                 .Completion.WaitAsync(Timeout, Ct);
 
             Assert.Equal(5, result.Completed);
@@ -274,8 +273,12 @@ public sealed class CopyTests
         }, Ct);
         await listening.Task;
 
-        var result = await engine.Copy(show, [dst.Path]).Completion.WaitAsync(Timeout, Ct);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var options = new CopyOptions { RetryDelays = [TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(300)] };
+        var result = await engine.Copy(show, [dst.Path], options).Completion.WaitAsync(Timeout, Ct);
+        clock.Stop();
         await listener.WaitAsync(Timeout, Ct);
+        Assert.True(clock.Elapsed >= TimeSpan.FromMilliseconds(500), $"Los reintentos deben esperar: {clock.Elapsed}");
 
         Assert.Equal(new JobResult(4, 0, 1, 0), result);
         lock (events)
@@ -297,7 +300,7 @@ public sealed class CopyTests
         await using var engine = CopyEngine.Create();
         var target = engine.AddTarget(dst.Path);
         target.Pause();
-        var job = engine.Copy(Source.Paths(first), [target]);
+        var job = engine.Copy([first], [target]);
         job.Add(second);
         target.Resume();
 
@@ -315,7 +318,10 @@ public sealed class CopyTests
         using var b = new TempDir("b");
         var file = src.File("a.bin", 10);
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 4.MB() });
+        Assert.Throws<ArgumentException>(() => CopyEngine.Create(new EngineOptions { SharedRam = 4.MB() }));   // 7 MB no cabe en 4 MB
+        Assert.Throws<ArgumentException>(() => CopyEngine.Create(new EngineOptions { SharedChunk = 0 }));
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 4.MB(), SharedChunk = 1.MB() });
         Assert.Throws<ArgumentException>(() =>
             engine.AddTarget(b.Path, new TargetConfig { Read = Read.Isolated(chunk: 8.MB(), maxRam: 4.MB()) }));
 
@@ -324,8 +330,6 @@ public sealed class CopyTests
             engine.AddTarget(a.Path, new TargetConfig { Read = Read.Isolated() }));
         Assert.Same(ta, engine.AddTarget(a.Path));
 
-        Assert.Throws<ArgumentException>(() => engine.Copy(Source.Paths(file) with { Chunk = 7.MB() }, [ta]));
-        Assert.Throws<FileNotFoundException>(() => engine.Copy(Source.Paths(Path.Combine(src.Path, "nope")) with { Chunk = 1.MB() }, [ta]));
         Assert.Throws<DirectoryNotFoundException>(() => engine.AddTarget(Path.Combine(a.Path, "nope")));
     }
 
@@ -342,7 +346,7 @@ public sealed class CopyTests
         Assert.Equal(VerifyMode.Size, target.Verify);
         Assert.Equal(Read.Isolated(2.MB(), 200.MB()), Read.Isolated());
 
-        Assert.Equal(7.MB(), Source.Paths("x").Chunk);
+        Assert.Equal(7.MB(), engine.SharedChunk);
 
         var copy = new CopyOptions();
         Assert.Equal(Structure.KeepFolder, copy.Structure);

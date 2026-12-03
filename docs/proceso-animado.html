@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xpress Copy Engine: el proceso en vivo</title>
+<style>
+:root{--bg:#0d0f14;--card:#151922;--card2:#1b2030;--line:#262c3b;--text:#e7eaf1;--muted:#97a0b3;--accent:#5aa9ff;--ok:#3ecf8e;--warn:#f0b429;--bad:#ff6b6b;--violet:#a78bfa;--mono:ui-monospace,"Cascadia Code",Consolas,monospace}
+@media (prefers-color-scheme: light){:root{--bg:#f5f6f9;--card:#fff;--card2:#f0f2f7;--line:#e1e5ec;--text:#1a2030;--muted:#5a6478;--accent:#1f6fd1;--ok:#178a5b;--warn:#a56a00;--bad:#c53030;--violet:#6d4fd6}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1320px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:28px;margin:0 0 6px}
+.lead{color:var(--muted);max-width:860px;margin:0 0 18px}
+.steps{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 18px;font-size:13px}
+.steps span{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px;color:var(--muted)}
+.steps b{color:var(--text)}
+.stage{display:grid;grid-template-columns:minmax(300px,1.05fr) minmax(280px,1fr) minmax(300px,1.05fr);gap:16px}
+@media (max-width:1050px){.stage{grid-template-columns:1fr}}
+.col{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;min-height:480px;display:flex;flex-direction:column;gap:12px}
+.col h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0}
+/* ventana WPF */
+.win{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card2)}
+.win .bar{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
+.win .bar i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.drop{margin:10px;border:2px dashed var(--line);border-radius:12px;padding:10px;min-height:66px;position:relative;transition:border-color .2s}
+.drop.hot{border-color:var(--accent)}
+.drop .hint{color:var(--muted);font-size:12px;margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-family:var(--mono);font-size:11px;padding:3px 8px;border-radius:7px;background:var(--card);border:1px solid var(--line);white-space:nowrap;animation:pop .35s ease-out}
+.chip.d{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+.chip.n{border-color:color-mix(in srgb,var(--violet) 55%,var(--line))}
+.chip.m{border-color:color-mix(in srgb,var(--ok) 55%,var(--line))}
+.reader.m{border-color:color-mix(in srgb,var(--ok) 55%,var(--line))}
+.reader.m .mini div{background:var(--ok)}
+.chip.skip{opacity:.55;text-decoration:line-through}
+.chip.fail{border-color:var(--bad);color:var(--bad)}
+@keyframes pop{from{transform:translateY(-8px) scale(.9);opacity:0}to{transform:none;opacity:1}}
+.devices{margin:0 10px 10px;display:flex;flex-direction:column;gap:6px}
+.dev{display:grid;grid-template-columns:22px 1fr 64px;gap:6px 8px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.dev .ico{font-size:16px;text-align:center}
+.dev .name{font-weight:600}
+.dev .meta{grid-column:2/4;display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted);font-family:var(--mono);white-space:nowrap}
+.dev .pct{text-align:right;font-family:var(--mono);font-size:12px}
+.track{grid-column:1/4;height:8px;background:var(--card2);border-radius:5px;overflow:hidden}
+.fill{height:100%;background:var(--accent);transition:width .25s linear}
+.dev.iso .fill{background:var(--violet)}
+.dev.paused{opacity:.6}
+.dev.paused .fill{background:var(--muted)}
+.tag{font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid currentColor;margin-left:6px;font-weight:500}
+.tag.s{color:var(--accent)}.tag.i{color:var(--violet)}
+.controls{display:flex;flex-wrap:wrap;gap:6px;padding:0 10px 10px}
+button{font:inherit;font-size:12px;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:9px;padding:6px 10px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.on{border-color:var(--ok);color:var(--ok)}
+/* engine */
+.box{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--card2)}
+.box h3{font-size:12px;margin:0 0 8px;color:var(--muted);font-weight:600}
+.empty{color:var(--muted);font-size:12px;font-style:italic}
+.reader{border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:12px;padding:9px 10px;background:var(--card);margin-bottom:8px;animation:born .45s ease-out}
+.reader.n{border-color:color-mix(in srgb,var(--violet) 55%,var(--line))}
+.reader.dying{animation:die .7s ease-in forwards}
+@keyframes born{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
+@keyframes die{to{transform:scale(.85);opacity:0}}
+.reader .head{display:flex;justify-content:space-between;font-size:12px;font-weight:600}
+.reader .file{font-family:var(--mono);font-size:11px;color:var(--muted);margin:4px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reader .mini{height:5px;background:var(--card2);border-radius:4px;overflow:hidden}
+.reader .mini div{height:100%;background:var(--accent);transition:width .25s linear}
+.reader.n .mini div{background:var(--violet)}
+.pulse{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;animation:pl 1s infinite}
+@keyframes pl{50%{opacity:.25}}
+.retry{color:var(--warn)}
+/* escritores */
+.lane{border:1px solid var(--line);border-radius:12px;padding:9px 10px;background:var(--card2)}
+.lane .top{display:flex;justify-content:space-between;align-items:center;font-size:12px}
+.lane .now{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:4px;height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lane .q{display:flex;align-items:center;gap:6px;margin-top:6px;height:14px;overflow:hidden}
+.lane .q .squares{display:flex;gap:3px}
+.lane .q .more{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.lane .q i{width:14px;height:10px;border-radius:3px;background:color-mix(in srgb,var(--accent) 45%,var(--card))}
+.lane.iso .q i{background:color-mix(in srgb,var(--violet) 45%,var(--card))}
+.lane .q i.r{background:color-mix(in srgb,var(--warn) 60%,var(--card))}
+.writer-state{font-size:11px;font-family:var(--mono)}
+.alive{color:var(--ok)}.gone{color:var(--muted)}
+/* log */
+.log{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;font-family:var(--mono);font-size:12px;max-height:220px;overflow:auto}
+.log div{padding:2px 0;border-bottom:1px dashed color-mix(in srgb,var(--line) 60%,transparent);animation:pop .3s}
+.log .t{color:var(--muted);margin-right:8px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.acc{color:var(--accent)}.vio{color:var(--violet)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:12px}
+.note{margin-top:14px;font-size:13px;color:var(--muted);max-width:900px}
+footer{margin-top:40px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>El proceso en vivo: tirar ficheros sin parar</h1>
+<p class="lead">Simulación de un copiador WPF que usa el engine. A la izquierda, la lista de dispositivos del cliente. En el centro, lo que hace el engine por dentro. A la derecha, los escritores de cada destino. Tira ficheros cuando quieras: todo se encola y el engine reparte el trabajo. Los lectores <b>no son dispositivos</b>: nacen cuando llega algo de un volumen y desaparecen cuando se quedan sin trabajo.</p>
+<div class="steps">
+<span><b>1</b> Tiras rutas: <code>Copy</code> vuelve al instante</span>
+<span><b>2</b> El planificador las recorre en orden</span>
+<span><b>3</b> Nace el lector de cada volumen (D:, N:)</span>
+<span><b>4</b> Lee una vez y reparte a los discos compartidos</span>
+<span><b>5</b> Las memorias aisladas leen por su cuenta</span>
+<span><b>6</b> Sin trabajo, lector y escritores desaparecen</span>
+</div>
+
+<div class="stage">
+  <section class="col">
+    <h2>Tu copiador (cliente WPF)</h2>
+    <div class="win">
+      <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i>&nbsp;Xpress Copier — dispositivos</div>
+      <div class="drop" id="drop"><div class="hint">Arrastra aquí ficheros o carpetas desde tu Mac (o usa los botones). La simulación usa sus nombres y tamaños: no se copia ni se lee nada.</div><div class="chips" id="dropChips"></div></div>
+      <div class="controls">
+        <button onclick="throwFrom('D')">Tirar una temporada desde D:</button>
+        <button onclick="throwFrom('N')">Tirar una peli desde N: (red)</button>
+        <button onclick="throwAgain()">Tirar lo mismo otra vez</button>
+        <button id="autoBtn" onclick="toggleAuto()">Tirar sin parar</button>
+        <button id="pauseBtn" onclick="togglePause()">Pausar USB G</button>
+        <button onclick="breakF()">Romper 3 ficheros en F</button>
+        <button onclick="scenarioRetry()" title="Tira una temporada, rompe 3 ficheros en F y hace que el reintento llegue cuando el lector de D ya desapareció">Ver: el lector ya terminó y hay errores</button>
+      </div>
+      <div class="devices" id="devices"></div>
+    </div>
+  </section>
+
+  <section class="col">
+    <h2>Engine (por dentro)</h2>
+    <div class="box"><h3>Planificador · peticiones en orden de llegada</h3><div class="chips" id="planner"></div></div>
+    <div class="box" style="flex:1"><h3>Lectores vivos · uno por volumen, temporales</h3><div id="readers"></div><span class="empty" id="noReaders">ningún lector: no hay nada que leer</span></div>
+    <div class="box"><h3>Reintentos en espera</h3><div class="chips" id="retries"></div></div>
+  </section>
+
+  <section class="col">
+    <h2>Escritores (destinos)</h2>
+    <div id="lanes" style="display:flex;flex-direction:column;gap:10px"></div>
+    <div class="legend"><span><span class="acc">■</span> compartido: recibe del lector del volumen</span><span><span class="vio">■</span> aislado: escritor con lector propio</span><span><span class="warn">■</span> reintento</span></div>
+  </section>
+</div>
+
+<div class="log" id="log"></div>
+<p class="note">Es una simulación en el navegador para entender el proceso, no el engine real. Las velocidades están escaladas. Lo que sí es real es el comportamiento: lo prueban los tests del repo (<code>HardeningTests</code> y <code>StressTests</code>).</p>
+<footer>Todos los derechos reservados © Xpress Suite — Creado por Alexis Amaro Placeres</footer>
+</main>
+
+<script>
+// ───────── modelo ─────────
+const SCALE = 0.32;                       // tiempo simulado
+const VOLUMES = { D: { name: 'D:', read: 320 }, N: { name: 'N: (red)', read: 70 }, M: { name: 'tu Mac', read: 400 } };
+const targets = [
+  { id: 'E', name: 'Disco E', icon: '🖴', shared: true,  speed: 160 },
+  { id: 'F', name: 'Disco F', icon: '🖴', shared: true,  speed: 120 },
+  { id: 'G', name: 'USB G',   icon: '🔌', shared: false, speed: 32 },
+  { id: 'H', name: 'USB H',   icon: '🔌', shared: false, speed: 26 },
+].map(t => ({ ...t, paused: false, queue: [], current: null, alive: false, total: 0, done: 0, filesTotal: 0, filesDone: 0, failed: 0, skipped: 0, written: 0, workTime: 0 }));
+const T = Object.fromEntries(targets.map(t => [t.id, t]));
+
+let fileSeq = 0, season = 1, movie = 1, lastThrow = null;
+const plans = [];                          // peticiones pendientes
+const readers = {};                        // volumen -> lector vivo
+const readerEls = new Map();               // lector -> su elemento (se conserva para animar nacer y morir)
+const retries = [];                        // transferencias esperando reintento
+const active = new Set();                  // destinos con transferencia activa (anti-duplicados)
+const completed = new Set();               // destinos ya copiados (omitir idénticos)
+let breakF_left = 0;
+let retryWait = 2;                         // segundos de espera antes de reintentar
+let clock = 0;
+
+function log(html){
+  const el = document.getElementById('log');
+  const row = document.createElement('div');
+  row.innerHTML = `<span class="t">${clock.toFixed(1)}s</span>${html}`;
+  el.prepend(row);
+  while (el.children.length > 80) el.lastChild.remove();
+}
+
+// ───────── el cliente tira cosas ─────────
+function throwFrom(vol){
+  let files;
+  if (vol === 'D') {
+    const s = season++;
+    files = Array.from({length: 4}, (_, i) => ({ name: `Serie S0${s}E0${i+1}.mkv`, size: 50 + Math.round(Math.random()*90) }));
+  } else {
+    files = [{ name: `Pelicula ${movie++}.mkv`, size: 220 + Math.round(Math.random()*120) }];
+  }
+  lastThrow = { vol, files };
+  sendToEngine(vol, files);
+}
+function throwAgain(){ if (lastThrow) sendToEngine(lastThrow.vol, lastThrow.files); }
+
+function sendToEngine(vol, files){
+  const req = { id: ++fileSeq, vol, files };
+  plans.push(req);
+  const chips = document.getElementById('dropChips');
+  const c = document.createElement('span');
+  c.className = 'chip ' + vol.toLowerCase();
+  c.textContent = `${VOLUMES[vol].name} · ${files.length} fichero${files.length>1?'s':''}`;
+  chips.prepend(c); while (chips.children.length > 8) chips.lastChild.remove();
+  const drop = document.getElementById('drop'); drop.classList.add('hot'); setTimeout(() => drop.classList.remove('hot'), 250);
+  log(`<span class="acc">Copy()</span> desde ${VOLUMES[vol].name}: vuelve al instante, petición encolada`);
+}
+
+let auto = null;
+function toggleAuto(){
+  const b = document.getElementById('autoBtn');
+  if (auto) { clearInterval(auto); auto = null; b.classList.remove('on'); b.textContent = 'Tirar sin parar'; return; }
+  b.classList.add('on'); b.textContent = 'Parar de tirar';
+  let n = 0; auto = setInterval(() => throwFrom(n++ % 3 === 2 ? 'N' : 'D'), 1800);
+}
+function togglePause(){
+  const g = T.G; g.paused = !g.paused;
+  document.getElementById('pauseBtn').textContent = g.paused ? 'Continuar USB G' : 'Pausar USB G';
+  log(g.paused ? '<span class="warn">USB G en pausa</span>: se queda en el mismo byte; los demás siguen' : '<span class="ok">USB G continúa</span> desde donde estaba');
+}
+function breakF(){ breakF_left = 3; log('<span class="bad">Se simulan 3 errores de escritura en Disco F</span>'); }
+
+// Escenario de la pregunta: el lector de D termina su cola y desaparece; después llegan los
+// reintentos de F y el engine crea un lector nuevo solo para releer esos ficheros.
+function scenarioRetry(){
+  if (auto) toggleAuto();
+  retryWait = 14;
+  breakF();
+  throwFrom('D');
+  log('<span class="acc">Escenario:</span> los reintentos esperarán 14 s, más de lo que tarda el lector de D en vaciar su cola');
+  setTimeout(() => { retryWait = 2; }, 20000);
+}
+
+// ───────── planificador (segundo plano, en orden) ─────────
+let planTimer = 0;
+function planStep(dt){
+  planTimer -= dt;
+  if (planTimer > 0 || plans.length === 0) return;
+  planTimer = 0.45;
+  const req = plans.shift();
+  for (const f of req.files) {
+    for (const t of targets) {
+      const key = t.id + '|' + req.vol + '|' + f.name;
+      if (active.has(key)) { t.skipped++; log(`<span class="t"></span>${f.name} → ${t.name}: <span class="warn">ya está en cola</span>, se omite`); continue; }
+      if (completed.has(key)) { t.skipped++; log(`${f.name} → ${t.name}: <span class="warn">ya está en el destino</span>, se omite`); continue; }
+      const tr = { key, file: f, vol: req.vol, target: t, progress: 0, attempts: 0 };
+      active.add(key); t.total += f.size; t.filesTotal++;
+      enqueue(tr);
+    }
+  }
+}
+
+function enqueue(tr, quiet = false){
+  if (tr.target.shared) {
+    let r = readers[tr.vol];
+    if (!r) {
+      r = readers[tr.vol] = { vol: tr.vol, queue: [], current: null, progress: 0, lanes: [] };
+      if (!quiet) log(`<span class="ok">● Lector ${VOLUMES[tr.vol].name} creado</span>: llegó trabajo de ese volumen`);
+    }
+    r.queue.push(tr);
+  } else {
+    const t = tr.target;
+    if (!t.alive) { t.alive = true; log(`<span class="vio">● Escritor ${t.name} creado</span> (con lector propio)`); }
+    t.queue.push(tr);
+  }
+}
+
+// ───────── lectores compartidos ─────────
+function readerStep(r, dt){
+  if (!r.current) {
+    // Coge el siguiente fichero con todas sus transferencias compartidas
+    if (r.queue.length === 0) return 'idle';
+    const first = r.queue[0];
+    const group = r.queue.filter(x => x.file === first.file);
+    r.queue = r.queue.filter(x => x.file !== first.file);
+    r.current = first.file; r.progress = 0; r.lanes = group;
+  }
+  // Lee una vez: avanza al ritmo del más lento de sus destinos (política Wait)
+  const speed = Math.min(VOLUMES[r.vol].read, ...r.lanes.map(l => l.target.speed));
+  r.progress = Math.min(r.current.size, r.progress + speed * dt * SCALE);
+  for (const tr of [...r.lanes]) {
+    const delta = r.progress - tr.progress;
+    tr.progress = r.progress; tr.target.done += delta; tr.target.written += delta;
+    if (tr.target.id === 'F' && breakF_left > 0 && !tr.willFail && tr.attempts === 0) { tr.willFail = true; breakF_left--; }
+    if (tr.willFail && tr.progress > tr.file.size * 0.6) {
+      fail(tr); r.lanes = r.lanes.filter(l => l !== tr);
+    }
+  }
+  if (r.progress >= r.current.size) {
+    for (const tr of r.lanes) finish(tr);
+    r.current = null; r.lanes = [];
+  }
+  return 'busy';
+}
+
+// ───────── escritores aislados ─────────
+function isolatedStep(t, dt){
+  if (!t.alive) return;
+  if (!t.current) {
+    if (t.queue.length === 0) { t.alive = false; log(`<span class="t"></span><span class="gone">○ Escritor ${t.name} sin trabajo: desaparece</span>`); return; }
+    if (t.paused) return;
+    t.current = t.queue.shift();
+  }
+  if (t.paused) return;
+  const tr = t.current;
+  const delta = Math.min(tr.file.size - tr.progress, t.speed * dt * SCALE);
+  tr.progress += delta; t.done += delta; t.written += delta;
+  if (tr.progress >= tr.file.size) finish(tr);
+}
+
+function finish(tr){
+  const t = tr.target;
+  if (!t.shared) t.current = null;
+  t.filesDone++;
+  active.delete(tr.key); completed.add(tr.key);
+  log(`<span class="ok">✓</span> ${tr.file.name} → ${t.name}${tr.attempts ? ' <span class="warn">(tras reintento)</span>' : ''}`);
+}
+
+function fail(tr){
+  const t = tr.target;
+  if (!t.shared) t.current = null;
+  t.done -= tr.progress; tr.progress = 0; tr.attempts++; tr.willFail = false;
+  tr.wait = retryWait;
+  retries.push(tr);
+  log(`<span class="bad">✕</span> ${tr.file.name} → ${t.name}: error de escritura. <span class="warn">Reintento ${tr.attempts} en ${retryWait} s</span> (el .xpart se borra)`);
+}
+
+function retryStep(dt){
+  for (const tr of [...retries]) {
+    tr.wait -= dt;
+    if (tr.wait <= 0) {
+      retries.splice(retries.indexOf(tr), 1);
+      const existed = !!readers[tr.vol];
+      enqueue(tr, true);
+      if (!existed) log(`<span class="warn">↻ El lector ${VOLUMES[tr.vol].name} ya no existía: se crea otro solo para releer ${tr.file.name}</span>`);
+    }
+  }
+}
+
+// ───────── bucle ─────────
+function tick(dt){
+  clock += dt;
+  planStep(dt);
+  retryStep(dt);
+  for (const vol of Object.keys(readers)) {
+    const r = readers[vol];
+    if (readerStep(r, dt) === 'idle') {
+      delete readers[vol];
+      log(`<span class="gone">○ Lector ${VOLUMES[vol].name} sin trabajo: desaparece</span>`);
+    }
+  }
+  for (const t of targets) if (!t.shared) isolatedStep(t, dt);
+  for (const t of targets) {
+    const working = t.shared
+      ? Object.values(readers).some(r => r.lanes.some(l => l.target === t) || r.queue.some(x => x.target === t))
+      : t.alive;
+    if (working && !t.paused) t.workTime += dt;   // tiempo de trabajo sin pausas: da la media real
+  }
+  render();
+}
+
+// ───────── pintado ─────────
+function fmt(mb){ return mb >= 1000 ? (mb/1000).toFixed(1)+' GB' : Math.round(mb)+' MB'; }
+// ───────── pintado: cada elemento se crea una vez y solo se actualiza (sin saltos ni parpadeos) ─────────
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };
+const setWidth = (e, pct) => { const w = pct.toFixed(1) + '%'; if (e.style.width !== w) e.style.width = w; };
+
+const deviceViews = new Map();
+const laneViews = new Map();
+
+function buildViews(){
+  const devices = document.getElementById('devices');
+  const lanes = document.getElementById('lanes');
+  for (const t of targets) {
+    const row = el('div', 'dev' + (t.shared ? '' : ' iso'));
+    const name = el('div', 'name', t.name);
+    name.appendChild(el('span', 'tag ' + (t.shared ? 's' : 'i'), t.shared ? 'compartido' : 'aislado'));
+    const pct = el('div', 'pct');
+    const track = el('div', 'track'); const fill = el('div', 'fill'); track.appendChild(fill);
+    const meta = el('div', 'meta'); const left = el('span'); const right = el('span'); meta.append(left, right);
+    row.append(el('div', 'ico', t.icon), name, pct, track, meta);
+    devices.appendChild(row);
+    deviceViews.set(t, { row, pct, fill, left, right });
+
+    const lane = el('div', 'lane' + (t.shared ? '' : ' iso'));
+    const top = el('div', 'top'); const title = el('b', null, `${t.icon} ${t.name}`); const state = el('span', 'writer-state');
+    top.append(title, state);
+    const now = el('div', 'now');
+    const q = el('div', 'q'); const qSquares = el('span', 'squares'); const qMore = el('span', 'more'); q.append(qSquares, qMore);
+    lane.append(top, now, q);
+    lanes.appendChild(lane);
+    laneViews.set(t, { state, now, qSquares, qMore, last: '' });
+  }
+}
+
+function render(){
+  for (const t of targets) {
+    const v = deviceViews.get(t);
+    const pct = t.total ? Math.min(100, t.done / t.total * 100) : 0;
+    const avg = t.workTime > 0.5 ? t.written / (t.workTime * SCALE) : 0;
+    const state = t.paused ? 'pausado' : (t.filesDone === t.filesTotal && t.filesTotal ? 'terminado' : (t.filesTotal ? 'copiando' : 'listo'));
+    v.row.classList.toggle('paused', t.paused);
+    setText(v.pct, pct.toFixed(0) + '%');
+    setWidth(v.fill, pct);
+    setText(v.left, `${t.filesDone}/${t.filesTotal} · ${fmt(t.done)} de ${fmt(t.total)}`);
+    setText(v.right, `media ${avg ? Math.round(avg) + ' MB/s' : '—'} · ${state}`);
+
+    const lv = laneViews.get(t);
+    // Un disco compartido puede escribir a la vez lo que le mandan varios lectores (D: y N:).
+    const writing = t.shared ? Object.values(readers).flatMap(r => r.lanes.filter(l => l.target === t)) : (t.current ? [t.current] : []);
+    const pending = t.shared ? Object.values(readers).flatMap(r => r.queue.filter(x => x.target === t)).length : t.queue.length;
+    const retrying = retries.filter(x => x.target === t).length;
+    const alive = t.shared ? writing.length > 0 : t.alive;
+    setText(lv.state, t.shared ? (alive ? '● escribiendo' : '○ sin carril')
+                               : (t.alive ? (t.paused ? '‖ pausado (mismo byte)' : '● escritor + lector propio') : '○ sin escritor'));
+    lv.state.className = 'writer-state ' + (alive ? 'alive' : 'gone');
+    setText(lv.now, writing.map(w => `${w.file.name} ${Math.round(w.progress / w.file.size * 100)}%`).join('  ·  ') || ' ');
+    // La cola: como mucho 10 cuadritos y un contador, para que la fila no cambie de alto.
+    const key = pending + '|' + retrying;
+    if (lv.last !== key) {
+      lv.last = key;
+      const shown = Math.min(pending, 10), shownRetry = Math.min(retrying, 10 - shown);
+      lv.qSquares.innerHTML = '<i></i>'.repeat(shown) + '<i class="r"></i>'.repeat(shownRetry);
+      setText(lv.qMore, pending + retrying > shown + shownRetry ? `+${pending + retrying - shown - shownRetry}` : '');
+    }
+  }
+
+  const planner = document.getElementById('planner');
+  const plannerKey = plans.map(p => p.id).join(',');
+  if (planner.dataset.key !== plannerKey) {
+    planner.dataset.key = plannerKey;
+    planner.innerHTML = plans.length
+      ? plans.map(p => `<span class="chip ${p.vol.toLowerCase()}">${VOLUMES[p.vol].name} · ${p.files.length}</span>`).join('')
+      : '<span class="empty">vacío: todo planificado</span>';
+  }
+
+  renderReaders();
+
+  const retriesBox = document.getElementById('retries');
+  retriesBox.innerHTML = retries.length
+    ? retries.map(tr => `<span class="chip fail" style="animation:none">${tr.file.name} → ${tr.target.id} · ${Math.max(0, tr.wait).toFixed(0)} s</span>`).join('')
+    : '<span class="empty">ninguno</span>';
+}
+
+// Cada lector conserva su elemento mientras vive: anima al nacer y al desaparecer y solo se
+// actualizan sus textos y su barra (el punto verde no se reinicia).
+function renderReaders(){
+  const box = document.getElementById('readers');
+  const live = new Set(Object.values(readers));
+  for (const r of live) {
+    let v = readerEls.get(r);
+    if (!v) {
+      const card = el('div', 'reader ' + r.vol.toLowerCase());
+      const head = el('div', 'head');
+      const title = el('span'); title.append(el('span', 'pulse'), document.createTextNode(`Lector ${VOLUMES[r.vol].name}`));
+      const queue = el('span');
+      head.append(title, queue);
+      const file = el('div', 'file');
+      const mini = el('div', 'mini'); const bar = el('div'); mini.appendChild(bar);
+      card.append(head, file, mini);
+      box.appendChild(card);
+      v = { card, title, queue, file, bar };
+      readerEls.set(r, v);
+    }
+    setText(v.queue, `${r.queue.length} en cola`);
+    setText(v.file, r.current ? `${r.current.name} → ${r.lanes.map(l => l.target.id).join(', ')}` : 'esperando');
+    setWidth(v.bar, r.current ? r.progress / r.current.size * 100 : 0);
+  }
+  for (const [r, v] of readerEls) {
+    if (live.has(r) || v.card.classList.contains('dying')) continue;
+    v.title.querySelector('.pulse')?.remove();
+    setText(v.file, 'sin trabajo: desaparece');
+    v.card.classList.add('dying');
+    setTimeout(() => { v.card.remove(); readerEls.delete(r); }, 700);
+  }
+  document.getElementById('noReaders').style.display = readerEls.size ? 'none' : '';
+}
+
+// ───────── arrastrar ficheros reales ─────────
+// El navegador solo da nombre y tamaño (no la ruta ni el contenido): con eso basta para simular.
+const MAX_DROPPED = 60;
+function readAllEntries(reader){
+  return new Promise(resolve => {
+    const all = [];
+    const next = () => reader.readEntries(batch => { if (!batch.length) return resolve(all); all.push(...batch); next(); }, () => resolve(all));
+    next();
+  });
+}
+async function collect(entry, prefix, out){
+  if (out.length >= MAX_DROPPED) return;
+  if (entry.isFile) {
+    const file = await new Promise(res => entry.file(res, () => res(null)));
+    if (file && !file.name.startsWith('.')) out.push({ name: prefix + file.name, bytes: file.size });
+  } else if (entry.isDirectory) {
+    for (const child of await readAllEntries(entry.createReader())) await collect(child, prefix + entry.name + '/', out);
+  }
+}
+const dropZone = document.getElementById('drop');
+['dragenter', 'dragover'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.add('hot'); }));
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('hot'));
+dropZone.addEventListener('drop', async e => {
+  e.preventDefault();
+  dropZone.classList.remove('hot');
+  const found = [];
+  const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) for (const entry of entries) await collect(entry, '', found);
+  else for (const f of e.dataTransfer.files) found.push({ name: f.name, bytes: f.size });
+  if (!found.length) { log('<span class="warn">No llegó ningún fichero (las carpetas vacías y los ocultos se ignoran)</span>'); return; }
+  // Tamaño en MB acotado, para que la simulación no tarde horas con ficheros enormes.
+  const files = found.map(f => ({ name: f.name, size: Math.min(600, Math.max(5, Math.round(f.bytes / 1e6))) }));
+  lastThrow = { vol: 'M', files };
+  sendToEngine('M', files);
+  if (found.length >= MAX_DROPPED) log(`<span class="warn">Se toman los primeros ${MAX_DROPPED} ficheros</span>`);
+});
+
+// Arrancar con algo en marcha
+throwFrom('D'); setTimeout(() => throwFrom('N'), 900); setTimeout(() => throwFrom('D'), 2400);
+buildViews();
+let last = performance.now();
+setInterval(() => { const now = performance.now(); tick(Math.min(0.25, (now - last) / 1000)); last = now; }, 100);
+render();
+</script>
+</body>
+</html>

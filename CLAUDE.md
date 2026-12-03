@@ -24,7 +24,7 @@ español.
 | `docs/` | Diseño y estudio |
 
 Dentro del engine:
-- API pública en la raíz de `src/Xpress.Copy`: `CopyEngine`, `Target`, `CopyJob`, `Source`,
+- API pública en la raíz de `src/Xpress.Copy`: `CopyEngine`, `Target`, `CopyJob`,
   opciones, eventos y snapshots.
 - Piezas internas en `Internal/`.
 
@@ -34,7 +34,7 @@ Dentro del engine:
    tipos de disco. Recibe rutas (o drivers) y copia. Detectar, expulsar y formatear son features
    del cliente.
 2. **El engine no decide cómo tratar un destino.** Lectura compartida o aislada, modo de
-   escritura, verificación y RAM se configuran en `TargetConfig`, `Source` y `EngineOptions`.
+   escritura, verificación y RAM se configuran en `TargetConfig` y `EngineOptions`.
    El engine ejecuta exactamente lo configurado. No mide, no deduce y no cambia nada en silencio.
    Si una configuración es imposible, lanza un error claro al añadirla.
 3. **Potente pero fácil por defecto.** Todo tiene un valor por defecto fijo, documentado y
@@ -45,19 +45,44 @@ Dentro del engine:
 4. **La seguridad manda.** Ante cualquier duda, se copia el fichero entero.
    - Se escribe en `.xpart` y se renombra solo cuando está completo y verificado.
    - Un fichero con su nombre final siempre está completo.
-5. **Un solo lector por origen.** Todas las lecturas de un `Source` pasan por su lector
+5. **Un solo lector por volumen de origen, y temporal.** El engine lo crea al llegar el primer
+   fichero de ese volumen y lo quita al quedarse sin trabajo; no es un dispositivo ni se registra.
+   Todas las lecturas compartidas de ese volumen pasan por su lector
    compartido. Ningún escritor compartido lee el origen por su cuenta. Los destinos aislados
    tienen su propio lector por diseño.
-6. **Tamaño de trozo.** En modo compartido lo fija el `Source`, uno para todos sus destinos.
+6. **Tamaño de trozo.** En modo compartido lo fija `EngineOptions.SharedChunk`, uno para todos los destinos.
    Solo un destino aislado tiene el suyo (`Read.Isolated(chunk)`).
 7. **Sin UI dentro del engine.** Ni toasts, ni sonidos, ni ViewModels, ni `Dispatcher`, ni
    estáticos globales ni service locator. El engine solo publica eventos y snapshots.
+
+## Invariantes que nunca se rompen (los comprueba `StressTests`)
+
+- Nunca hay dos transferencias activas hacia el mismo fichero de destino.
+- Un volumen de origen nunca tiene dos lectores vivos ni dos lecturas a la vez.
+- `Copy` y `job.Add` nunca bloquean: encolan y vuelven.
+- Lectores y escritores aislados desaparecen al quedarse sin trabajo.
+- Un destino pausado nunca frena a los demás.
+- Todo trabajo termina (`Completion`), también si se cierra el engine a mitad.
+- Al terminar no queda ningún `.xpart`, la RAM vuelve a 0 y no quedan transferencias activas.
+- Todo fichero con su nombre final es idéntico al origen.
+- **Los contadores de un destino son de sesión** (bytes, ficheros, %, velocidad media): acumulan
+  todo lo tirado y **nunca se reinician mientras el destino exista**, aunque se quede sin trabajo
+  entre una tirada y otra. Las estadísticas y los pagos dependen de ese histórico. El tiempo en
+  pausa o sin trabajo no cuenta para la velocidad media, pero tampoco la reinicia.
+
+Cualquier cambio en el engine pasa la batería completa varias veces seguidas antes de darse por
+bueno.
 
 ## Reglas de código
 
 - **Buffers:** se fija el contador de referencias de un bloque **antes** de publicarlo
   (`Block.SetReferences`). Todo bloque alquilado se libera exactamente una vez por destino.
   Cualquier camino de error o cancelación debe vaciar los canales y liberar.
+- **Candados:** nunca se cancela un token (`Cancel()`), se libera un semáforo (`Release()`) ni
+  se completa una tarea sin `RunContinuationsAsynchronously` **con un candado cogido**. Quien
+  espera puede continuar en ese mismo hilo; si necesita otro candado, los dos hilos se bloquean
+  (ya pasó: cuelgues intermitentes en `StressTests`). Se decide bajo el candado y se dispara
+  fuera de él, como en `PauseGate`, `CopyEngine.Kick` y `CopyEngine.CancelAll`.
 - **Esperas:** pausa con `PauseGate` y esperas con `CancellationToken`; nada de sondeo con
   `Task.Delay` en los bucles de copia. Única excepción: la reserva de RAM libre del sistema
   (`KeepFreeRam`).

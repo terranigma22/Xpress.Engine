@@ -16,6 +16,7 @@ public sealed class Target
         Id = id;
         Root = root;
         Config = config;
+        IsolatedBudget = config.Read is IsolatedRead read ? new RamBudget(read.MaxRam) : null;
     }
 
     public int Id { get; }
@@ -45,7 +46,12 @@ public sealed class Target
 
     internal PauseGate Gate { get; } = new();
     internal bool IsIsolated => Config.Read is IsolatedRead;
+
+    /// <summary>Escritor aislado temporal: existe solo mientras este destino tiene trabajo. Bajo Sync.</summary>
     internal IsolatedWorker? Isolated { get; set; }
+
+    /// <summary>RAM de lectura aislada de este destino (su tope dura más que cada escritor).</summary>
+    internal RamBudget? IsolatedBudget { get; }
 
     // Estado bajo CopyEngine.Sync.
     internal HashSet<Transfer> Running { get; } = [];
@@ -70,9 +76,9 @@ public sealed class Target
     internal static readonly TimeSpan MinimumAverageWindow = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// Velocidad media real (bytes/s): bytes escritos entre el tiempo que el destino lleva con
-    /// trabajo pendiente y sin pausar. Es la que se muestra y la que da la ETA: las ráfagas de la
-    /// caché del sistema y los parones al volcarla se compensan.
+    /// Velocidad media real de la sesión (bytes/s): todo lo escrito en este destino entre el
+    /// tiempo que ha tenido trabajo, sin pausas. Es la que se muestra y la que da la ETA. Nunca se
+    /// reinicia mientras el destino exista: es parte del histórico de la sesión.
     /// </summary>
     internal double AverageSpeed { get; private set; }
 
@@ -82,7 +88,7 @@ public sealed class Target
     /// <param name="interval">Tiempo desde la última llamada.</param>
     /// <param name="writing">Hay al menos un fichero en curso hacia este destino.</param>
     /// <param name="paused">El destino está pausado: ese tiempo no cuenta para la media.</param>
-    /// <param name="idle">No le queda nada por copiar: la media se reinicia para el próximo trabajo.</param>
+    /// <param name="idle">No le queda nada por copiar: ese tiempo tampoco cuenta (no baja la media).</param>
     internal void UpdateSpeed(TimeSpan interval, bool writing, bool paused, bool idle)
     {
         var written = Interlocked.Read(ref _written);
@@ -92,17 +98,9 @@ public sealed class Target
         var instant = delta / interval.TotalSeconds;
         CurrentSpeed = !writing ? 0 : CurrentSpeed == 0 ? instant : 0.3 * instant + 0.7 * CurrentSpeed;
 
-        if (idle)
-        {
-            _workingTime = TimeSpan.Zero;
-            _workingBytes = 0;
-            AverageSpeed = 0;
-            return;
-        }
-
-        // El tiempo esperando al lector compartido también cuenta: así la ETA es realista.
-        // El tiempo en pausa no cuenta: pausar no debe bajar la media.
-        if (!paused) _workingTime += interval;
+        // Solo cuenta el tiempo con trabajo y sin pausa: ni pausar ni estar ocioso bajan la media.
+        // El tiempo esperando al lector compartido sí cuenta: así la ETA es realista.
+        if (!paused && !idle) _workingTime += interval;
         _workingBytes += delta;
         AverageSpeed = _workingTime >= MinimumAverageWindow ? _workingBytes / _workingTime.TotalSeconds : 0;
     }

@@ -48,7 +48,7 @@ public sealed class SpeedTests
     }
 
     [Fact]
-    public async Task No_average_until_one_second_of_work_and_reset_when_idle()
+    public async Task No_average_until_one_second_and_idle_time_neither_counts_nor_resets()
     {
         using var dir = new TempDir("speed");
         await using var engine = QuietEngine();
@@ -60,10 +60,34 @@ public sealed class SpeedTests
         Ticks(target, 1, 50.MB());                // 1 s: ya hay media
         Assert.Equal(200.MB(), target.AverageSpeed, precision: 0);
 
-        target.UpdateSpeed(Tick, writing: false, paused: false, idle: true);
-        Assert.Equal(0, target.AverageSpeed);
+        for (var i = 0; i < 40; i++)              // 10 s sin trabajo: ni baja ni se reinicia
+            target.UpdateSpeed(Tick, writing: false, paused: false, idle: true);
+        Assert.Equal(200.MB(), target.AverageSpeed, precision: 0);
 
-        Ticks(target, 4, 5.MB());                 // trabajo nuevo: media limpia, sin arrastrar la anterior
-        Assert.Equal(20.MB(), target.AverageSpeed, precision: 0);
+        Ticks(target, 4, 5.MB());                 // más trabajo en la misma sesión: 220 MB en 2 s
+        Assert.Equal(110.MB(), target.AverageSpeed, precision: 0);
+    }
+
+    [Fact]
+    public async Task Session_counters_are_never_reset_while_the_target_exists()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var first = src.File("first.bin", 1_000_000, seed: 1);
+        var second = src.File("second.bin", 3_000_000, seed: 2);
+
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+
+        await engine.Copy([first], [target]).Completion;    // termina antes de tirar lo siguiente
+        await engine.Copy([second], [target]).Completion;
+
+        // Es la misma sesión: se acumula todo lo tirado (estadísticas y pagos dependen de ello).
+        var t = engine.GetSnapshot().Targets.Single();
+        Assert.Equal(4_000_000, t.BytesTotal);
+        Assert.Equal(4_000_000, t.BytesDone);
+        Assert.Equal(2, t.FilesDone);
+        Assert.Equal(2, t.FilesTotal);
+        Assert.Equal(100, t.Percent);
     }
 }

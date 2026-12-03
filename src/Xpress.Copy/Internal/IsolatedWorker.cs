@@ -3,8 +3,9 @@ using System.Threading.Channels;
 namespace Xpress.Copy.Internal;
 
 /// <summary>
-/// Lector y escritor propios de un destino aislado (por ejemplo, una memoria USB). Lee el origen
-/// por su cuenta para no frenar nunca al lector compartido. Al pausar, se queda en el mismo byte.
+/// Escritor temporal de un destino aislado (por ejemplo, una memoria USB), con su propio lector.
+/// Nace cuando al destino le llega trabajo y muere cuando se queda sin él. Lee el origen por su
+/// cuenta para no frenar nunca al lector compartido. Al pausar, se queda en el mismo byte.
 /// </summary>
 internal sealed class IsolatedWorker
 {
@@ -18,7 +19,7 @@ internal sealed class IsolatedWorker
         _engine = engine;
         _target = target;
         _read = (IsolatedRead)target.Config.Read;
-        Budget = new RamBudget(_read.MaxRam);
+        Budget = target.IsolatedBudget!;
     }
 
     public RamBudget Budget { get; }
@@ -38,23 +39,32 @@ internal sealed class IsolatedWorker
     private async Task RunAsync(CancellationToken ct)
     {
         await Task.Yield();
-        while (!ct.IsCancellationRequested)
+        while (true)
         {
             Transfer? next = null;
             lock (_engine.Sync)
             {
-                if (!_target.IsPaused && Pending.Count > 0)
+                // Sin trabajo (o cerrando): el escritor desaparece hasta que le llegue algo.
+                if (ct.IsCancellationRequested || Pending.Count == 0)
+                {
+                    _engine.IsolatedFinished(_target, this);
+                    return;
+                }
+                if (!_target.IsPaused)
                 {
                     next = Pending[0];
-                    Pending.RemoveAt(0);
+                    _engine.Dequeue(next);
                     _engine.MarkRunning(next);
                 }
             }
 
             if (next is null)
             {
+                // Hay trabajo pero el destino está pausado: se espera a que continúe.
                 try { await _signal.WaitAsync(ct).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return; }
+                catch (OperationCanceledException) { continue; }
+                // Quien nos despertó puede tener un candado: seguimos en otro hilo.
+                await Task.Yield();
                 continue;
             }
 
@@ -78,7 +88,9 @@ internal sealed class IsolatedWorker
         Task writeTask = Task.CompletedTask;
         try
         {
-            source = File.OpenHandle(t.File.FullPath, FileMode.Open, FileAccess.Read,
+            // Se relee tamaño y fecha: copiamos el fichero tal como está ahora, no como se planificó.
+            var file = _engine.RefreshSource(t);
+            source = File.OpenHandle(file.FullPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
             writer = FileWriter.Open(t);
             _engine.OnStarted(t);
@@ -86,10 +98,10 @@ internal sealed class IsolatedWorker
             writeTask = WriteAsync(t, writer, channel.Reader, cts);
 
             long offset = 0;
-            while (offset < t.File.Length)
+            while (offset < file.Length)
             {
                 await _target.Gate.WaitAsync(token).ConfigureAwait(false);
-                var size = (int)Math.Min(_read.Chunk, t.File.Length - offset);
+                var size = (int)Math.Min(_read.Chunk, file.Length - offset);
                 await _engine.WaitForFreeRamAsync(token).ConfigureAwait(false);
                 await Budget.RentAsync(size, token).ConfigureAwait(false);
                 var block = await Block.ReadAsync(source, offset, size, Budget, token).ConfigureAwait(false);
@@ -99,6 +111,8 @@ internal sealed class IsolatedWorker
                 offset += block.Length;
             }
 
+            // Si el origen cambió mientras se leía, este intento no vale.
+            Planner.EnsureUnchanged(file);
             channel.Writer.Complete();
             await writeTask.ConfigureAwait(false);
             writer.Complete(t);
@@ -115,7 +129,7 @@ internal sealed class IsolatedWorker
             while (channel.Reader.TryRead(out var block)) block.Release();
             writer?.Abort();
 
-            if (t.Cts.IsCancellationRequested || engineToken.IsCancellationRequested) _engine.OnCancelled(t);
+            if (t.IsCancelled || engineToken.IsCancellationRequested) _engine.OnCancelled(t);
             else _engine.OnAttemptFailed(t, writeFailure ?? e);
         }
         finally

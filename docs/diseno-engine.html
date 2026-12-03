@@ -109,6 +109,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <div class="eyebrow">DISEÑO · BORRADOR v1 · 2026-12-02</div>
 <h1>Copiar a muchos destinos a la vez, sin cuellos de botella.</h1>
 <p class="lead">Xpress Copy Engine es el motor de copia de Xpress Copier, extraído, limpio y modular. Con él, cualquiera puede crear su propio copiador escribiendo solo la interfaz.</p>
+<p><a href="proceso-animado.html" style="color:var(--accent)">▶ Ver el proceso en vivo: un copiador WPF tirando ficheros sin parar</a></p>
 </header>
 
 <h2 id="que-es">Qué es y qué no es</h2>
@@ -132,7 +133,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <h2 id="conceptos">Conceptos</h2>
 <p class="muted">El engine se maneja con estas cinco piezas.</p>
 <div class="grid">
-<div class="card"><span class="pill acc">Source</span><p>De dónde se lee: rutas, o un <code>ISourceReader</code>. Su configuración fija el tamaño de trozo del lector compartido, el mismo para todos los destinos compartidos.</p></div>
+<div class="card"><span class="pill acc">Lector</span><p>No se registra ni es un dispositivo: es trabajo en curso. El engine crea un lector <b>temporal</b> por cada volumen de origen (<code>D:\</code>, <code>\\servidor\carpeta</code> o el punto de montaje) en cuanto le llega algo de ahí, y lo quita al quedarse sin trabajo. Todo lo que se tire desde D en modo compartido va a la cola del lector de D: nunca hay dos lecturas a la vez del mismo volumen. El trozo lo fija <code>EngineOptions.SharedChunk</code>.</p></div>
 <div class="card"><span class="pill acc">Target</span><p>Un destino. Se registra con un <code>TargetConfig</code> que dice cómo leer (compartido, o aislado con su propio trozo), cómo escribir, la verificación y el driver.</p></div>
 <div class="card"><span class="pill acc">CopyJob</span><p>"Estos ficheros, a estos destinos, con estas opciones" (estructura, omitir idénticos).</p></div>
 <div class="card"><span class="pill acc">Transfer</span><p>Un fichero hacia un destino. Tiene id estable, estado, bytes y reintentos.</p></div>
@@ -162,10 +163,10 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <tr><th>Decisión</th><th>Quién</th><th>Dónde</th></tr>
 <tr><td>Lectura compartida o aislada</td><td><span class="pill vio">cliente</span></td><td><code>TargetConfig.Read</code></td></tr>
 <tr><td>Escritura con buffer, sin caché o write-through</td><td><span class="pill vio">cliente</span></td><td><code>TargetConfig.WriteMode</code></td></tr>
-<tr><td>Tamaño de trozo compartido</td><td><span class="pill vio">cliente</span></td><td>En el origen (<code>Source.Chunk</code>): uno solo para todos los destinos compartidos</td></tr>
+<tr><td>Tamaño de trozo compartido</td><td><span class="pill vio">cliente</span></td><td>En el engine (<code>EngineOptions.SharedChunk</code>): uno solo para todos los destinos compartidos</td></tr>
 <tr><td>Tamaño de trozo aislado</td><td><span class="pill vio">cliente</span></td><td>En el destino (<code>Read.Isolated(chunk)</code>): solo existe si lee aislado</td></tr>
 <tr><td>Verificar o no</td><td><span class="pill vio">cliente</span></td><td><code>TargetConfig.Verify</code></td></tr>
-<tr><td>Cuántas lecturas en paralelo admite un origen</td><td><span class="pill vio">cliente</span></td><td><code>Source.MaxParallelReads</code>, cambiable en caliente</td></tr>
+<tr><td>Cuántas lecturas en paralelo admite un origen</td><td><span class="pill vio">cliente</span></td><td>Por volumen de origen, cambiable en caliente (fase posterior)</td></tr>
 <tr><td>Qué fichero se lee ahora</td><td><span class="pill acc">engine</span></td><td>Scheduler + <code>IPriorityStrategy</code> elegida por el cliente</td></tr>
 <tr><td>Cuánta RAM puede usar cada parte</td><td><span class="pill vio">cliente</span></td><td><code>SharedRam</code>, <code>Read.Isolated(maxRam)</code>, <code>KeepFreeRam</code></td></tr>
 <tr><td>Cuándo esperar por RAM</td><td><span class="pill acc">engine</span></td><td>Al llegar a esos límites</td></tr>
@@ -195,7 +196,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 
 <h3>¿Quién fija el tamaño del trozo?</h3>
 <div class="split">
-<div class="card"><h3><span class="pill acc">compartido</span>lo fija el lector</h3><p>El bloque es uno y se entrega igual a todos, así que su tamaño es del lector del origen (<code>Source.Chunk</code>, por ejemplo 7 MB). Un destino compartido no puede pedir otro tamaño: obligaría a trocear o copiar los bytes, que es justo lo que el reparto evita. Por eso <code>Read.Shared()</code> no admite tamaño de trozo.</p></div>
+<div class="card"><h3><span class="pill acc">compartido</span>lo fija el lector</h3><p>El bloque es uno y se entrega igual a todos, así que su tamaño es del lector del origen (<code>EngineOptions.SharedChunk</code>, por ejemplo 7 MB). Un destino compartido no puede pedir otro tamaño: obligaría a trocear o copiar los bytes, que es justo lo que el reparto evita. Por eso <code>Read.Shared()</code> no admite tamaño de trozo.</p></div>
 <div class="card"><h3><span class="pill vio">aislado</span>lo fija el destino</h3><p>El destino tiene su propio lector, así que elige su tamaño: <code>Read.Isolated(chunk: 2.MB())</code>. No afecta a nadie más.</p></div>
 </div>
 <p class="muted">Validación al añadir un destino compartido: si escribe sin caché, el trozo del lector tiene que ser múltiplo del tamaño de sector del destino. Si no lo es, el engine rechaza el destino con un error claro, sin ajustar el trozo por su cuenta.</p>
@@ -216,9 +217,9 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <div class="step"><div><b>Bajar N en caliente</b> no corta nada: las lecturas que sobran terminan su fichero actual y no se inicia otra hasta quedar por debajo de N.</div></div>
 </div>
 <p class="muted">El engine no ajusta N por su cuenta, pero publica por origen las lecturas activas y la velocidad de cada una. Con eso, un cliente puede ofrecer un modo automático si quiere.</p>
-<pre><span class="k">var</span> job = engine.Copy(<span class="t">Source</span>.Paths(<span class="s">@"N:\Biblioteca"</span>), to: destinos);   <span class="c">// por defecto: 1 lectura</span>
+<pre><span class="k">var</span> job = engine.Copy([<span class="s">@"N:\Biblioteca"</span>], destinos);   <span class="c">// por defecto: 1 lectura en N:</span>
 
-job.Source.MaxParallelReads = <span class="s">4</span>;   <span class="c">// en caliente: el NVMe aguanta más</span></pre>
+engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>);   <span class="c">// en caliente: el NVMe aguanta más (fase posterior)</span></pre>
 
 <h2 id="lento">El destino lento y la deuda</h2>
 <p>Esto <b>solo pasa con lectura compartida</b>, es decir, entre destinos de disco: internos, externos o red. Las memorias y los teléfonos leen aislados y no frenan a nadie.</p>
@@ -286,8 +287,8 @@ job.Source.MaxParallelReads = <span class="s">4</span>;   <span class="c">// en 
 <tr><td><code>EngineOptions.SharedRam</code></td><td>512 MB</td><td>Toda la RAM del reparto compartido (discos), sumando todas sus lecturas. Es el <code>ProcessRAM</code> de Xpress.</td></tr>
 <tr><td><code>Read.Isolated(maxRam)</code></td><td>200 MB por destino</td><td>Lo que hoy usa cada memoria o teléfono en Xpress (99 trozos de 2 MB).</td></tr>
 <tr><td><code>EngineOptions.KeepFreeRam</code></td><td>1 GB</td><td>RAM que siempre se deja libre al sistema. Si baja de ahí, se pausan las lecturas nuevas hasta que se libere. Es el <code>FreeRAM</code> de Xpress.</td></tr>
-<tr><td><code>Source.Chunk</code></td><td>7 MB</td><td>El tamaño probado en producción por Xpress para discos.</td></tr>
-<tr><td><code>Source.MaxParallelReads</code></td><td>1</td><td>Seguro en disco mecánico; en NVMe se sube.</td></tr>
+<tr><td><code>EngineOptions.SharedChunk</code></td><td>7 MB</td><td>El tamaño probado en producción por Xpress para discos.</td></tr>
+<tr><td>Lecturas en paralelo por volumen (fase posterior)</td><td>1</td><td>Seguro en disco mecánico; en NVMe se sube.</td></tr>
 <tr><td><code>TargetConfig.Read</code></td><td><code>Shared()</code></td><td>Lee una vez para todos.</td></tr>
 <tr><td><code>Read.Isolated()</code> sin tamaño</td><td>2 MB</td><td>El tamaño que usa hoy Xpress para memorias y teléfonos.</td></tr>
 <tr><td><code>Read.Shared()</code> sin retraso</td><td>64 MB</td><td>Retraso máximo de un destino compartido antes de aplicar la política del lento.</td></tr>
@@ -299,6 +300,7 @@ job.Source.MaxParallelReads = <span class="s">4</span>;   <span class="c">// en 
 <tr><td><code>CopyOptions.SkipIdentical</code></td><td>activado (mismo tamaño y fecha ±100 s)</td><td>La regla que usa hoy Xpress.</td></tr>
 <tr><td><code>TargetConfig.Resume</code></td><td><code>Restart</code></td><td>Tras un corte se copia el fichero entero: lo más seguro. <code>Checkpoint</code> se activa a mano.</td></tr>
 <tr><td>Reintentos y watchdog</td><td>2 reintentos, 60 s sin progreso</td><td>Los valores actuales de Xpress.</td></tr>
+<tr><td><code>CopyOptions.RetryDelays</code></td><td>1 s y 3 s</td><td>Aguanta cortes breves (una memoria que se reinicia). Disco lleno o fichero demasiado grande fallan al momento, sin reintentar.</td></tr>
 <tr><td><code>IPriorityStrategy</code></td><td>el orden de Xpress</td><td>Manual, automática, más destinos, destinos ociosos.</td></tr>
 </table>
 
@@ -319,7 +321,7 @@ job.Source.MaxParallelReads = <span class="s">4</span>;   <span class="c">// en 
 <span class="k">var</span> externo = engine.AddTarget(<span class="s">@"E:\"</span>);                                            <span class="c">// todo por defecto</span>
 <span class="k">var</span> usb     = engine.AddTarget(<span class="s">@"G:\"</span>, <span class="k">new</span> <span class="t">TargetConfig</span> { Read = <span class="t">Read</span>.Isolated() });   <span class="c">// solo cambia la lectura</span>
 
-<span class="k">var</span> job = engine.Copy(<span class="s">@"D:\Series\The Show\T01"</span>, to: [externo, usb]);
+<span class="k">var</span> job = engine.Copy([<span class="s">@"D:\Series\The Show\T01"</span>], [externo, usb]);   <span class="c">// el lector de D: lo crea el engine</span>
 
 <span class="k">await foreach</span> (<span class="k">var</span> e <span class="k">in</span> engine.Events)
 {
@@ -333,7 +335,6 @@ job.Source.MaxParallelReads = <span class="s">4</span>;   <span class="c">// en 
 
 <span class="c">// En cualquier momento, desde la UI:</span>
 usb.Pause();  usb.Resume();  externo.Priority = <span class="s">10</span>;  job.CancelFile(fileId);
-job.Source.MaxParallelReads = <span class="s">3</span>;
 engine.AddFiles(job, <span class="s">@"D:\Pelis\Estreno.mkv"</span>);   <span class="c">// ficheros en vivo</span></pre>
 
 <h2 id="tui">Primera UI: una TUI para probar</h2>

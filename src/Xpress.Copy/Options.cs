@@ -14,6 +14,12 @@ public sealed record EngineOptions
     /// <summary>RAM total para el reparto compartido (todos los orígenes). Por defecto 512 MB.</summary>
     public long SharedRam { get; init; } = 512.MB();
 
+    /// <summary>
+    /// Tamaño de trozo de los lectores compartidos (uno por volumen de origen). Es el mismo para
+    /// todos sus destinos compartidos. Por defecto 7 MB, como Xpress.
+    /// </summary>
+    public long SharedChunk { get; init; } = 7.MB();
+
     /// <summary>RAM que siempre queda libre para el sistema. Por defecto 1 GB.</summary>
     public long KeepFreeRam { get; init; } = 1.GB();
 
@@ -89,19 +95,10 @@ public sealed record CopyOptions
 
     /// <summary>Reintentos por fichero tras un error. Por defecto 2.</summary>
     public int Retries { get; init; } = 2;
-}
 
-/// <summary>De dónde se lee. Cada instancia tiene su propio lector compartido.</summary>
-public sealed record Source
-{
-    public required IReadOnlyList<string> Items { get; init; }
-
-    /// <summary>Tamaño de trozo del lector compartido. Por defecto 7 MB, como Xpress.</summary>
-    public long Chunk { get; init; } = 7.MB();
-
-    public static Source Paths(params string[] paths) => new() { Items = paths };
-
-    // Identidad por referencia: cada Source es un lector distinto.
-    public bool Equals(Source? other) => ReferenceEquals(this, other);
-    public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+    /// <summary>
+    /// Espera antes de cada reintento (el último valor se repite). Por defecto 1 s y 3 s, para
+    /// aguantar cortes breves, como una memoria USB que se reinicia.
+    /// </summary>
+    public IReadOnlyList<TimeSpan> RetryDelays { get; init; } = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)];
 }
