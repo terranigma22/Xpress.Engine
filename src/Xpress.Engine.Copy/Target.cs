@@ -41,6 +41,12 @@ public sealed class Target
     /// <summary>False mientras el dispositivo está desconectado: su trabajo espera, sin gastar reintentos.</summary>
     public bool IsConnected => _connected;
 
+    /// <summary>Solo para tests: simula que el dispositivo no está (Windows no deja mover una carpeta con ficheros abiertos).</summary>
+    internal Func<bool>? TestUnplugged { get; set; }
+
+    /// <summary>¿Está la raíz del destino? Si no, el dispositivo se desconectó.</summary>
+    internal bool RootExists => TestUnplugged?.Invoke() != true && Directory.Exists(Root);
+
     /// <summary>
     /// Reengancha a mano un destino desconectado, opcionalmente en otra ruta (para los casos que el
     /// engine no puede decidir solo).

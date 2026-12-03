@@ -515,7 +515,7 @@ public sealed class CopyEngine : IAsyncDisposable
     internal void OnAttemptFailed(Transfer t, Exception error)
     {
         // ¿Falló porque el dispositivo ya no está? Eso no es un error del fichero: es una desconexión.
-        var disconnected = !Directory.Exists(t.Target.Root);
+        var disconnected = !t.Target.RootExists;
         lock (Sync)
         {
             if (t.IsTerminal) return;
@@ -670,7 +670,7 @@ public sealed class CopyEngine : IAsyncDisposable
                 foreach (var target in offline)
                 {
                     var root = target.Root;
-                    if (!Directory.Exists(root)) continue;
+                    if (!target.RootExists) continue;
                     var marker = SessionMarker.Read(root);
                     var hadMarker = target.Config.SessionMarker && !target.MarkerFailed;
                     var same = marker == target.SessionId || (marker is null && !hadMarker && HasEvidence(target, root));
@@ -707,7 +707,7 @@ public sealed class CopyEngine : IAsyncDisposable
                 // Si el dispositivo sigue ahí, no admite la marca (llena, solo lectura...): se
                 // reconocerá por identidad y ficheros completados. Si se acaba de desconectar, no
                 // cuenta: lo detectará la escritura del fichero.
-                if (Directory.Exists(target.Root)) target.MarkerFailed = true;
+                if (target.RootExists) target.MarkerFailed = true;
             }
         }
     }

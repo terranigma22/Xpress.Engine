@@ -5,7 +5,8 @@ namespace Xpress.Engine.Copy.Tests;
 /// <summary>
 /// Desconectar un dispositivo a mitad de copia es una pausa forzada: su sesión sigue viva, no gasta
 /// reintentos y continúa al volver, solo si es seguro que es el mismo dispositivo.
-/// Se simula moviendo la carpeta del destino (la ruta desaparece) y devolviéndola.
+/// Se simula con un gancho que hace que la raíz «no esté» y, ya desconectado (sin ficheros abiertos,
+/// porque Windows no deja moverla con uno abierto), moviendo la carpeta; después se devuelve.
 /// </summary>
 public sealed class DisconnectTests
 {
@@ -28,14 +29,30 @@ public sealed class DisconnectTests
         return Path.Combine(src.Path, "Show");
     }
 
-    /// <summary>Desconecta el destino cuando empieza su fichero número <paramref name="nth"/> (1, 2, ...).</summary>
+    /// <summary>
+    /// Desconecta el destino cuando empieza su fichero número <paramref name="nth"/> (1, 2, ...): desde
+    /// ahí la raíz «no está»; cuando el engine lo da por desconectado, la carpeta se mueve de verdad a
+    /// <paramref name="movedTo"/>.
+    /// </summary>
     private static void UnplugOnNthFile(CopyEngine engine, Target target, int nth, string movedTo)
     {
         var started = 0;
+        var unplugged = new bool[1];
+        target.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
         engine.TestOnStarted = info =>
         {
-            if (info.TargetId == target.Id && Interlocked.Increment(ref started) == nth)
-                Directory.Move(target.Root, movedTo);
+            if (info.TargetId != target.Id || Interlocked.Increment(ref started) != nth) return;
+            Volatile.Write(ref unplugged[0], true);
+            _ = Task.Run(async () =>
+            {
+                while (target.IsConnected) await Task.Delay(10);
+                for (var attempt = 0; ; attempt++)
+                {
+                    try { Directory.Move(target.Root, movedTo); break; }
+                    catch (IOException) when (attempt < 200) { await Task.Delay(25); }   // un fichero aún cerrándose
+                }
+                Volatile.Write(ref unplugged[0], false);
+            });
         };
     }
 
@@ -56,7 +73,7 @@ public sealed class DisconnectTests
 
         var job = engine.Copy([show], [ta, tb]);
 
-        await WaitUntilAsync(() => !tb.IsConnected, "b queda desconectado");
+        await WaitUntilAsync(() => !tb.IsConnected && !Directory.Exists(tb.Root), "b queda desconectado");
         await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single(t => t.Id == ta.Id).FilesDone == 6,
             "a termina sin esperar a b");
         Assert.False(job.Completion.IsCompleted);
@@ -88,7 +105,7 @@ public sealed class DisconnectTests
         UnplugOnNthFile(engine, tb, 2, newRoot);
 
         var job = engine.Copy([show], [tb]);
-        await WaitUntilAsync(() => !tb.IsConnected, "b queda desconectado");
+        await WaitUntilAsync(() => !tb.IsConnected && !Directory.Exists(tb.Root), "b queda desconectado");
 
         // El cliente detecta un dispositivo y lo registra, como haría con cualquiera.
         var again = engine.AddTarget(newRoot);
@@ -114,7 +131,7 @@ public sealed class DisconnectTests
         UnplugOnNthFile(engine, tb, 2, away);
 
         var job = engine.Copy([show], [tb]);
-        await WaitUntilAsync(() => !tb.IsConnected, "b queda desconectado");
+        await WaitUntilAsync(() => !tb.IsConnected && !Directory.Exists(tb.Root), "b queda desconectado");
 
         Directory.CreateDirectory(b.Path);                   // otra memoria coge la misma ruta (sin marca)
         await Task.Delay(2500, Ct);                          // la vigilancia mira cada segundo
@@ -149,7 +166,7 @@ public sealed class DisconnectTests
         UnplugOnNthFile(engine, tb, 3, newRoot);              // ya hay 2 completados: sirven de prueba
 
         var job = engine.Copy([show], [tb]);
-        await WaitUntilAsync(() => !tb.IsConnected, "b queda desconectado");
+        await WaitUntilAsync(() => !tb.IsConnected && !Directory.Exists(tb.Root), "b queda desconectado");
         Assert.False(File.Exists(SessionMarker.PathIn(newRoot)));
 
         // Mismo número de serie pero distinto VolumeSerial: otra memoria. No se reengancha.
@@ -182,7 +199,7 @@ public sealed class DisconnectTests
         UnplugOnNthFile(engine, tb, 3, newRoot);
 
         var job = engine.Copy([show], [tb]);
-        await WaitUntilAsync(() => !tb.IsConnected, "b queda desconectado");
+        await WaitUntilAsync(() => !tb.IsConnected && !Directory.Exists(tb.Root), "b queda desconectado");
 
         // Vuelve por un puerto USB 2: otro DeviceId, mismo VolumeSerial. Solo comparten VolumeSerial y coincide.
         var again = engine.AddTarget(newRoot, noMarker, DeviceIdentity.Of(("VolumeSerial", "1111")));
