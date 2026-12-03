@@ -163,7 +163,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <table>
 <tr><th>Decisión</th><th>Quién</th><th>Dónde</th></tr>
 <tr><td>Lectura compartida o aislada</td><td><span class="pill vio">cliente</span></td><td><code>TargetConfig.Read</code></td></tr>
-<tr><td>Escritura con buffer, sin caché o write-through</td><td><span class="pill vio">cliente</span></td><td><code>TargetConfig.WriteMode</code></td></tr>
+<tr><td>Escritura con búfer o sin búfer (sin la caché del sistema), como el Copier</td><td><span class="pill vio">cliente</span></td><td><code>TargetConfig.WriteMode</code></td></tr>
 <tr><td>Tamaño de trozo compartido</td><td><span class="pill vio">cliente</span></td><td>En el engine (<code>EngineOptions.SharedChunk</code>): uno solo para todos los destinos compartidos</td></tr>
 <tr><td>Tamaño de trozo aislado</td><td><span class="pill vio">cliente</span></td><td>En el destino (<code>Read.Isolated(chunk)</code>): solo existe si lee aislado</td></tr>
 <tr><td>Verificar o no</td><td><span class="pill vio">cliente</span></td><td><code>TargetConfig.Verify</code></td></tr>
@@ -253,7 +253,7 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 <h2 id="seguridad">Escritura segura</h2>
 <div class="steps">
 <div class="step"><div>Se escribe en <code>Capítulo 05.mkv.xpart</code>.</div></div>
-<div class="step"><div>Al terminar: flush (si <code>WriteMode.WriteThrough</code>) y verificación (si <code>Verify</code> es <code>Size</code> o <code>Hash</code>).</div></div>
+<div class="step"><div>Al terminar: recorte al tamaño real (si <code>WriteMode.Unbuffered</code>) y verificación (si <code>Verify</code> es <code>Size</code> o <code>Hash</code>).</div></div>
 <div class="step"><div>Se renombra a <code>Capítulo 05.mkv</code> y se fija la fecha original.</div></div>
 <div class="step"><div>Se anota en el journal. Si se corta la luz o se retira el dispositivo, al reanudar se sabe qué está completo y se continúa desde el <code>.xpart</code>.</div></div>
 </div>

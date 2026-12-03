@@ -138,7 +138,7 @@ var usb = engine.AddTarget(new TargetConfig
 {
     Root      = @"G:\",
     Read      = Read.Isolated(chunk: 2.MB()),   // o Read.Shared(maxLag: 64.MB()), sin tamaño de trozo
-    WriteMode = WriteMode.Buffered,     // Buffered | Unbuffered | WriteThrough
+    WriteMode = WriteMode.Buffered,     // Buffered | Unbuffered (como el Copier)
     Verify    = VerifyMode.None,        // None | Size | Hash
     Driver    = null                    // null = sistema de ficheros; o un ITargetDriver (MTP...)
 });

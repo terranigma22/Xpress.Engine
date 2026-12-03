@@ -13,13 +13,15 @@ internal sealed class FileWriter
     private readonly SafeFileHandle _handle;
     private readonly string _partial;
     private readonly string _destination;
+    private readonly AlignedBuffer? _aligned;   // solo sin caché
     private bool _closed;
 
-    private FileWriter(SafeFileHandle handle, string partial, string destination)
+    private FileWriter(SafeFileHandle handle, string partial, string destination, bool unbuffered)
     {
         _handle = handle;
         _partial = partial;
         _destination = destination;
+        _aligned = unbuffered ? new AlignedBuffer() : null;
     }
 
     public static FileWriter Open(Transfer transfer)
@@ -31,22 +33,33 @@ internal sealed class FileWriter
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var partial = destination + PartialExtension;
 
-        var options = FileOptions.Asynchronous;
-        if (transfer.Target.Config.WriteMode == WriteMode.WriteThrough)
-            options |= FileOptions.WriteThrough;
+        if (transfer.Target.Config.WriteMode == WriteMode.Unbuffered)
+            return new FileWriter(Unbuffered.Open(partial, transfer.File.Length), partial, destination, unbuffered: true);
 
-        var handle = File.OpenHandle(partial, FileMode.Create, FileAccess.Write, FileShare.None, options,
-            preallocationSize: transfer.File.Length);
-        return new FileWriter(handle, partial, destination);
+        var handle = File.OpenHandle(partial, FileMode.Create, FileAccess.Write, FileShare.None,
+            FileOptions.Asynchronous, preallocationSize: transfer.File.Length);
+        return new FileWriter(handle, partial, destination, unbuffered: false);
     }
 
-    public ValueTask WriteAsync(ReadOnlyMemory<byte> data, long offset, CancellationToken ct) =>
-        RandomAccess.WriteAsync(_handle, data, offset, ct);
+    /// <summary>
+    /// Escribe un bloque. Sin caché, la posición tiene que estar alineada (los trozos lo están) y
+    /// el bloque se copia a un búfer alineado y rellenado hasta la alineación; al final se recorta.
+    /// Las escrituras de un mismo fichero van una tras otra (el búfer se reutiliza).
+    /// </summary>
+    public ValueTask WriteAsync(ReadOnlyMemory<byte> data, long offset, CancellationToken ct)
+    {
+        if (_aligned is null) return RandomAccess.WriteAsync(_handle, data, offset, ct);
+        if (offset % Unbuffered.Alignment != 0)
+            throw new InvalidOperationException($"Escritura sin caché en una posición no alineada ({offset}).");
+        return RandomAccess.WriteAsync(_handle, _aligned.Fill(data.Span), offset, ct);
+    }
 
     /// <summary>Cierra, verifica, pone la fecha original y renombra al nombre final.</summary>
     public void Complete(Transfer transfer)
     {
         Close();
+        // Sin caché, el último bloque se escribió rellenado hasta la alineación: se deja en su tamaño real.
+        if (_aligned is not null) Unbuffered.Trim(_partial, transfer.File.Length);
 
         if (transfer.Target.Config.Verify == VerifyMode.Size)
         {

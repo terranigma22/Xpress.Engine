@@ -911,8 +911,16 @@ public sealed class CopyEngine : IAsyncDisposable
         if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
     }
 
-    private static void Validate(TargetConfig config)
+    private void Validate(TargetConfig config)
     {
+        // Sin caché, cada escritura empieza en un múltiplo del trozo: el trozo tiene que estar alineado.
+        if (config.WriteMode == WriteMode.Unbuffered)
+        {
+            var chunk = config.Read is IsolatedRead own ? own.Chunk : Options.SharedChunk;
+            if (chunk % Internal.Unbuffered.Alignment != 0)
+                throw new ArgumentException(
+                    $"WriteMode.Unbuffered: el trozo ({chunk} bytes) tiene que ser múltiplo de {Internal.Unbuffered.Alignment}.");
+        }
         switch (config.Read)
         {
             case SharedRead shared when shared.MaxLag <= 0:

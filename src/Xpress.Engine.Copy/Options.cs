@@ -57,12 +57,22 @@ public static class Read
         new(chunk ?? 2.MB(), maxRam ?? 200.MB());
 }
 
+/// <summary>
+/// Cómo escribe un destino. Lo elige el cliente al configurar el dispositivo, como en el Copier
+/// (que escribe sin búfer en los discos y con búfer en el resto).
+/// </summary>
 public enum WriteMode
 {
-    /// <summary>Con caché del sistema. Funciona en cualquier destino.</summary>
+    /// <summary>Con la caché de disco del sistema. Funciona en cualquier destino.</summary>
     Buffered,
-    /// <summary>Cada escritura va al dispositivo antes de continuar. Más lento, más seguro.</summary>
-    WriteThrough,
+
+    /// <summary>
+    /// Sin la caché de disco del sistema: lo escrito no se queda también en la caché, que con muchos
+    /// dispositivos a la vez compite con todo lo demás. Escribe en bloques alineados a
+    /// 4096 bytes y al final recorta al tamaño real.
+    /// Windows: FILE_FLAG_NO_BUFFERING · Linux: O_DIRECT · macOS: F_NOCACHE.
+    /// </summary>
+    Unbuffered,
 }
 
 public enum VerifyMode
