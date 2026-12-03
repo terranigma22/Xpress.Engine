@@ -107,7 +107,7 @@ export default function App() {
   const targets = useMemo(() => snapshot?.targets ?? [], [snapshot]);
   const readers = useMemo(() => snapshot?.readers ?? [], [snapshot]);
   // Destinos que además son origen de una lectura: los marca el filtro «Lectores».
-  const reading = useMemo(() => new Set(readers.flatMap(r => r.sourceOfTargetIds)), [readers]);
+  const reading = useMemo(() => new Set(readers.filter(r => !r.isIsolated).flatMap(r => r.sourceOfTargetIds)), [readers]);
   const visible = targets.filter(t =>
     matches(t, filter, reading) && (!query || t.name.toLowerCase().includes(query.toLowerCase())));
   const chosen = targets.filter(t => selection.includes(t.id));

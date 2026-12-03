@@ -11,7 +11,9 @@ const waiting: Partial<Record<ReaderState, string>> = {
 };
 
 /** Cada lector como un proceso más, con sus datos: fichero, lo leído, velocidad y por qué espera. */
-export function ReaderList({ readers, targets }: { readers: ReaderView[]; targets: TargetView[] }) {
+export function ReaderList({ readers: all, targets }: { readers: ReaderView[]; targets: TargetView[] }) {
+  // Solo los compartidos: el lector aislado es parte de su destino y no se muestra aparte.
+  const readers = all.filter(r => !r.isIsolated);
   if (readers.length === 0) return null;
   const nameOf = (id: number) => { const t = targets.find(x => x.id === id); return t ? deviceName(t) : `#${id}`; };
   return (
@@ -20,7 +22,7 @@ export function ReaderList({ readers, targets }: { readers: ReaderView[]; target
         const wait = waiting[r.state];
         const color = wait ? 'var(--warn)' : 'var(--ok)';
         const filePct = r.fileLength > 0 ? (100 * r.fileRead) / r.fileLength : 0;
-        const ids = r.isIsolated && r.targetId != null ? [r.targetId] : r.targetIds;   // el aislado siempre lee para su destino
+        const ids = r.targetIds;
         const to = ids.length === 1 ? `→ ${nameOf(ids[0])}` : ids.length > 1 ? `→ ${ids.length} destinos` : '';
         return (
           <div className="drow reader-row" key={`${r.root}#${r.targetId ?? ''}`} data-tip={r.root}>
@@ -28,7 +30,6 @@ export function ReaderList({ readers, targets }: { readers: ReaderView[]; target
             <div className="dmain">
               <div className="l1">
                 <span className="name">{r.name}</span>
-                <span className="rtag">{r.isIsolated ? 'aislado' : 'compartido'}</span>
                 {to && <span className="mute">{to}</span>}
               </div>
               <div className="l2">
