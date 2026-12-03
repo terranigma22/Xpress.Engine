@@ -38,7 +38,9 @@ dispositivos** (ni USB ni tipos). Lo que depende del dispositivo lo decide el cl
 
 1. ✅ **Identidad del fichero** (hecho): el registro de entregados se indexa solo por la ruta del
    destino; un reemplazo actualiza el registro y nunca suma. Tests en `RecopyTests`.
-2. **Ficheros de 0 bytes como opción general** (`EngineOptions`), descartados por defecto.
+2. ✅ **Ficheros de 0 bytes** (hecho): `EngineOptions.CopyEmptyFiles`, desactivada por defecto.
+   Cada fichero vacío se omite con el motivo «fichero vacío», nunca en silencio. Tests en
+   `EmptyFileTests`.
 3. **Eventos de sesión completos.** Equivalen a lo que el Copier guarda en `Session`, `SessionFile`
    e `InitialRegister`:
    - **Alta y baja del destino**, con motivo: desconectado, expulsado, formateado o manual. Hay un

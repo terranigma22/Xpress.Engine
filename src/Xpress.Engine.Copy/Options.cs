@@ -28,6 +28,12 @@ public sealed record EngineOptions
 
     /// <summary>Cada cuánto se recalculan velocidad y ETA.</summary>
     public TimeSpan TelemetryInterval { get; init; } = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// Copiar ficheros vacíos (0 bytes). Por defecto no, como el Copier: suelen ser restos o
+    /// marcadores. No se descartan en silencio: cada uno se omite con el motivo «fichero vacío».
+    /// </summary>
+    public bool CopyEmptyFiles { get; init; }
 }
 
 /// <summary>Cómo lee un destino: compartiendo el lector del origen o con un lector propio.</summary>

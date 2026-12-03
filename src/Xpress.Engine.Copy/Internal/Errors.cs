@@ -48,4 +48,5 @@ internal static class Errors
     public const string DiskFull = "No hay espacio en el destino.";
     public const string TooLarge = "El fichero es demasiado grande para el sistema de ficheros del destino.";
     public const string SourceChanged = "El origen cambió durante la copia.";
+    public const string EmptyFile = "Fichero vacío (0 bytes): no se copia.";
 }

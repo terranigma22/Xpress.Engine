@@ -321,7 +321,9 @@ public sealed class CopyEngine : IAsyncDisposable
                     var t = new Transfer(Interlocked.Increment(ref _transferIds), job, target, volume, file, destination);
                     job.Transfers.Add(t);
 
-                    if (Planner.PathComparer.Equals(destination, file.FullPath))
+                    if (file.Length == 0 && !Options.CopyEmptyFiles)
+                        Skip(t, Errors.EmptyFile);
+                    else if (Planner.PathComparer.Equals(destination, file.FullPath))
                         Skip(t, "Origen y destino son el mismo fichero.");
                     else if (_activeDestinations.ContainsKey(destination))
                         Skip(t, "Ya está en cola hacia este destino.");

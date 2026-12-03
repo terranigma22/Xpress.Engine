@@ -5,6 +5,9 @@ public sealed class CopyTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // La carpeta de prueba lleva un fichero vacío (notas.txt): estos tests lo copian, como antes.
+    private static readonly EngineOptions WithEmptyFiles = new() { CopyEmptyFiles = true };
+
     /// <summary>Origen típico: una carpeta "Show" con subcarpetas, ficheros vacíos, pequeños y grandes.</summary>
     private static string MakeShow(TempDir dir)
     {
@@ -24,7 +27,7 @@ public sealed class CopyTests
         using var b = new TempDir("b");
         var show = MakeShow(src);
 
-        await using var engine = CopyEngine.Create();
+        await using var engine = CopyEngine.Create(WithEmptyFiles);
         var job = engine.Copy(show, to: [a.Path, b.Path]);
         var result = await job.Completion.WaitAsync(Timeout, Ct);
 
@@ -49,7 +52,7 @@ public sealed class CopyTests
         using var isolated = new TempDir("iso");
         var show = MakeShow(src);
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 1.MB(), SharedChunk = 64.KB() });
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 1.MB(), SharedChunk = 64.KB(), CopyEmptyFiles = true });
         var t1 = engine.AddTarget(shared1.Path, new TargetConfig { Read = Read.Shared(maxLag: 256.KB()) });
         var t2 = engine.AddTarget(shared2.Path);
         var t3 = engine.AddTarget(isolated.Path, new TargetConfig { Read = Read.Isolated(chunk: 48.KB(), maxRam: 256.KB()) });
@@ -87,7 +90,7 @@ public sealed class CopyTests
         using var dst = new TempDir("dst");
         var show = MakeShow(src);
 
-        await using var engine = CopyEngine.Create();
+        await using var engine = CopyEngine.Create(WithEmptyFiles);
         await engine.Copy(show, [dst.Path]).Completion.WaitAsync(Timeout, Ct);
         var second = await engine.Copy(show, [dst.Path]).Completion.WaitAsync(Timeout, Ct);
 
@@ -162,7 +165,7 @@ public sealed class CopyTests
         using var isoPaused = new TempDir("ip");
         var show = MakeShow(src);
 
-        await using var engine = CopyEngine.Create();
+        await using var engine = CopyEngine.Create(WithEmptyFiles);
         var tf = engine.AddTarget(fast.Path);
         var ts = engine.AddTarget(sharedPaused.Path);
         var ti = engine.AddTarget(isoPaused.Path, new TargetConfig { Read = Read.Isolated() });
@@ -171,8 +174,12 @@ public sealed class CopyTests
 
         var job = engine.Copy([show], [tf, ts, ti]);
         // El destino no pausado termina aunque los otros dos estén pausados.
+        var limit = DateTime.UtcNow + Timeout;   // nunca esperar sin límite
         while (engine.GetSnapshot().Targets.Single(t => t.Id == tf.Id).FilesDone < 5)
+        {
+            Assert.True(DateTime.UtcNow < limit, "El destino no pausado no terminó a tiempo.");
             await Task.Delay(20, Ct);
+        }
         Assert.False(job.Completion.IsCompleted);
         Assert.Equal(0, engine.GetSnapshot().Targets.Single(t => t.Id == ts.Id).FilesDone);
         Assert.Equal(0, engine.GetSnapshot().Targets.Single(t => t.Id == ti.Id).FilesDone);
@@ -260,7 +267,7 @@ public sealed class CopyTests
         // Un directorio con el nombre del fichero final impide renombrar el .xpart.
         dst.Sub("Show/T01/E02.mkv");
 
-        await using var engine = CopyEngine.Create();
+        await using var engine = CopyEngine.Create(WithEmptyFiles);
         var events = new List<CopyEvent>();
         var listening = new TaskCompletionSource();
         var listener = Task.Run(async () =>
