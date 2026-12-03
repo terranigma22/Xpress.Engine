@@ -102,7 +102,7 @@ internal sealed class IsolatedWorker
             source = File.OpenHandle(file.FullPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
             _engine.EnsureMarker(t.Target);   // marca de sesión antes de escribir nada
-            writer = FileWriter.Open(t);
+            writer = FileWriter.Open(t, partial => _engine.NoteLeftover(t, partial));
             _engine.OnStarted(t);
 
             writeTask = WriteAsync(t, writer, channel.Reader, cts);
@@ -143,7 +143,7 @@ internal sealed class IsolatedWorker
             catch (Exception we) when (we is not OperationCanceledException) { writeFailure = we; }
             catch (OperationCanceledException) { /* el escritor se detuvo por la cancelación de arriba */ }
             while (channel.Reader.TryRead(out var block)) block.Release();
-            if (writer is not null) _engine.NoteLeftover(t, writer.Abort());
+            if (writer is not null) _engine.NoteLeftover(t, writer, writer.Abort());
 
             if (t.IsCancelled || engineToken.IsCancellationRequested) _engine.OnCancelled(t);
             else _engine.OnAttemptFailed(t, writeFailure ?? e);

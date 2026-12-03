@@ -20,26 +20,41 @@ internal static partial class Unbuffered
     /// <summary>Abre (crea o trunca) el fichero para escribir sin caché.</summary>
     public static SafeFileHandle Open(string path, long length)
     {
+        // El tamaño se fija con SetLength, como el Copier (ver FileWriter): nunca preasignación.
         if (OperatingSystem.IsWindows())
-            return File.OpenHandle(path, FileMode.Create, FileAccess.Write, FileShare.None,
-                FileOptions.Asynchronous | WindowsNoBuffering, preallocationSize: RoundUp(length));
+            return WithLength(File.OpenHandle(path, FileMode.Create, FileAccess.Write, FileShare.None,
+                FileOptions.Asynchronous | WindowsNoBuffering), RoundUp(length));
 
         if (OperatingSystem.IsLinux())
         {
             var fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | ODirect, 0b110_100_100);   // 0644
             if (fd < 0) throw new IOException($"No se pudo abrir sin caché '{path}' (errno {Marshal.GetLastPInvokeError()}).");
-            return new SafeFileHandle(fd, ownsHandle: true);
+            return WithLength(new SafeFileHandle(fd, ownsHandle: true), RoundUp(length));
         }
 
         // macOS: F_NOCACHE. No exige alineación, pero se escribe igual de alineado.
-        var handle = File.OpenHandle(path, FileMode.Create, FileAccess.Write, FileShare.None,
-            FileOptions.Asynchronous, preallocationSize: length);
+        var handle = WithLength(File.OpenHandle(path, FileMode.Create, FileAccess.Write, FileShare.None,
+            FileOptions.Asynchronous), RoundUp(length));
         if (OperatingSystem.IsMacOS() && fcntl((int)handle.DangerousGetHandle(), FNoCache, 1) < 0)
         {
             handle.Dispose();
             throw new IOException($"No se pudo desactivar la caché en '{path}' (errno {Marshal.GetLastPInvokeError()}).");
         }
         return handle;
+    }
+
+    private static SafeFileHandle WithLength(SafeFileHandle handle, long length)
+    {
+        try
+        {
+            RandomAccess.SetLength(handle, length);
+            return handle;
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Recorta al tamaño real lo que se escribió rellenado hasta la alineación.</summary>

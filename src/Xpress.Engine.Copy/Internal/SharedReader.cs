@@ -330,7 +330,7 @@ internal sealed class SharedReader
             lane.Stage = "escribiendo";
 
             _engine.EnsureMarker(t.Target);   // marca de sesión antes de escribir nada
-            lane.Writer = FileWriter.Open(t);
+            lane.Writer = FileWriter.Open(t, partial => _engine.NoteLeftover(t, partial));
             _engine.OnStarted(t);
 
             await foreach (var block in lane.Channel.Reader.ReadAllAsync(lane.Token).ConfigureAwait(false))
@@ -364,7 +364,7 @@ internal sealed class SharedReader
             // Primero se cierra la cola (lo que el lector publique después se suelta allí) y luego se vacía.
             lane.Channel.Writer.TryComplete();
             while (lane.Channel.Reader.TryRead(out var block)) Release(lane, block);
-            if (lane.Writer is { } writer) _engine.NoteLeftover(t, writer.Abort());
+            if (lane.Writer is { } writer) _engine.NoteLeftover(t, writer, writer.Abort());
 
             if (lane.IsDetached) _engine.Requeue(t, "Destino pausado: se copiará entero al continuar.");
             else if (t.IsCancelled || lane.EngineToken.IsCancellationRequested) _engine.OnCancelled(t);

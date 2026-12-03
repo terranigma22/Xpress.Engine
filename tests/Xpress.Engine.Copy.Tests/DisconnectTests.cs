@@ -162,6 +162,29 @@ public sealed class DisconnectTests
         Assert.Contains(log.Of<FileRequeued>(), r => r.Reason.Contains("vuelve a copiar"));
     }
 
+    /// <summary>
+    /// Al sacar un dispositivo mientras se escribe, el .xpart puede quedar dañado («dañado o
+    /// ilegible») y no se puede volver a abrir. La copia no puede depender de él: usa otro parcial.
+    /// </summary>
+    [Fact]
+    public async Task A_damaged_partial_from_an_earlier_attempt_does_not_block_the_copy()
+    {
+        using var src = new TempDir("src");
+        using var b = new TempDir("b");
+        var show = MakeShow(src, files: 3);
+        // Un «parcial» que no se puede abrir para escribir (aquí, un directorio con su nombre).
+        b.Sub("Show/e1.bin.xpart");
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        await using var log = await EventLog.StartAsync(engine);
+        var tb = engine.AddTarget(b.Path);
+
+        Assert.Equal(new JobResult(3, 0, 0, 0), await engine.Copy([show], [tb]).Completion.WaitAsync(Timeout, Ct));
+        Assertions.SameFile(Path.Combine(show, "e1.bin"), Path.Combine(b.Path, "Show", "e1.bin"));
+        Assertions.NoPartials(b.Path);
+        Assert.Empty(log.Of<FileRetrying>());
+    }
+
     [Fact]
     public async Task A_definitive_error_is_not_retried_when_the_device_comes_back()
     {

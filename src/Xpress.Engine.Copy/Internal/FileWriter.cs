@@ -33,7 +33,14 @@ internal sealed class FileWriter
         _aligned = unbuffered ? new AlignedBuffer() : null;
     }
 
-    public static FileWriter Open(Transfer transfer)
+    /// <summary>El parcial en el que escribe.</summary>
+    public string PartialPath => _partial;
+
+    /// <param name="transfer">El fichero y su destino.</param>
+    /// <param name="abandoned">
+    /// Si el parcial de siempre no se puede abrir, se le pasa su ruta y se escribe en otro.
+    /// </param>
+    public static FileWriter Open(Transfer transfer, Action<string>? abandoned = null)
     {
         var destination = transfer.DestinationPath;
         // Nunca se crea la raíz del destino: si no existe, el dispositivo no está (desconexión).
@@ -41,12 +48,41 @@ internal sealed class FileWriter
             throw new DirectoryNotFoundException($"El destino '{transfer.Target.Root}' no está disponible.");
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var partial = destination + PartialExtension;
+        try
+        {
+            return OpenPartial(transfer, partial, destination);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException && Errors.Permanent(e) is null)
+        {
+            // El parcial de un intento anterior puede haber quedado dañado (el dispositivo se sacó
+            // mientras se escribía: «dañado o ilegible») o retenido. Nunca hace falta: se escribe
+            // en otro parcial y aquel se borra cuando se pueda.
+            if (!File.Exists(partial) && !Directory.Exists(partial)) throw;
+            abandoned?.Invoke(partial);
+            var other = $"{destination}.{Guid.NewGuid().ToString("N")[..8]}{PartialExtension}";
+            return OpenPartial(transfer, other, destination);
+        }
+    }
 
+    private static FileWriter OpenPartial(Transfer transfer, string partial, string destination)
+    {
         if (transfer.Target.Config.WriteMode == WriteMode.Unbuffered)
             return new FileWriter(Unbuffered.Open(partial, transfer.File.Length), partial, destination, unbuffered: true);
 
-        var handle = File.OpenHandle(partial, FileMode.Create, FileAccess.Write, FileShare.None,
-            FileOptions.Asynchronous, preallocationSize: transfer.File.Length);
+        var handle = File.OpenHandle(partial, FileMode.Create, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
+        try
+        {
+            // Como el Copier: el fichero tiene su tamaño final desde el principio (SetLength). La
+            // preasignación de .NET reserva espacio más allá del final del fichero y, si se saca
+            // una memoria FAT32/exFAT a mitad de copia, deja el fichero «dañado o ilegible» hasta
+            // pasar chkdsk. Con el tamaño fijado, el sistema de ficheros queda coherente.
+            RandomAccess.SetLength(handle, transfer.File.Length);
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
         return new FileWriter(handle, partial, destination, unbuffered: false);
     }
 

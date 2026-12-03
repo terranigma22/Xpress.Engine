@@ -518,6 +518,7 @@ public sealed class CopyEngine : IAsyncDisposable
         if (!idle) return;
         // Era lo último de este dispositivo: se quita su marca ANTES de dar el trabajo por terminado,
         // así nunca queda en la memoria del cliente aunque la retire en cuanto termina.
+        CleanLeftovers(t.Target);   // parciales viejos (dañados o sin borrar): se intenta otra vez
         SyncMarker(t.Target);
         lock (Sync) t.Job.TryFinish(_hub);
     }
@@ -737,10 +738,15 @@ public sealed class CopyEngine : IAsyncDisposable
     }
 
     /// <summary>Un parcial no se pudo borrar (el dispositivo no estaba): se borra al volver. Bajo <see cref="Sync"/> o fuera.</summary>
-    internal void NoteLeftover(Transfer t, bool deleted)
+    internal void NoteLeftover(Transfer t, FileWriter writer, bool deleted)
     {
-        if (deleted) return;
-        lock (Sync) t.Target.Leftovers.Add(Path.GetRelativePath(t.Target.Root, t.DestinationPath) + FileWriter.PartialExtension);
+        if (!deleted) NoteLeftover(t, writer.PartialPath);
+    }
+
+    /// <summary>Un parcial que quedó en el dispositivo (dañado, retenido o sin borrar): se intenta borrar al volver y al terminar.</summary>
+    internal void NoteLeftover(Transfer t, string partial)
+    {
+        lock (Sync) t.Target.Leftovers.Add(Path.GetRelativePath(t.Target.Root, partial));
     }
 
     /// <summary>Borra los parciales que quedaron en el dispositivo y que ya nadie está escribiendo. Nunca lanza.</summary>
