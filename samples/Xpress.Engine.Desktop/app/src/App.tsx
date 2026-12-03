@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, formatBytes, type AppSettings, type Device, type FeedItem, type Snapshot } from './api';
+import { api, formatBytes, type AppSettings, type Device, type FeedItem, type SessionView, type Snapshot } from './api';
 import { Icon } from './icons';
 import { Confirm } from './Confirm';
 import { FilterSelect } from './FilterSelect';
@@ -13,6 +13,7 @@ import { LogView } from './views/LogView';
 import { SettingsView } from './views/SettingsView';
 import { KindMenuItems } from './KindMenu';
 import { ReaderList } from './ReaderList';
+import { RecoveryBar } from './Recovery';
 import { TileGrid } from './views/TileGrid';
 
 type Action = 'pause' | 'resume' | 'cancel' | 'priority' | 'retry';
@@ -63,6 +64,8 @@ export default function App() {
   const [drag, setDrag] = useState<{ over?: number } | null>(null);
   const [error, setError] = useState<string>();
   const [ask, setAsk] = useState<{ ids: number[] } | null>(null);
+  const [recovery, setRecovery] = useState<SessionView>();
+  const [sessions, setSessions] = useState<SessionView[]>([]);
   const lastSeq = useRef(0);
 
   useEffect(() => {
@@ -87,6 +90,19 @@ export default function App() {
     void load();
     return () => { alive = false; clearTimeout(timer); };
   }, []);
+  // La copia sin terminar de la vez anterior, también hasta conseguir respuesta del servidor.
+  useEffect(() => {
+    let alive = true;
+    let timer: number | undefined;
+    const load = () => api.recovery()
+      .then(r => { if (alive) setRecovery(r); })
+      .catch(() => { if (alive) timer = window.setTimeout(load, 1000); });
+    void load();
+    return () => { alive = false; clearTimeout(timer); };
+  }, []);
+  const loadSessions = useCallback(() => { api.sessions().then(setSessions).catch(() => { /* sin servidor aún */ }); }, []);
+  useEffect(loadSessions, [loadSessions]);
+  const afterRecovery = () => { setRecovery(undefined); loadSessions(); };
   useEffect(() => { onlyNextRef.current = onlyNext; }, [onlyNext]);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => { altRef.current = e.altKey; };
@@ -197,7 +213,7 @@ export default function App() {
   const dropText = onlyNext ? `${dropLabel} · solo ficheros` : dropLabel;
   const badCount = feed.filter(f => f.level === 'bad').length;
   const newBad = page === 'log' ? 0 : Math.max(0, badCount - seenBad);
-  const goTo = (p: Page) => { setPage(p); if (p === 'log') setSeenBad(badCount); };
+  const goTo = (p: Page) => { setPage(p); if (p === 'log') { setSeenBad(badCount); loadSessions(); } };
   const allPaused = chosen.length > 0 && chosen.every(t => t.isPaused);
   const scope = chosen.length === 0 ? 'todo' : chosen.length === 1 ? deviceName(chosen[0]) : `${chosen.length} seleccionados`;
 
@@ -234,6 +250,7 @@ export default function App() {
       </nav>
 
       <div className="main">
+        <div className="rslot">{recovery && <RecoveryBar recovery={recovery} onDone={afterRecovery} fail={fail} />}</div>
         {page === 'targets' && <>
           <header className="counters">
             <span className="chip total" data-tip="Copiado en esta sesión"><b>{formatBytes(snapshot?.sessionBytes ?? 0)}</b></span>
@@ -271,7 +288,7 @@ export default function App() {
             )}
           </main>
         </>}
-        {page === 'log' && <main className="list"><LogView feed={feed} /></main>}
+        {page === 'log' && <main className="list"><LogView feed={feed} sessions={sessions} onSessionsChange={loadSessions} fail={fail} /></main>}
         {page === 'config' && <main className="list"><ConfigView settings={settings} onSave={saveSettings} /></main>}
         {page === 'settings' && <main className="list"><SettingsView devices={devices ?? []} fail={fail} /></main>}
 

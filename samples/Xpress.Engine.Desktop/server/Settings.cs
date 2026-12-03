@@ -73,6 +73,9 @@ public sealed class Settings
         ? custom
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Xpress Copy", "settings.json");
 
+    /// <summary>Carpeta de datos de la app (ajustes, diario de la sesión y sesiones guardadas).</summary>
+    public static string DataDir => Path.GetDirectoryName(Path.GetFullPath(FilePath))!;
+
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     public static Settings Load()

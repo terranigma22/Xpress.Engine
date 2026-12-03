@@ -1,10 +1,17 @@
-import type { FeedItem } from '../api';
+import type { FeedItem, SessionView } from '../api';
+import { SavedSessions } from '../Recovery';
 
-/** Lo que va pasando, lo más reciente arriba. */
-export function LogView({ feed }: { feed: FeedItem[] }) {
+/** Las sesiones guardadas (si hay) y lo que va pasando, lo más reciente arriba. */
+export function LogView({ feed, sessions, onSessionsChange, fail }: {
+  feed: FeedItem[];
+  sessions: SessionView[];
+  onSessionsChange: () => void;
+  fail: (e: unknown) => void;
+}) {
   return (
     <div className="page">
-      <h2>Registro</h2>
+      <SavedSessions sessions={sessions} onChange={onSessionsChange} fail={fail} />
+      <h2 className={sessions.length > 0 ? 'sp' : undefined}>Registro</h2>
       {feed.length === 0 && <p className="mute">Nada todavía.</p>}
       <div className="loglist">
         {feed.map(f => (

@@ -66,6 +66,14 @@ public sealed record EngineOptions
     /// lectura que ya van a hacer otros, en vez de esperar a que se le vuelva a leer el fichero.
     /// </summary>
     public long ExtraRam { get; init; } = 256L * 1024 * 1024;
+
+    /// <summary>
+    /// Diario de la sesión (<see cref="JournalSession"/>): si se indica, el engine guarda ahí lo que
+    /// le queda por copiar cada vez que cambia (con un segundo de margen) y al cerrarse. Sin trabajo
+    /// pendiente, lo borra. Tras un apagón, se lee con <see cref="JournalSession.Read"/> y se
+    /// continúa con <see cref="CopyEngine.Restore"/>. Por defecto, ninguno.
+    /// </summary>
+    public string? JournalPath { get; init; }
 }
 
 /// <summary>Cómo lee un destino: compartiendo el lector del origen o con un lector propio.</summary>

@@ -19,7 +19,9 @@
         "minHeight": 300,
         "resizable": true,
         "fullscreen": false,
-        "dragDropEnabled": true
+        "dragDropEnabled": true,
+        "center": true,
+        "visible": false
       }
     ],
     "security": {

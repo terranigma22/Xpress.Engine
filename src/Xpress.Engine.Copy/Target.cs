@@ -15,8 +15,9 @@ public sealed class Target
     private volatile string _root;
     private volatile bool _connected = true;
 
-    internal Target(CopyEngine engine, int id, string root, TargetConfig config, DeviceIdentity identity)
+    internal Target(CopyEngine engine, int id, string root, TargetConfig config, DeviceIdentity identity, Guid? sessionId = null)
     {
+        SessionId = sessionId ?? Guid.NewGuid();
         _engine = engine;
         Id = id;
         _root = root;
@@ -36,7 +37,7 @@ public sealed class Target
     public DeviceIdentity Identity { get; }
 
     /// <summary>Id único de la sesión de este destino. Es el que se escribe en la marca del dispositivo.</summary>
-    public Guid SessionId { get; } = Guid.NewGuid();
+    public Guid SessionId { get; }
 
     /// <summary>False mientras el dispositivo está desconectado: su trabajo espera, sin gastar reintentos.</summary>
     public bool IsConnected => _connected;

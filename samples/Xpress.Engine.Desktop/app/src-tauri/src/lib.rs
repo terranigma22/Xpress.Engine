@@ -1,7 +1,10 @@
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::sync::Mutex;
-use tauri::{Manager, RunEvent};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+use serde::{Deserialize, Serialize};
+use tauri::{Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewWindow, WindowEvent};
 
 /// El proceso .NET con el engine. La app lo arranca al abrirse y lo cierra al salir.
 struct Server(Mutex<Option<Child>>);
@@ -49,10 +52,131 @@ fn start_server() -> Option<Child> {
     }
 }
 
+// ───────── ventana: posición y tamaño, como el Copier ─────────
+
+/// Posición y tamaño de la ventana (en píxeles de pantalla) y si estaba maximizada.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+struct WindowState {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    maximized: bool,
+}
+
+/// El último estado visto (sin maximizar) y un contador para guardar con retardo.
+struct WindowMemory {
+    state: Mutex<Option<WindowState>>,
+    changes: AtomicU64,
+}
+
+/// Cuánto tiene que quedar visible en algún monitor para usar la posición guardada, como el Copier.
+const VISIBLE_MARGIN: i32 = 40;
+
+fn window_file(window: &WebviewWindow) -> Option<PathBuf> {
+    window.app_handle().path().app_data_dir().ok().map(|dir| dir.join("window.json"))
+}
+
+fn load_window_state(window: &WebviewWindow) -> Option<WindowState> {
+    let text = std::fs::read_to_string(window_file(window)?).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Escritura atómica: un fichero temporal y renombrar. Un apagón nunca lo deja a medias.
+fn save_window_state(window: &WebviewWindow, state: &WindowState) {
+    let Some(path) = window_file(window) else { return };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let Ok(text) = serde_json::to_string(state) else { return };
+    let temp = path.with_extension("json.tmp");
+    if std::fs::write(&temp, text).is_ok() {
+        let _ = std::fs::rename(&temp, &path);
+    }
+}
+
+/// ¿Queda al menos un trozo de la ventana visible en algún monitor? (Si se desconectó el monitor donde estaba, no.)
+fn is_on_screen(window: &WebviewWindow, state: &WindowState) -> bool {
+    let Ok(monitors) = window.available_monitors() else { return false };
+    monitors.iter().any(|m| {
+        let (mx, my) = (m.position().x, m.position().y);
+        let (mw, mh) = (m.size().width as i32, m.size().height as i32);
+        let left = state.x.max(mx);
+        let right = (state.x + state.width as i32).min(mx + mw);
+        let top = state.y.max(my);
+        let bottom = (state.y + state.height as i32).min(my + mh);
+        right - left >= VISIBLE_MARGIN && bottom - top >= VISIBLE_MARGIN
+    })
+}
+
+/// Al abrir: la posición y el tamaño de la última vez si caben en pantalla; si no, centrada con el tamaño por defecto.
+fn restore_window(window: &WebviewWindow) {
+    if let Some(state) = load_window_state(window) {
+        if is_on_screen(window, &state) {
+            let _ = window.set_size(PhysicalSize::new(state.width, state.height));
+            let _ = window.set_position(PhysicalPosition::new(state.x, state.y));
+            if state.maximized {
+                let _ = window.maximize();
+            }
+        } else {
+            let _ = window.center();
+        }
+        *window.state::<WindowMemory>().state.lock().unwrap() = Some(state);
+    }
+    let _ = window.show();
+}
+
+/// Lo que se ve ahora. Maximizada o minimizada se conserva la posición normal de antes.
+fn current_state(window: &WebviewWindow, previous: Option<WindowState>) -> Option<WindowState> {
+    if window.is_minimized().unwrap_or(false) {
+        return previous;
+    }
+    let maximized = window.is_maximized().unwrap_or(false);
+    if maximized {
+        return previous.map(|p| WindowState { maximized: true, ..p });
+    }
+    let position = window.outer_position().ok()?;
+    let size = window.inner_size().ok()?;
+    Some(WindowState { x: position.x, y: position.y, width: size.width, height: size.height, maximized: false })
+}
+
+/// Al mover o redimensionar: se guarda medio segundo después del último cambio.
+fn remember_window(window: &WebviewWindow) {
+    let memory = window.state::<WindowMemory>();
+    let previous = *memory.state.lock().unwrap();
+    let Some(state) = current_state(window, previous) else { return };
+    *memory.state.lock().unwrap() = Some(state);
+    let change = memory.changes.fetch_add(1, Ordering::SeqCst) + 1;
+    let window = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        let memory = window.state::<WindowMemory>();
+        if memory.changes.load(Ordering::SeqCst) == change {
+            if let Some(state) = *memory.state.lock().unwrap() {
+                save_window_state(&window, &state);
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(Server(Mutex::new(None)))
+        .manage(WindowMemory { state: Mutex::new(None), changes: AtomicU64::new(0) })
+        .on_window_event(|window, event| {
+            let Some(window) = window.app_handle().get_webview_window(window.label()) else { return };
+            match event {
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) => remember_window(&window),
+                WindowEvent::CloseRequested { .. } => {
+                    let previous = *window.state::<WindowMemory>().state.lock().unwrap();
+                    if let Some(state) = current_state(&window, previous) {
+                        save_window_state(&window, &state);
+                    }
+                }
+                _ => {}
+            }
+        })
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -62,6 +186,9 @@ pub fn run() {
                 )?;
             }
             *app.state::<Server>().0.lock().unwrap() = start_server();
+            if let Some(window) = app.get_webview_window("main") {
+                restore_window(&window);
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

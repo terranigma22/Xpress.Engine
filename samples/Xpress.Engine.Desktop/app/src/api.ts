@@ -124,6 +124,22 @@ export interface FeedItem {
   text: string;
 }
 
+/** Una copia sin terminar (de la vez anterior) o una sesión guardada con nombre. */
+export interface SessionView {
+  /** Solo en las guardadas. */
+  name?: string;
+  savedAt: string;
+  devices: { root: string; name: string; files: number; bytes: number }[];
+  files: number;
+  bytes: number;
+}
+
+/** Error de la API con su código (409: ya existe). */
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(BASE + path, {
     ...init,
@@ -131,7 +147,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(body?.error ?? `Error ${response.status}`);
+    throw new ApiError(body?.error ?? `Error ${response.status}`, response.status);
   }
   const text = await response.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -154,6 +170,15 @@ export const api = {
     call<void>(`/targets/${id}/${action}`, { method: 'POST', body: JSON.stringify({ delta: delta ?? 1 }) }),
   pauseAll: () => call<void>('/pause-all', { method: 'POST' }),
   resumeAll: () => call<void>('/resume-all', { method: 'POST' }),
+  /** La copia sin terminar de la vez anterior (apagón, cierre), si la hay. */
+  recovery: () => call<SessionView | undefined>('/recovery'),
+  continueRecovery: () => call<void>('/recovery/continue', { method: 'POST' }),
+  discardRecovery: () => call<void>('/recovery/discard', { method: 'POST' }),
+  saveRecovery: (name: string, replace = false) =>
+    call<void>('/recovery/save', { method: 'POST', body: JSON.stringify({ name, replace }) }),
+  sessions: () => call<SessionView[]>('/sessions'),
+  loadSession: (name: string) => call<void>(`/sessions/${encodeURIComponent(name)}/load`, { method: 'POST' }),
+  deleteSession: (name: string) => call<void>(`/sessions/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean) =>
     call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles }) }),
 };
@@ -188,4 +213,9 @@ export function formatClock(seconds?: number): string {
   if (seconds == null) return '—';
   const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
   return [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
+}
+
+/** Fecha corta y legible: «3 dic, 14:05». */
+export function formatWhen(iso: string): string {
+  return new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }

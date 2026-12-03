@@ -1,0 +1,108 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Xpress.Engine.Copy;
+
+/// <summary>
+/// Diario de la sesión: lo que el engine aún tiene por copiar, por destino. Lo escribe el propio
+/// engine (<see cref="EngineOptions.JournalPath"/>) para recuperar el trabajo si se va la luz o se
+/// apaga el equipo a mitad de copia. Con <see cref="CopyEngine.Restore"/> se continúa.
+/// También sirve para guardar una sesión con nombre y cargarla más tarde, como el Copier.
+/// </summary>
+/// <param name="SavedUtc">Cuándo se escribió.</param>
+/// <param name="Targets">Los destinos con trabajo pendiente o ficheros con errores.</param>
+public sealed record JournalSession(DateTime SavedUtc, IReadOnlyList<JournalTarget> Targets)
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    /// <summary>Ficheros sin copiar (pendientes y con errores) de todos los destinos.</summary>
+    [JsonIgnore]
+    public int Files => Targets.Sum(t => t.Pending.Count + t.Failed.Count);
+
+    /// <summary>Bytes sin copiar de todos los destinos.</summary>
+    [JsonIgnore]
+    public long Bytes => Targets.Sum(t => t.Pending.Sum(f => f.Length) + t.Failed.Sum(f => f.Length));
+
+    /// <summary>Lee un diario. Null si no existe o está dañado (nunca lanza por eso).</summary>
+    public static JournalSession? Read(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            using var stream = File.OpenRead(path);
+            var session = JsonSerializer.Deserialize<JournalSession>(stream, Json);
+            return session?.Targets is { } targets && targets.All(t => t is { Root: not null, Pending: not null, Failed: not null, Delivered: not null, Config: not null })
+                ? session
+                : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Escribe el diario de forma atómica (fichero temporal volcado al disco y renombrado): un
+    /// apagón a mitad deja el anterior entero, nunca uno a medias.
+    /// </summary>
+    public void Write(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        var temp = path + ".tmp";
+        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            JsonSerializer.Serialize(stream, this, Json);
+            stream.Flush(flushToDisk: true);
+        }
+        File.Move(temp, path, overwrite: true);
+    }
+}
+
+/// <summary>Un destino del diario: su sesión, su dispositivo, lo entregado y lo que le falta.</summary>
+/// <param name="SessionId">El de su marca en el dispositivo: así se reconoce al volver.</param>
+/// <param name="Root">Dónde estaba.</param>
+/// <param name="Identity">Los datos del dispositivo que dio el cliente.</param>
+/// <param name="Config">Cómo lee y escribe.</param>
+/// <param name="MarkerFailed">El dispositivo no admitió la marca: se reconoce por sus ficheros.</param>
+/// <param name="Delivered">Lo ya entregado en la sesión (base de estadísticas y cobros).</param>
+/// <param name="Pending">Lo que falta por copiar.</param>
+/// <param name="Failed">Lo que falló por un error definitivo («Copiar ficheros con errores» lo vuelve a intentar).</param>
+public sealed record JournalTarget(
+    Guid SessionId,
+    string Root,
+    IReadOnlyDictionary<string, string> Identity,
+    JournalConfig Config,
+    bool MarkerFailed,
+    IReadOnlyList<DeliveredFile> Delivered,
+    IReadOnlyList<JournalFile> Pending,
+    IReadOnlyList<JournalFile> Failed)
+{
+    internal TargetConfig ToConfig() => new()
+    {
+        Read = Config.Isolated ? new IsolatedRead(Config.Chunk ?? 2.MB(), Config.MaxRam ?? 200.MB()) : new SharedRead(Config.MaxRam),
+        WriteMode = Config.WriteMode,
+        Verify = Config.Verify,
+        SessionMarker = Config.SessionMarker,
+    };
+}
+
+/// <summary>La configuración de un destino, tal cual se guarda.</summary>
+public sealed record JournalConfig(bool Isolated, long? Chunk, long? MaxRam, WriteMode WriteMode, VerifyMode Verify, bool SessionMarker)
+{
+    internal static JournalConfig Of(TargetConfig config) => config.Read switch
+    {
+        IsolatedRead i => new(true, i.Chunk, i.MaxRam, config.WriteMode, config.Verify, config.SessionMarker),
+        SharedRead s => new(false, null, s.MaxRam, config.WriteMode, config.Verify, config.SessionMarker),
+        _ => new(false, null, null, config.WriteMode, config.Verify, config.SessionMarker),
+    };
+}
+
+/// <summary>Un fichero por copiar: de dónde viene y dónde va dentro del destino.</summary>
+/// <param name="Source">Ruta completa del origen.</param>
+/// <param name="Length">Tamaño del origen cuando se tiró.</param>
+/// <param name="LastWriteUtc">Fecha del origen cuando se tiró.</param>
+/// <param name="Destination">Ruta dentro del destino (ya con su estructura).</param>
+public sealed record JournalFile(string Source, long Length, DateTime LastWriteUtc, string Destination);

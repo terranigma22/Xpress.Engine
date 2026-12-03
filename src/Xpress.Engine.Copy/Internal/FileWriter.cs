@@ -113,7 +113,9 @@ internal sealed class FileWriter
     /// <summary>Cierra, verifica, pone la fecha original y renombra al nombre final.</summary>
     public void Complete(Transfer transfer)
     {
-        if (_aligned is null && FlushEvery > 0 && _unflushed > 0) RandomAccess.FlushToDisk(_handle);
+        // Al disco antes de renombrar: un fichero con su nombre final está completo también tras un
+        // apagón (con búfer, Windows podía tener aún parte en su caché).
+        RandomAccess.FlushToDisk(_handle);
         Close();
         // Sin caché, el último bloque se escribió rellenado hasta la alineación: se deja en su tamaño real.
         if (_aligned is not null) Unbuffered.Trim(_partial, transfer.File.Length);

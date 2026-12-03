@@ -27,7 +27,11 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(policy => policy
         || origin.StartsWith("tauri://", StringComparison.Ordinal)
         || origin.StartsWith("http://tauri.localhost", StringComparison.Ordinal))
     .AllowAnyHeader().AllowAnyMethod()));
-builder.Services.AddSingleton(_ => CopyEngine.Create());
+// La copia sin terminar de la vez anterior (apagón, cierre) se aparta antes de que el engine
+// empiece su propio diario: el operador decide si continuarla, guardarla o descartarla.
+var sessions = new Sessions(Settings.DataDir);
+sessions.TakePrevious();
+builder.Services.AddSingleton(_ => CopyEngine.Create(new EngineOptions { JournalPath = sessions.JournalPath }));
 builder.Services.AddSingleton<EventFeed>();
 builder.Services.AddSingleton(_ => Settings.Load());
 builder.Services.AddSingleton<AutoAttach>();
@@ -234,6 +238,73 @@ app.MapGet("/api/snapshot", () =>
 
 app.MapGet("/api/events", (long? after) => feed.Since(after ?? 0));
 
+// ── Copia sin terminar (apagón, cierre) y sesiones guardadas ──
+
+SessionView ViewOf(string? name, JournalSession session) => new(name, session.SavedUtc,
+    [.. session.Targets.Select(t => new SessionDeviceView(t.Root, NameOf(t.Root), t.Pending.Count + t.Failed.Count,
+        t.Pending.Sum(f => f.Length) + t.Failed.Sum(f => f.Length)))],
+    session.Files, session.Bytes);
+
+// Continúa una sesión: cada dispositivo espera desconectado y sigue solo en cuanto se conecta.
+IResult Continue(JournalSession session, string what)
+{
+    try
+    {
+        var job = engine.Restore(session);
+        if (job is not null) lock (jobs) jobs.Add(job);
+        feed.Note($"{what}: {session.Files} fichero{(session.Files == 1 ? "" : "s")} en {session.Targets.Count} dispositivo{(session.Targets.Count == 1 ? "" : "s")}; cada uno sigue al conectarlo", "acc");
+        return Results.Ok();
+    }
+    catch (ArgumentException e)
+    {
+        return Results.BadRequest(new { error = $"No se puede continuar esa sesión: {e.Message}" });
+    }
+}
+
+app.MapGet("/api/recovery", () => sessions.Recovery() is { } r ? Results.Ok(ViewOf(null, r)) : Results.NoContent());
+
+app.MapPost("/api/recovery/continue", () =>
+{
+    if (sessions.Recovery() is not { } r) return Results.BadRequest(new { error = "No hay ninguna copia sin terminar." });
+    var result = Continue(r, "Copia sin terminar retomada");
+    if (result is Microsoft.AspNetCore.Http.HttpResults.Ok) sessions.DiscardRecovery();
+    return result;
+});
+
+app.MapPost("/api/recovery/discard", () =>
+{
+    sessions.DiscardRecovery();
+    feed.Note("Copia sin terminar descartada", "warn");
+    return Results.Ok();
+});
+
+app.MapPost("/api/recovery/save", (SaveSessionRequest request) =>
+{
+    var error = sessions.SaveRecovery(request.Name, request.Replace ?? false);
+    if (error == "exists") return Results.Conflict(new { error = "Ya hay una sesión guardada con ese nombre." });
+    if (error is not null) return Results.BadRequest(new { error });
+    feed.Note($"Copia sin terminar guardada como «{request.Name!.Trim()}»", "acc");
+    return Results.Ok();
+});
+
+app.MapGet("/api/sessions", () => sessions.Saved().Select(s => ViewOf(s.Name, s.Session)));
+
+// Cargar una sesión guardada: se continúa y deja de estar en la lista (ahora es trabajo en curso).
+app.MapPost("/api/sessions/{name}/load", (string name) =>
+{
+    if (sessions.Load(name) is not { } session) return Results.NotFound(new { error = "Esa sesión ya no existe." });
+    var result = Continue(session, $"Sesión «{name}» cargada");
+    if (result is Microsoft.AspNetCore.Http.HttpResults.Ok) sessions.Delete(name);
+    return result;
+});
+
+app.MapDelete("/api/sessions/{name}", (string name) =>
+{
+    if (!sessions.Delete(name)) return Results.NotFound(new { error = "Esa sesión ya no existe." });
+    feed.Note($"Sesión «{name}» borrada", "warn");
+    return Results.Ok();
+});
+
 app.Lifetime.ApplicationStopping.Register(() => engine.DisposeAsync().AsTask().GetAwaiter().GetResult());
 // Si la app que nos lanzó ya no existe (se cerró de golpe), el servidor se cierra: no deja el puerto ocupado.
 if (parent is int parentId)
@@ -302,3 +373,4 @@ internal sealed record DeviceKindRequest(string Id, string? Kind);
 
 internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles);
 internal sealed record PriorityRequest(int Delta);
+internal sealed record SaveSessionRequest(string? Name, bool? Replace);

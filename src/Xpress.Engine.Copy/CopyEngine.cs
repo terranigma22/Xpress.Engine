@@ -222,6 +222,8 @@ public sealed class CopyEngine : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (_shutdown.IsCancellationRequested) return;
+        // Lo pendiente queda en el diario tal cual antes de cerrar: al cerrar, todo se cancela.
+        SaveJournal(closing: true);
         await _shutdown.CancelAsync().ConfigureAwait(false);
         _plans.Writer.TryComplete();
 
@@ -421,6 +423,7 @@ public sealed class CopyEngine : IAsyncDisposable
             }
             job.EndPlan();
             job.TryFinish(_hub);
+            _journalDirty = true;
         }
         Kick();
     }
@@ -511,6 +514,7 @@ public sealed class CopyEngine : IAsyncDisposable
             sample.Add((Path.GetRelativePath(t.Target.Root, t.DestinationPath), t.File.Length));
             if (sample.Count > 20) sample.RemoveAt(0);
             Forget(t);
+            _journalDirty = true;
             _hub.Publish(new FileCompleted(t.Info, t.Repeat));
             idle = !t.Target.HasOpenWork;
             if (!idle) t.Job.TryFinish(_hub);
@@ -537,6 +541,7 @@ public sealed class CopyEngine : IAsyncDisposable
             t.Target.CancelledRecentBytes += t.File.Length;
             t.Job.Open--;
             Forget(t);
+            _journalDirty = true;
             _hub.Publish(new FileCancelled(t.Info));
             t.Job.TryFinish(_hub);
             if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
@@ -735,6 +740,7 @@ public sealed class CopyEngine : IAsyncDisposable
             _transfers[t.Id] = t;
             _activeDestinations[t.DestinationPath] = t;
             Enqueue(t);
+            _journalDirty = true;
             _hub.Publish(new FileRequeued(t.Info, all ? "Copiar ficheros con errores." : "Falló con el dispositivo: se vuelve a copiar."));
         }
     }
@@ -807,8 +813,10 @@ public sealed class CopyEngine : IAsyncDisposable
                 t.DestinationPath = moved;
             }
             target.SetRoot(newRoot);
+            _journalDirty = true;
         }
-        target.MarkerOnDisk = false;   // se reescribirá antes del próximo fichero
+        // Reconocido por su marca, la tiene; si no, se reescribirá antes del próximo fichero.
+        target.MarkerOnDisk = how == "marca";
         target.Offline = new CancellationTokenSource();   // la vieja no se libera: puede estar cancelándose
         target.SetConnected(true);
         _hub.Publish(new TargetReconnected(target.Id, oldRoot, newRoot, how));
@@ -819,6 +827,7 @@ public sealed class CopyEngine : IAsyncDisposable
     private void AfterReattach(Target target)
     {
         CleanLeftovers(target);
+        SkipRestoredDone(target);
         Kick();
     }
 
@@ -922,6 +931,9 @@ public sealed class CopyEngine : IAsyncDisposable
     /// <summary>Si el dispositivo ya no tiene trabajo, quita su marca. E/S fuera del candado del engine.</summary>
     private void SyncMarker(Target target)
     {
+        // Al cerrar el engine, lo que queda se cancela, pero sigue pendiente en el diario: la marca se
+        // queda para reconocer el dispositivo al continuar.
+        if (_shutdown.IsCancellationRequested) return;
         lock (target.MarkerLock)
         {
             bool open;
@@ -1186,6 +1198,7 @@ public sealed class CopyEngine : IAsyncDisposable
         t.Target.Failed.Add(t);
         if (countAsOpen) t.Job.Open--;
         Forget(t);
+        _journalDirty = true;
         _hub.Publish(new FileFailed(t.Info, reason));
         t.Job.TryFinish(_hub);
         if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
@@ -1225,6 +1238,8 @@ public sealed class CopyEngine : IAsyncDisposable
                 // Sin bloques en uso durante 2 s: se devuelve al sistema la RAM de la copia.
                 if (EngineRamInUse() > 0) idleSince = DateTime.UtcNow;
                 else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam()) BlockPool.ReleaseToSystem();
+
+                if (_journalDirty && DateTime.UtcNow - _journalWritten >= JournalDelay) SaveJournal();
 
                 List<ReaderStats> readerStats;
                 lock (Sync) readerStats = [.. _readerStats.Values];
@@ -1270,6 +1285,263 @@ public sealed class CopyEngine : IAsyncDisposable
         {
             lock (Sync) target.Probing = false;
         }
+    }
+
+    // ───────── diario de la sesión ─────────
+
+    private readonly Lock _journalLock = new();
+    private volatile bool _journalDirty;
+    private volatile bool _journalClosed;
+    private DateTime _journalWritten = DateTime.MinValue;
+
+    /// <summary>Margen entre escrituras del diario: con muchos ficheros pequeños no se escribe en cada uno.</summary>
+    internal TimeSpan JournalDelay { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>Lo que le queda a cada destino, para el diario. Null si no queda nada.</summary>
+    public JournalSession? GetJournal()
+    {
+        lock (Sync)
+        {
+            var targets = new List<JournalTarget>();
+            foreach (var target in _targets)
+            {
+                var open = _transfers.Values.Where(t => t.Target == target).Concat(target.Failed.Where(f => f.Transient))
+                    .OrderBy(t => t.Id).Select(FileOf).ToList();
+                var failed = target.Failed.Where(f => !f.Transient).OrderBy(t => t.Id).Select(FileOf).ToList();
+                if (open.Count + failed.Count == 0) continue;
+                targets.Add(new JournalTarget(target.SessionId, target.Root, target.Identity.Values, JournalConfig.Of(target.Config),
+                    target.MarkerFailed, [.. target.Delivered.Values], open, failed));
+            }
+            return targets.Count == 0 ? null : new JournalSession(DateTime.UtcNow, targets);
+        }
+
+        static JournalFile FileOf(Transfer t) =>
+            new(t.File.FullPath, t.File.Length, t.File.LastWriteUtc, Path.GetRelativePath(t.Target.Root, t.DestinationPath));
+    }
+
+    /// <summary>Escribe el diario (o lo borra si no queda nada). Nunca lanza: el diario no puede parar la copia.</summary>
+    private void SaveJournal(bool closing = false)
+    {
+        if (Options.JournalPath is not { } path) return;
+        lock (_journalLock)
+        {
+            if (_journalClosed) return;
+            if (closing) _journalClosed = true;
+            _journalDirty = false;
+            _journalWritten = DateTime.UtcNow;
+            try
+            {
+                var journal = GetJournal();
+                if (journal is null) File.Delete(path);
+                else journal.Write(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _journalDirty = true;   // se intenta de nuevo en el próximo margen
+            }
+        }
+    }
+
+    /// <summary>
+    /// Continúa una sesión de un diario (tras un apagón o una sesión guardada). Cada destino vuelve
+    /// con su misma sesión, lo entregado y su cola, y espera desconectado: en cuanto su dispositivo
+    /// aparece (con su marca), se reengancha solo. Si ese destino ya está en el engine, su cola se le
+    /// suma. Lo que ya está completo en el dispositivo no se vuelve a copiar.
+    /// Devuelve el trabajo con lo restaurado, o null si no había nada.
+    /// </summary>
+    public CopyJob? Restore(JournalSession session, CopyOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        options ??= new CopyOptions();
+        var mounts = VolumeOf is null ? Volumes.Mounts() : [];
+        string VolumeFor(string path) => VolumeOf?.Invoke(path) ?? Volumes.Of(path, mounts);
+
+        // Dónde está ahora cada dispositivo: su marca lo dice. Puede que el cliente ya lo registrara
+        // al arrancar como destino nuevo (vacío), en su ruta de antes o en otra.
+        List<string> roots;
+        lock (Sync) roots = [.. session.Targets.Select(e => NormalizeRoot(e.Root)), .. _targets.Where(IsEmptyConnected).Select(t => t.Root)];
+        var markers = roots.Distinct(Planner.PathComparer)
+            .Select(r => (Root: r, Marker: Directory.Exists(r) ? SessionMarker.Read(r) : null))
+            .Where(m => m.Marker is not null).ToList();
+        // Sin marca (terminó justo antes del apagón y la quitó): en su ruta, sin marca de otra sesión
+        // y con sus ficheros ya completos.
+        foreach (var entry in session.Targets)
+        {
+            var root = NormalizeRoot(entry.Root);
+            if (markers.Any(m => m.Marker == entry.SessionId) || !Directory.Exists(root) || SessionMarker.Read(root) is not null) continue;
+            var evidence = entry.Delivered.Any(d => IsComplete(new SourceFile(d.SourcePath, d.Length, d.SourceLastWriteUtc, "", null), Path.Combine(root, d.RelativePath)))
+                || entry.Pending.Any(f => IsComplete(new SourceFile(f.Source, f.Length, f.LastWriteUtc, "", null), Path.Combine(root, f.Destination)));
+            if (evidence) markers.Add((root, entry.SessionId));
+        }
+
+        // Lo que ya está completo en el dispositivo (se terminó justo antes del apagón, sin tiempo de
+        // anotarlo) no se vuelve a copiar. Se mira antes de encolar: un lector lo cogería al instante.
+        Dictionary<Guid, string> present;
+        lock (Sync) present = _targets.Where(t => t.IsConnected).ToDictionary(t => t.SessionId, t => t.Root);
+        var complete = new HashSet<(Guid, string)>();
+        foreach (var entry in session.Targets)
+        {
+            var root = present.GetValueOrDefault(entry.SessionId) ?? markers.FirstOrDefault(m => m.Marker == entry.SessionId).Root;
+            if (root is null) continue;
+            foreach (var f in entry.Pending)
+                if (IsComplete(new SourceFile(f.Source, f.Length, f.LastWriteUtc, "", null), Path.Combine(root, f.Destination)))
+                    complete.Add((entry.SessionId, f.Destination));
+        }
+
+        CopyJob job;
+        lock (Sync)
+        {
+            if (_shutdown.IsCancellationRequested) throw new ObjectDisposedException(nameof(CopyEngine));
+            var restored = new List<(JournalTarget Entry, Target Target)>();
+            foreach (var entry in session.Targets)
+            {
+                var root = NormalizeRoot(entry.Root);
+                var identity = new DeviceIdentity(entry.Identity);
+                var target = _targets.FirstOrDefault(t => t.SessionId == entry.SessionId);
+                if (target is null)
+                {
+                    var config = entry.ToConfig();
+                    Validate(config);
+                    // Con su marca a la vista, está conectado; el destino vacío que se registró ahí sobra.
+                    var found = markers.FirstOrDefault(m => m.Marker == entry.SessionId).Root;
+                    if (found is not null)
+                    {
+                        root = found;
+                        var empty = _targets.FirstOrDefault(t => Planner.PathComparer.Equals(t.Root, found) && IsEmptyConnected(t));
+                        if (empty is not null) _targets.Remove(empty);
+                    }
+                    target = new Target(this, ++_targetIds, root, config, identity, entry.SessionId)
+                    {
+                        MarkerFailed = entry.MarkerFailed,
+                        MarkerOnDisk = found is not null,   // su marca está ahí: se quita al terminar
+                    };
+                    target.SetConnected(found is not null);
+                    _targets.Add(target);
+                }
+                foreach (var d in entry.Delivered)
+                {
+                    if (!target.Delivered.TryAdd(d.RelativePath, d)) continue;
+                    target.FilesDone++;
+                    target.FilesTotal++;
+                    target.CompletedBytes += d.Length;
+                    target.TotalBytes += d.Length;
+                    target.CompletedSample.Add((d.RelativePath, d.Length));
+                }
+                if (target.CompletedSample.Count > 20) target.CompletedSample.RemoveRange(0, target.CompletedSample.Count - 20);
+                restored.Add((entry, target));
+            }
+
+            job = new CopyJob(this, Interlocked.Increment(ref _jobIds), [.. restored.Select(r => r.Target).Distinct()], options);
+            foreach (var (entry, target) in restored)
+            {
+                foreach (var f in entry.Pending)
+                {
+                    var t = RestoredTransfer(job, target, f, VolumeFor);
+                    if (_activeDestinations.ContainsKey(t.DestinationPath)) continue;   // ya va hacia ahí
+                    job.Transfers.Add(t);
+                    t.Repeat = IsDelivered(target, f.Destination);
+                    t.Restored = true;
+                    Count(t, +1);
+                    job.Open++;
+                    _transfers[t.Id] = t;
+                    _activeDestinations[t.DestinationPath] = t;
+                    if (target.IsConnected && complete.Contains((entry.SessionId, f.Destination))) CompleteAlreadyThere(t, finish: false);
+                    else Enqueue(t);
+                }
+                foreach (var f in entry.Failed)
+                {
+                    var t = RestoredTransfer(job, target, f, VolumeFor);
+                    job.Transfers.Add(t);
+                    t.State = TransferState.Failed;
+                    target.FilesFailed++;
+                    target.Failed.Add(t);
+                }
+            }
+            _journalDirty = true;
+            job.TryFinish(_hub);
+            foreach (var target in job.Targets.Where(t => !t.HasOpenWork)) SyncMarkerLater(target);
+        }
+        Kick();
+        return job;
+    }
+
+    /// <summary>Un destino conectado sin nada hecho ni pendiente (recién registrado). Bajo <see cref="Sync"/>.</summary>
+    private bool IsEmptyConnected(Target t) =>
+        t.IsConnected && t.FilesTotal + t.FilesSkipped + t.FilesFailed + t.RepeatsOpen == 0 && t.Running.Count == 0
+        && t.Delivered.Count == 0 && !_transfers.Values.Any(x => x.Target == t);
+
+    private Transfer RestoredTransfer(CopyJob job, Target target, JournalFile f, Func<string, string> volumeOf)
+    {
+        var source = Path.GetFullPath(f.Source);
+        var volume = volumeOf(source);
+        var file = new SourceFile(source, f.Length, f.LastWriteUtc, volume, null);
+        var destination = Path.GetFullPath(Path.Combine(target.Root, f.Destination));
+        return new Transfer(Interlocked.Increment(ref _transferIds), job, target, volume, file, destination);
+    }
+
+    /// <summary>
+    /// Lo restaurado de un diario que ya está completo en el dispositivo (se terminó justo antes del
+    /// apagón, sin tiempo de anotarlo) se da por copiado. Un fichero con su nombre final, su tamaño y
+    /// su fecha está completo. E/S fuera del candado. Nunca lanza.
+    /// </summary>
+    private void SkipRestoredDone(Target target)
+    {
+        List<Transfer> restored;
+        lock (Sync)
+        {
+            if (!target.IsConnected) return;
+            restored = [.. _transfers.Values.Where(t => t.Target == target && t.Restored)];
+            foreach (var t in restored) t.Restored = false;   // se mira una sola vez
+        }
+        var done = restored.Where(t => IsComplete(t.File, t.DestinationPath)).ToList();
+        if (done.Count == 0) return;
+
+        bool idle;
+        lock (Sync)
+        {
+            foreach (var t in done)
+            {
+                if (t.State != TransferState.Pending || !t.Queued) continue;   // ya se está copiando
+                Dequeue(t);
+                CompleteAlreadyThere(t);
+            }
+            idle = !target.HasOpenWork;
+        }
+        if (idle) SyncMarker(target);
+    }
+
+    /// <summary>¿Está ese fichero completo en el destino? Su nombre final, su tamaño y su fecha. Nunca lanza.</summary>
+    private static bool IsComplete(SourceFile file, string destination)
+    {
+        try { return Planner.IsIdentical(file, destination, TimeSpan.FromSeconds(2)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+    }
+
+    /// <summary>Un fichero restaurado que ya está completo en el dispositivo: se da por copiado sin copiarlo. Bajo <see cref="Sync"/>.</summary>
+    /// <param name="t">El fichero, ya contado como abierto.</param>
+    /// <param name="finish">Si el trabajo puede terminar ya (no mientras se restaura: faltan ficheros por añadir).</param>
+    private void CompleteAlreadyThere(Transfer t, bool finish = true)
+    {
+        t.State = TransferState.Completed;
+        if (t.Repeat)
+        {
+            Count(t, -1);
+            t.Target.FilesRecopied++;
+            t.Target.RecopiedBytes += t.File.Length;
+        }
+        else
+        {
+            t.Target.CompletedBytes += t.File.Length;
+            t.Target.FilesDone++;
+        }
+        Deliver(t);
+        t.Job.Open--;
+        Forget(t);
+        _journalDirty = true;
+        _hub.Publish(new FileCompleted(t.Info, t.Repeat));
+        if (!finish) return;
+        t.Job.TryFinish(_hub);
+        if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
     }
 
     // ── Solo para tests: ganchos y contadores internos ──
