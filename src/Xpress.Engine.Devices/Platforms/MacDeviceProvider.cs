@@ -51,6 +51,8 @@ internal sealed class MacDeviceProvider : CachingProvider
             : bus == DeviceBus.Virtual ? DeviceKind.External
             : DeviceProvider.PortableKind(removable, total);
         var uuid = Str("VolumeUUID");
+        if (Str("FilesystemName") is { } fsName && fsName.StartsWith("MS-DOS ", StringComparison.Ordinal))
+            format = fsName["MS-DOS ".Length..];   // «MS-DOS FAT32» → «FAT32» (msdos no distingue FAT16 de FAT32)
         var label = Str("VolumeName") ?? (isSystem ? null : Path.GetFileName(root));
         return new DeviceInfo(uuid ?? root, root, label, kind, bus, removable, isSystem, format, total, 0, Str("MediaName"),
             DeviceIdentity.Of(("VolumeUUID", uuid), ("DiskUUID", Str("DiskUUID"))));

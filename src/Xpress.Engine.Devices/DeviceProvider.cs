@@ -14,6 +14,23 @@ public static class DeviceProvider
     internal static DeviceKind PortableKind(bool removable, long totalBytes) =>
         removable || totalBytes < 64L * 1024 * 1024 * 1024 ? DeviceKind.Memory : DeviceKind.External;
 
+    /// <summary>
+    /// El nombre común del sistema de ficheros en todos los sistemas: «FAT32», «exFAT», «NTFS», «APFS»…
+    /// (en el Mac, por ejemplo, .NET da «msdos» tanto para FAT16 como para FAT32).
+    /// </summary>
+    public static string FileSystemName(string raw) => raw.ToLowerInvariant() switch
+    {
+        "msdos" or "vfat" or "fat32" => "FAT32",
+        "fat" or "fat16" => "FAT16",
+        "exfat" => "exFAT",
+        "ntfs" or "ntfs3" or "fuseblk" => "NTFS",
+        "apfs" => "APFS",
+        "hfs" => "HFS+",
+        "refs" => "ReFS",
+        "smbfs" or "cifs" or "smb3" => "SMB",
+        _ => raw,
+    };
+
     internal static readonly string[] NetworkFormats = ["smbfs", "afpfs", "nfs", "nfs4", "webdav", "cifs", "smb3", "fuse.sshfs", "9p"];
 }
 
@@ -72,7 +89,7 @@ internal abstract class CachingProvider : IDeviceProvider
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
             if (total <= 0) continue;
 
-            var key = $"{root}|{format}|{total}";
+            var key = $"{root}|{total}";
             DeviceInfo? info;
             lock (_sync) _cache.TryGetValue(key, out info);
             if (info is null)
@@ -82,11 +99,11 @@ internal abstract class CachingProvider : IDeviceProvider
                 info ??= new DeviceInfo(root, root, null, DeviceKind.External, DeviceBus.Unknown, false, false, format, total, free, null, Copy.DeviceIdentity.Empty);
                 lock (_sync) _cache[key] = info;
             }
-            result.Add(info with { FreeBytes = free });
+            result.Add(info with { FreeBytes = free, FileSystem = DeviceProvider.FileSystemName(info.FileSystem) });
         }
         lock (_sync)
         {
-            var live = result.Select(d => $"{d.Root}|{d.FileSystem}|{d.TotalBytes}").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var live = result.Select(d => $"{d.Root}|{d.TotalBytes}").ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var stale in _cache.Keys.Where(k => !live.Contains(k)).ToList()) _cache.Remove(stale);
         }
         return result;
