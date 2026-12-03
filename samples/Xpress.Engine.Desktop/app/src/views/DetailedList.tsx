@@ -28,9 +28,8 @@ export function DetailedList(p: ViewProps) {
                   <span>{t.filesDone}/{t.filesTotal}</span>
                   <span data-tip="Tiempo trabajando">{formatClock(t.elapsedSeconds)}</span>
                 </>}
-                {!dropping && t.state === 'copy' && t.now.length > 0
-                  ? <NowFiles files={t.now} color={color} />
-                  : <span className={`now${dropping ? ' acc' : ''}`}>{dropping ? 'Soltar aquí' : nowText(t)}</span>}
+                {!(t.state === 'copy' && t.now.length > 0 && !dropping) &&
+                  <span className={`now${dropping ? ' acc' : ''}`}>{dropping ? 'Soltar aquí' : nowText(t)}</span>}
               </div>
             </div>
             {worked ? <div className="dside">
@@ -39,7 +38,10 @@ export function DetailedList(p: ViewProps) {
                 <span data-tip="Tiempo que queda">{t.state === 'copy' ? formatEta(t.etaSeconds) : '—'}</span>
                 <b>{Math.floor(t.percent)}%</b>
               </div>
-              <div className="track"><i style={{ width: `${t.percent}%`, background: color }} /></div>
+              <div className="tline">
+                {t.state === 'copy' && <NowFiles files={t.now} color={color} />}
+                <div className="track"><i style={{ width: `${t.percent}%`, background: color }} /></div>
+              </div>
             </div> : <div />}
           </div>
         );

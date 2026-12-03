@@ -1,5 +1,4 @@
 import { formatBytes, formatSpeed, type ReaderState, type ReaderView, type TargetView } from './api';
-import { FileRing } from './FileRing';
 import { Icon } from './icons';
 import { deviceName } from './model';
 
@@ -33,9 +32,6 @@ export function ReaderList({ readers: all, targets }: { readers: ReaderView[]; t
                 {to && <span className="mute">{to}</span>}
               </div>
               <div className="l2">
-                {r.file && <span className="nowfile" data-tip={`${r.file} · ${Math.floor(filePct)}%`}>
-                  <FileRing percent={filePct} color={color} label={r.file} />
-                </span>}
                 <span>{formatBytes(r.bytesRead)} leídos</span>
                 <span>{r.filesRead} {r.filesRead === 1 ? 'fichero' : 'ficheros'}</span>
               </div>
@@ -45,7 +41,8 @@ export function ReaderList({ readers: all, targets }: { readers: ReaderView[]; t
                 <span data-tip="Velocidad de lectura">{formatSpeed(r.speed)}</span>
                 <span className={wait ? 'warn' : ''}>{wait ?? 'leyendo'}</span>
               </div>
-              <div className="track"><i style={{ width: `${filePct}%`, background: color }} /></div>
+              {/* La barra del lector es la del fichero que lee (no tiene un total); el fichero, en el tooltip. */}
+              <div className="track" data-tip={r.file ? `${r.file} · ${Math.floor(filePct)}%` : undefined}><i style={{ width: `${filePct}%`, background: color }} /></div>
             </div>
           </div>
         );

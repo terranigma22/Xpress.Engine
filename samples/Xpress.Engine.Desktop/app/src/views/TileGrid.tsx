@@ -18,14 +18,17 @@ export function TileGrid(p: ViewProps) {
               <StructureTag t={t} p={p} />
               <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b>
             </div>
-            <div className="track"><i style={{ width: `${t.percent}%`, background: color }} /></div>
+            <div className="tline">
+              {t.state === 'copy' && <NowFiles files={t.now} color={color} />}
+              <div className="track"><i style={{ width: `${t.percent}%`, background: color }} /></div>
+            </div>
             <div className="tfoot">
               {dropping ? <span className="acc">Soltar aquí</span> : <>
                 <span>{t.state === 'copy' ? formatSpeed(t.speed) : t.state === 'done' || t.state === 'idle' ? '' : stateLabel[t.state]}</span>
                 <span>{t.state === 'copy' ? formatEta(t.etaSeconds) : t.filesTotal ? `${t.filesDone}/${t.filesTotal}` : ''}</span>
               </>}
             </div>
-            {t.state === 'copy' && <div className="tnow">{t.now.length > 0 ? <NowFiles files={t.now} color={color} /> : nowText(t)}</div>}
+            {t.state === 'copy' && t.now.length === 0 && <div className="tnow">{nowText(t)}</div>}
           </div>
         );
       })}
