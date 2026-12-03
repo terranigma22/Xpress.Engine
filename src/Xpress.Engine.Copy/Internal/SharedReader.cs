@@ -7,6 +7,12 @@ namespace Xpress.Engine.Copy.Internal;
 /// quedarse sin trabajo. Lee cada fichero una vez y reparte cada trozo, por referencia, a todos los
 /// destinos compartidos que lo necesitan. Nunca lee dos ficheros a la vez y nunca hay dos lectores
 /// vivos para el mismo volumen. No es un dispositivo: es trabajo en curso.
+///
+/// <para><b>No espera a los escritores.</b> En cuanto un fichero está leído pasa al siguiente: cada
+/// destino escribe su cola de ficheros a su ritmo, uno tras otro (<see cref="Target.SharedTail"/>).
+/// Solo lo frena la RAM compartida. Y si un destino ya tiene ocupada su parte de RAM, el siguiente
+/// fichero se lee para los demás y a él le llega después: un destino lento nunca frena a los
+/// rápidos (como el Copier, que divide y reencola).</para>
 /// </summary>
 internal sealed class SharedReader
 {
@@ -24,11 +30,22 @@ internal sealed class SharedReader
     private long Chunk => _engine.Options.SharedChunk;
 
     /// <summary>En qué paso está el lector (para diagnóstico).</summary>
-    public string DebugState => $"paso={_step}";
+    public string DebugState
+    {
+        get
+        {
+            // Se llama con CopyEngine.Sync ya cogido.
+            return $"paso={_step} escritores=[{string.Join("; ", _active.Select(l => $"T{l.Transfer.Id} {Path.GetFileName(l.Transfer.File.FullPath)} {l.Stage} prev={(l.Previous.IsCompleted ? "ok" : "esperando")}"))}]";
+        }
+    }
+    private readonly HashSet<Lane> _active = [];
     private volatile string _step = "inicio";
 
     /// <summary>Pendientes de este lector. Bajo <see cref="CopyEngine.Sync"/>.</summary>
     public List<Transfer> Pending { get; } = [];
+
+    /// <summary>Escritores de este lector que aún no han terminado. Bajo <see cref="CopyEngine.Sync"/>.</summary>
+    private readonly HashSet<Task> _lanes = [];
 
     public Task Loop { get; private set; } = Task.CompletedTask;
 
@@ -52,35 +69,51 @@ internal sealed class SharedReader
                 if (ct.IsCancellationRequested || Pending.Count == 0)
                 {
                     _engine.ReaderFinished(this);
-                    return;
+                    break;
                 }
-                batch = PickNextFile();
+                batch = PickNextFile(out var waitingForRoom);
+                if (batch.Count == 0 && waitingForRoom) _step = "esperando a que un destino escriba lo que tiene";
+                else if (batch.Count == 0) _step = "esperando a destinos pausados";
             }
 
             if (batch.Count == 0)
             {
-                // Hay trabajo, pero solo para destinos pausados: se espera a que alguien continúe.
-                _step = "esperando a destinos pausados";
-                try { await _signal.WaitAsync(ct).ConfigureAwait(false); }
+                // Hay trabajo, pero sus destinos están pausados o ya tienen ocupada su RAM: se espera
+                // a que alguien continúe o escriba (con un tope, por si nadie avisa).
+                try { await _signal.WaitAsync(TimeSpan.FromMilliseconds(50), ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { continue; }
                 // Quien nos despertó puede tener un candado: seguimos en otro hilo.
                 await Task.Yield();
                 continue;
             }
 
-            _step = $"copiando {Path.GetFileName(batch[0].File.FullPath)}";
+            _step = $"leyendo {Path.GetFileName(batch[0].File.FullPath)}";
             await CopyFileAsync(batch, ct).ConfigureAwait(false);
+        }
+
+        // El lector ya no tiene nada que leer; sus escritores pueden seguir escribiendo. El cierre
+        // del engine espera a este Loop, así que se espera aquí a que terminen.
+        while (true)
+        {
+            Task[] lanes;
+            lock (_engine.Sync) lanes = [.. _lanes];
+            if (lanes.Length == 0) return;
+            _step = $"esperando a {lanes.Length} escritores";
+            await Task.WhenAll(lanes).ConfigureAwait(false);
         }
     }
 
     /// <summary>
     /// Elige el próximo fichero: el del destino con más prioridad, luego el que va a más destinos,
-    /// luego el más antiguo. Se lleva todas sus transferencias a destinos no pausados.
+    /// luego el más antiguo. Solo cuenta para destinos no pausados y que tienen sitio en su RAM
+    /// compartida; los demás lo recibirán después (el fichero se vuelve a leer para ellos).
     /// </summary>
-    private List<Transfer> PickNextFile()
+    private List<Transfer> PickNextFile(out bool waitingForRoom)
     {
-        var group = Pending
-            .Where(t => t.Target.CanWork)
+        var ready = Pending.Where(t => t.Target.CanWork).ToList();
+        var withRoom = ready.Where(t => t.Target.SharedQueued < _engine.SharedRamOf(t.Target)).ToList();
+        waitingForRoom = ready.Count > 0 && withRoom.Count == 0;
+        var group = withRoom
             .GroupBy(t => t.File.FullPath, StringComparer.Ordinal)
             .OrderByDescending(g => g.Max(t => t.Target.Priority))
             .ThenByDescending(g => g.Count())
@@ -88,7 +121,10 @@ internal sealed class SharedReader
             .FirstOrDefault();
         if (group is null) return [];
 
-        var batch = group.ToList();
+        // Un destino recibe como mucho una transferencia por lectura: escribe sus ficheros de uno en
+        // uno, así que una segunda del mismo fichero (otra carpeta del mismo destino) se quedaría
+        // esperando su turno con la RAM ocupada mientras la primera espera más bloques. Se lee después.
+        var batch = group.GroupBy(t => t.Target).Select(g => g.MinBy(t => t.Id)!).ToList();
         foreach (var t in batch)
         {
             _engine.Dequeue(t);
@@ -125,20 +161,17 @@ internal sealed class SharedReader
         var lanes = new List<Lane>(batch.Count);
         foreach (var t in batch)
         {
-            var lane = new Lane(t, Capacity(t), ct);
-            try
+            var lane = new Lane(t, ct);
+            lock (_engine.Sync)
             {
-                _engine.EnsureMarker(t.Target);   // marca de sesión antes de escribir nada
-                lane.Writer = FileWriter.Open(t);
-                _engine.OnStarted(t);
-                lane.Task = WriteLaneAsync(lane);
-                lanes.Add(lane);
+                // Cada destino escribe sus ficheros de uno en uno y en orden: este espera al anterior.
+                lane.Previous = t.Target.SharedTail;
+                t.Target.SharedTail = lane.Done.Task;
+                _lanes.Add(lane.Done.Task);
+                _active.Add(lane);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                lane.Dispose();
-                _engine.OnAttemptFailed(t, e);
-            }
+            lane.Task = WriteLaneAsync(lane);
+            lanes.Add(lane);
         }
 
         try
@@ -156,45 +189,10 @@ internal sealed class SharedReader
         }
         finally
         {
-            // Leído (o fallido): el origen se suelta ya, sin esperar al destino más lento,
-            // para no tenerlo bloqueado mientras una memoria lenta termina de escribir.
+            // Leído (o fallido): el origen se suelta ya y el lector pasa al siguiente fichero, sin
+            // esperar a que los destinos terminen de escribir este: cada uno va a su ritmo.
             source.Dispose();
             foreach (var lane in lanes) lane.Channel.Writer.TryComplete();
-            _step = "esperando carriles " + string.Join(",", lanes.Select(l => $"T{l.Transfer.Id}:{l.Task.Status}"));
-            await WaitLanesAsync(lanes).ConfigureAwait(false);
-            foreach (var lane in lanes)
-            {
-                lane.DrainAndRelease();
-                lane.Dispose();
-            }
-        }
-    }
-
-    /// <summary>
-    /// Espera a que todos los carriles terminen, pero sin quedarse bloqueado por un destino
-    /// pausado: ese se suelta (se copiará entero al continuar) para que el lector siga con los demás.
-    /// </summary>
-    private static async Task WaitLanesAsync(List<Lane> lanes)
-    {
-        while (true)
-        {
-            foreach (var lane in lanes.Where(l => !l.Task.IsCompleted && l.Transfer.Target.IsPaused))
-                lane.Detach();
-
-            var pending = lanes.Where(l => !l.Task.IsCompleted).ToList();
-            if (pending.Count == 0) return;
-
-            using var wake = CancellationTokenSource.CreateLinkedTokenSource(
-                [.. pending.Select(l => l.Transfer.Target.Gate.PausedToken)]);
-            try
-            {
-                await Task.WhenAll(pending.Select(l => l.Task)).WaitAsync(wake.Token).ConfigureAwait(false);
-                return;
-            }
-            catch (OperationCanceledException) when (wake.IsCancellationRequested)
-            {
-                // Se pausó un destino mientras esperábamos: se vuelve arriba para soltarlo.
-            }
         }
     }
 
@@ -209,6 +207,19 @@ internal sealed class SharedReader
 
             var size = (int)Math.Min(Chunk, file.Length - offset);
             await _engine.WaitForFreeRamAsync(ct).ConfigureAwait(false);
+            if (_engine.Options.LimitRam)
+            {
+                // «Limitar RAM»: ningún destino pasa de su tope ni a mitad de fichero.
+                while (live.Any(l => l.IsAlive && l.Transfer.Target.SharedQueued + size > _engine.SharedRamOf(l.Transfer.Target)))
+                {
+                    _step = $"limitando RAM offset={offset}";
+                    foreach (var lane in live.Where(l => l.Transfer.Target.IsPaused)) lane.Detach();
+                    try { await _signal.WaitAsync(TimeSpan.FromMilliseconds(20), ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+                }
+                live = lanes.Where(l => l.IsAlive).ToList();
+                if (live.Count == 0) return;
+            }
             _step = $"reservando RAM offset={offset}";
             if (!await RentAsync(size, live, ct).ConfigureAwait(false)) continue;
 
@@ -259,32 +270,18 @@ internal sealed class SharedReader
     }
 
     /// <summary>
-    /// Entrega el bloque a un carril. Si la cola del destino está llena, espera (comportamiento
-    /// Wait), salvo que el destino esté pausado: entonces se suelta para no frenar a los demás.
+    /// Entrega el bloque a un carril. La cola del destino no tiene tope: lo que la limita es la RAM
+    /// compartida, así el lector nunca espera a un destino concreto. Si el carril ya no está (pausa,
+    /// cancelación), el bloque se suelta.
     /// </summary>
-    private static async Task PublishAsync(Lane lane, Block block, CancellationToken ct)
+    private static Task PublishAsync(Lane lane, Block block, CancellationToken ct)
     {
-        while (true)
-        {
-            if (!lane.IsAlive) { block.Release(); return; }
-            if (lane.Channel.Writer.TryWrite(block)) return;
-            if (lane.Transfer.Target.IsPaused) { lane.Detach(); block.Release(); return; }
-
-            using var wake = CancellationTokenSource.CreateLinkedTokenSource(
-                ct, lane.Token, lane.Transfer.Target.Gate.PausedToken);
-            try
-            {
-                if (!await lane.Channel.Writer.WaitToWriteAsync(wake.Token).ConfigureAwait(false))
-                {
-                    block.Release();
-                    return;
-                }
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                // Se pausó el destino o se canceló el carril: se vuelve a evaluar arriba.
-            }
-        }
+        _ = ct;
+        if (lane.IsAlive && lane.Channel.Writer.TryWrite(block))
+            lane.Transfer.Target.AddSharedQueued(block.Length);
+        else
+            block.Release();
+        return Task.CompletedTask;
     }
 
     private async Task WriteLaneAsync(Lane lane)
@@ -292,17 +289,34 @@ internal sealed class SharedReader
         var t = lane.Transfer;
         try
         {
+            await Task.Yield();
+            // Su turno: el destino termina antes el fichero anterior. Si se pausa mientras espera,
+            // se suelta (se copiará entero al continuar) para no retener RAM.
+            lane.Stage = "esperando turno";
+            await WaitTurnAsync(lane).ConfigureAwait(false);
+            lane.Stage = "escribiendo";
+
+            _engine.EnsureMarker(t.Target);   // marca de sesión antes de escribir nada
+            lane.Writer = FileWriter.Open(t);
+            _engine.OnStarted(t);
+
             await foreach (var block in lane.Channel.Reader.ReadAllAsync(lane.Token).ConfigureAwait(false))
             {
                 try
                 {
-                    await t.Target.Gate.WaitAsync(lane.Token).ConfigureAwait(false);
+                    // Pausado a mitad: se suelta el carril (y su RAM) en lugar de quedarse esperando.
+                    if (t.Target.IsPaused)
+                    {
+                        lane.Detach();
+                        lane.Token.ThrowIfCancellationRequested();
+                    }
+                    if (_engine.TestBeforeWrite is { } slow) await slow(t.Target, block.Length).ConfigureAwait(false);
                     await lane.Writer!.WriteAsync(block.Data, block.Offset, lane.Token).ConfigureAwait(false);
                     _engine.OnProgress(t, block.Length);
                 }
                 finally
                 {
-                    block.Release();
+                    Release(lane, block);
                 }
             }
 
@@ -314,20 +328,46 @@ internal sealed class SharedReader
         catch (Exception e)
         {
             lane.MarkFailedIfAlive(e);
+            // Primero se cierra la cola (lo que el lector publique después se suelta allí) y luego se vacía.
             lane.Channel.Writer.TryComplete();
-            lane.DrainAndRelease();
+            while (lane.Channel.Reader.TryRead(out var block)) Release(lane, block);
             lane.Writer?.Abort();
 
             if (lane.IsDetached) _engine.Requeue(t, "Destino pausado: se copiará entero al continuar.");
             else if (t.IsCancelled || lane.EngineToken.IsCancellationRequested) _engine.OnCancelled(t);
             else _engine.OnAttemptFailed(t, lane.Failure ?? e);
         }
+        finally
+        {
+            lock (_engine.Sync) { _lanes.Remove(lane.Done.Task); _active.Remove(lane); }
+            lane.Dispose();
+            lane.Done.TrySetResult();
+            Kick();   // este destino tiene sitio otra vez: el lector puede darle lo siguiente
+        }
     }
 
-    private int Capacity(Transfer t)
+    /// <summary>Espera a que el destino termine su fichero anterior. Si se pausa mientras, suelta el carril.</summary>
+    private static async Task WaitTurnAsync(Lane lane)
     {
-        var maxLag = ((SharedRead)t.Target.Config.Read).MaxLag;
-        return (int)Math.Max(1, maxLag / Chunk);
+        if (lane.Previous.IsCompleted) return;
+        var target = lane.Transfer.Target;
+        using var wake = CancellationTokenSource.CreateLinkedTokenSource(lane.Token, target.Gate.PausedToken);
+        try
+        {
+            await lane.Previous.WaitAsync(wake.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!lane.Token.IsCancellationRequested)
+        {
+            lane.Detach();   // pausado esperando su turno
+            throw;
+        }
+    }
+
+    /// <summary>Suelta un bloque de un carril y descuenta la RAM que este destino tenía esperando.</summary>
+    private static void Release(Lane lane, Block block)
+    {
+        lane.Transfer.Target.AddSharedQueued(-block.Length);
+        block.Release();
     }
 
     /// <summary>Un destino dentro de la lectura de un fichero: su cola de bloques y su escritor.</summary>
@@ -337,18 +377,26 @@ internal sealed class SharedReader
         private readonly CancellationTokenSource _cts;
         private int _state;
 
-        public Lane(Transfer transfer, int capacity, CancellationToken engineToken)
+        public Lane(Transfer transfer, CancellationToken engineToken)
         {
             Transfer = transfer;
             EngineToken = engineToken;
             _cts = CancellationTokenSource.CreateLinkedTokenSource(transfer.Cts.Token, engineToken);
-            Channel = System.Threading.Channels.Channel.CreateBounded<Block>(new BoundedChannelOptions(capacity)
+            // Sin tope propio: la RAM compartida y el tope por destino limitan lo que espera aquí.
+            Channel = System.Threading.Channels.Channel.CreateUnbounded<Block>(new UnboundedChannelOptions
             {
                 SingleReader = true,
                 SingleWriter = true,
-                FullMode = BoundedChannelFullMode.Wait,
             });
         }
+
+        public volatile string Stage = "creado";
+
+        /// <summary>El fichero anterior de este destino: se escribe después de él.</summary>
+        public Task Previous { get; set; } = Task.CompletedTask;
+
+        /// <summary>Se completa cuando este carril termina, pase lo que pase (para encadenar el siguiente).</summary>
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Transfer Transfer { get; }
         public CancellationToken EngineToken { get; }
@@ -377,11 +425,6 @@ internal sealed class SharedReader
         {
             if (Interlocked.CompareExchange(ref _state, Failed, Alive) == Alive && e is not OperationCanceledException)
                 Failure = e;
-        }
-
-        public void DrainAndRelease()
-        {
-            while (Channel.Reader.TryRead(out var block)) block.Release();
         }
 
         public void Dispose() => _cts.Dispose();

@@ -43,8 +43,8 @@ public sealed class StressTests
 
             var targets = new List<Target>
             {
-                engine.AddTarget(dirs[0].Path, new TargetConfig { Read = Read.Shared(maxLag: 128.KB()) }),
-                engine.AddTarget(dirs[1].Path, new TargetConfig { Read = Read.Shared(maxLag: 256.KB()) }),
+                engine.AddTarget(dirs[0].Path, new TargetConfig { Read = Read.Shared(maxRam: 128.KB()) }),
+                engine.AddTarget(dirs[1].Path, new TargetConfig { Read = Read.Shared(maxRam: 256.KB()) }),
                 engine.AddTarget(dirs[2].Path),
                 engine.AddTarget(dirs[3].Path, new TargetConfig { Read = Read.Isolated(chunk: 32.KB(), maxRam: 128.KB()) }),
                 engine.AddTarget(dirs[4].Path, new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 64.KB()) }),

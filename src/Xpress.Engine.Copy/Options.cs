@@ -11,8 +11,13 @@ public static class SizeExtensions
 /// <summary>Opciones globales del engine. Todo tiene un valor por defecto pensado para PCs modestos.</summary>
 public sealed record EngineOptions
 {
-    /// <summary>RAM total para el reparto compartido (todos los orígenes). Por defecto 512 MB.</summary>
-    public long SharedRam { get; init; } = 512.MB();
+    /// <summary>
+    /// RAM para el reparto compartido (todos los orígenes): los bloques leídos que esperan a que
+    /// cada destino los escriba. Es lo que deja a un destino rápido ir por delante de uno lento sin
+    /// esperarlo. Por defecto (<c>null</c>) se adapta a la RAM libre al crear el engine, como el
+    /// Copier: la mitad de la libre menos la reserva, entre 512 MB y 4 GB.
+    /// </summary>
+    public long? SharedRam { get; init; }
 
     /// <summary>
     /// Tamaño de trozo de los lectores compartidos (uno por volumen de origen). Es el mismo para
@@ -34,14 +39,26 @@ public sealed record EngineOptions
     /// marcadores. No se descartan en silencio: cada uno se omite con el motivo «fichero vacío».
     /// </summary>
     public bool CopyEmptyFiles { get; init; }
+
+    /// <summary>
+    /// «Limitar RAM», como la opción global del Copier. Desactivada (por defecto), un destino puede
+    /// pasarse de su tope a mitad de un fichero mientras quede RAM compartida: el lector no se para
+    /// por él. Activada, ningún destino pasa nunca de su tope (<see cref="SharedRead.MaxRam"/>): si
+    /// uno lo alcanza, el lector espera a que escriba. Gasta menos RAM, pero el lento frena más.
+    /// </summary>
+    public bool LimitRam { get; init; }
 }
 
 /// <summary>Cómo lee un destino: compartiendo el lector del origen o con un lector propio.</summary>
 public abstract record ReadStrategy;
 
 /// <summary>Lee del lector compartido del origen. El tamaño de trozo lo fija el origen.</summary>
-/// <param name="MaxLag">Retraso máximo de este destino respecto al lector antes de esperar.</param>
-public sealed record SharedRead(long MaxLag) : ReadStrategy;
+/// <param name="MaxRam">
+/// RAM compartida que puede tener este destino esperando a ser escrita. Mientras la tenga ocupada,
+/// el lector sigue leyendo para los demás destinos y a este le llega lo siguiente después: un
+/// destino lento nunca frena a los rápidos. <c>null</c>: la mitad de la RAM compartida.
+/// </param>
+public sealed record SharedRead(long? MaxRam = null) : ReadStrategy;
 
 /// <summary>Lee el origen por su cuenta, con su propio trozo y su propio tope de RAM.</summary>
 public sealed record IsolatedRead(long Chunk, long MaxRam) : ReadStrategy;
@@ -49,8 +66,8 @@ public sealed record IsolatedRead(long Chunk, long MaxRam) : ReadStrategy;
 /// <summary>Atajos para crear estrategias de lectura con valores por defecto.</summary>
 public static class Read
 {
-    /// <summary>Lectura compartida. Retraso máximo por defecto: 64 MB.</summary>
-    public static SharedRead Shared(long? maxLag = null) => new(maxLag ?? 64.MB());
+    /// <summary>Lectura compartida. Por defecto, cada destino puede ocupar hasta la mitad de la RAM compartida.</summary>
+    public static SharedRead Shared(long? maxRam = null) => new(maxRam);
 
     /// <summary>Lectura aislada. Por defecto trozo de 2 MB y 200 MB de RAM, como Xpress.</summary>
     public static IsolatedRead Isolated(long? chunk = null, long? maxRam = null) =>

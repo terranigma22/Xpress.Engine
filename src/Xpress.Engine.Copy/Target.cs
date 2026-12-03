@@ -125,6 +125,22 @@ public sealed class Target
         lock (_engine.Sync) return [.. Delivered.Values];
     }
 
+    /// <summary>
+    /// Bytes compartidos que este destino tiene esperando a ser escritos. Con su tope
+    /// (<see cref="CopyEngine.SharedRamOf"/>) decide si el lector le da el siguiente fichero ya o
+    /// después: así un destino lento nunca frena a los rápidos. Con Interlocked.
+    /// </summary>
+    private long _sharedQueued;
+    internal long SharedQueued => Interlocked.Read(ref _sharedQueued);
+    internal void AddSharedQueued(long bytes) => Interlocked.Add(ref _sharedQueued, bytes);
+
+    /// <summary>
+    /// El último fichero compartido en cola de este destino: cada uno espera al anterior, así un
+    /// destino escribe sus ficheros de uno en uno y en orden (un disco mecánico no salta entre dos).
+    /// Bajo Sync.
+    /// </summary>
+    internal Task SharedTail { get; set; } = Task.CompletedTask;
+
     /// <summary>Escritor aislado temporal: existe solo mientras este destino tiene trabajo. Bajo Sync.</summary>
     internal IsolatedWorker? Isolated { get; set; }
 

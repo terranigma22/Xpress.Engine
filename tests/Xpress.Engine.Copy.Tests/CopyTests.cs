@@ -53,7 +53,7 @@ public sealed class CopyTests
         var show = MakeShow(src);
 
         await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 1.MB(), SharedChunk = 64.KB(), CopyEmptyFiles = true });
-        var t1 = engine.AddTarget(shared1.Path, new TargetConfig { Read = Read.Shared(maxLag: 256.KB()) });
+        var t1 = engine.AddTarget(shared1.Path, new TargetConfig { Read = Read.Shared(maxRam: 256.KB()) });
         var t2 = engine.AddTarget(shared2.Path);
         var t3 = engine.AddTarget(isolated.Path, new TargetConfig { Read = Read.Isolated(chunk: 48.KB(), maxRam: 256.KB()) });
 
@@ -203,7 +203,7 @@ public sealed class CopyTests
 
         await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8.MB(), SharedChunk = 1.MB() });
         var ta = engine.AddTarget(a.Path);
-        var tb = engine.AddTarget(b.Path, new TargetConfig { Read = Read.Shared(maxLag: 2.MB()) });
+        var tb = engine.AddTarget(b.Path, new TargetConfig { Read = Read.Shared(maxRam: 2.MB()) });
 
         var events = new List<CopyEvent>();
         var startedB = new TaskCompletionSource();
@@ -344,11 +344,11 @@ public sealed class CopyTests
     public void Defaults_match_the_design()
     {
         var engine = new EngineOptions();
-        Assert.Equal(512.MB(), engine.SharedRam);
+        Assert.Null(engine.SharedRam);                       // se adapta a la RAM libre al crear el engine
         Assert.Equal(1.GB(), engine.KeepFreeRam);
 
         var target = new TargetConfig();
-        Assert.Equal(Read.Shared(64.MB()), target.Read);
+        Assert.Equal(Read.Shared(), target.Read);            // tope por destino: la mitad de la RAM compartida
         Assert.Equal(WriteMode.Buffered, target.WriteMode);
         Assert.Equal(VerifyMode.Size, target.Verify);
         Assert.Equal(Read.Isolated(2.MB(), 200.MB()), Read.Isolated());

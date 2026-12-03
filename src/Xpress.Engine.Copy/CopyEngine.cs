@@ -33,17 +33,18 @@ public sealed class CopyEngine : IAsyncDisposable
 
     private CopyEngine(EngineOptions options)
     {
-        if (options.SharedRam <= 0) throw new ArgumentException("SharedRam debe ser mayor que 0.", nameof(options));
+        var sharedRam = options.SharedRam ?? AdaptiveSharedRam(options);
+        if (sharedRam <= 0) throw new ArgumentException("SharedRam debe ser mayor que 0.", nameof(options));
         if (options.SharedChunk <= 0 || options.SharedChunk > int.MaxValue / 2)
             throw new ArgumentException("SharedChunk está fuera de rango.", nameof(options));
-        if (options.SharedChunk > options.SharedRam)
+        if (options.SharedChunk > sharedRam)
             throw new ArgumentException(
-                $"El trozo compartido ({options.SharedChunk} bytes) no cabe en SharedRam ({options.SharedRam} bytes).", nameof(options));
+                $"El trozo compartido ({options.SharedChunk} bytes) no cabe en SharedRam ({sharedRam} bytes).", nameof(options));
         if (options.KeepFreeRam < 0) throw new ArgumentException("KeepFreeRam no puede ser negativo.", nameof(options));
         if (options.TelemetryInterval <= TimeSpan.Zero) throw new ArgumentException("TelemetryInterval debe ser positivo.", nameof(options));
 
         Options = options;
-        SharedBudget = new RamBudget(options.SharedRam);
+        SharedBudget = new RamBudget(sharedRam);
         _telemetry = RunTelemetryAsync(_shutdown.Token);
         _planner = RunPlannerAsync(_shutdown.Token);
         _watch = RunReconnectWatchAsync(_shutdown.Token);
@@ -249,6 +250,27 @@ public sealed class CopyEngine : IAsyncDisposable
     internal Lock Sync { get; } = new();
 
     internal RamBudget SharedBudget { get; }
+
+    /// <summary>Solo para tests: se llama antes de escribir cada bloque compartido (para frenar un destino).</summary>
+    internal Func<Target, int, Task>? TestBeforeWrite { get; set; }
+
+    /// <summary>RAM compartida efectiva (la configurada o la adaptada a la RAM libre).</summary>
+    public long SharedRam => SharedBudget.Capacity;
+
+    /// <summary>
+    /// RAM compartida por defecto, como el Copier: la mitad de la RAM libre menos la reserva, entre
+    /// 512 MB y 4 GB. Sin forma de medir la RAM libre, 1 GB.
+    /// </summary>
+    private static long AdaptiveSharedRam(EngineOptions options)
+    {
+        var free = options.MemoryProbe?.AvailableBytes();
+        if (free is not long available) return 1.GB();
+        return Math.Clamp((available - options.KeepFreeRam) / 2, 512.MB(), 4.GB());
+    }
+
+    /// <summary>Tope de RAM compartida de un destino (lo que puede tener esperando a ser escrito).</summary>
+    internal long SharedRamOf(Target target) =>
+        Math.Max(Options.SharedChunk, (target.Config.Read as SharedRead)?.MaxRam ?? SharedBudget.Capacity / 2);
 
     private sealed record PlanRequest(CopyJob Job, IReadOnlyList<string> Paths);
 
@@ -923,8 +945,8 @@ public sealed class CopyEngine : IAsyncDisposable
         }
         switch (config.Read)
         {
-            case SharedRead shared when shared.MaxLag <= 0:
-                throw new ArgumentException("Read.Shared: MaxLag debe ser mayor que 0.");
+            case SharedRead { MaxRam: <= 0 }:
+                throw new ArgumentException("Read.Shared: MaxRam debe ser mayor que 0.");
             case IsolatedRead isolated when isolated.Chunk <= 0 || isolated.Chunk > int.MaxValue / 2:
                 throw new ArgumentException("Read.Isolated: el trozo está fuera de rango.");
             case IsolatedRead isolated when isolated.Chunk > isolated.MaxRam:

@@ -115,7 +115,7 @@ public sealed class HardeningTests
         await using var log = await EventLog.StartAsync(engine);
         var target = engine.AddTarget(dst.Path, isolated
             ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 128.KB()) }
-            : new TargetConfig { Read = Read.Shared(maxLag: 128.KB()) });
+            : new TargetConfig { Read = Read.Shared(maxRam: 128.KB()) });
 
         // Primer intento: el fichero cambia justo después de empezar a copiarlo.
         var changed = 0;
@@ -150,7 +150,7 @@ public sealed class HardeningTests
             var engine = CopyEngine.Create(new EngineOptions { SharedRam = 1.MB(), SharedChunk = 64.KB() });
             var targets = new[]
             {
-                engine.AddTarget(dirs[0].Path, new TargetConfig { Read = Read.Shared(maxLag: 128.KB()) }),
+                engine.AddTarget(dirs[0].Path, new TargetConfig { Read = Read.Shared(maxRam: 128.KB()) }),
                 engine.AddTarget(dirs[1].Path),
                 engine.AddTarget(dirs[2].Path, new TargetConfig { Read = Read.Isolated(chunk: 32.KB(), maxRam: 64.KB()) }),
             };
