@@ -76,7 +76,6 @@ export function nowText(t: TargetView): string {
   }
   if (t.state === 'done') {
     const extra = [
-      t.filesSkipped && `${t.filesSkipped} ya estaban`,
       t.filesFailed && `${t.filesFailed} fallaron`,
     ].filter(Boolean);
     return extra.join(' · ');   // terminado sin novedades: nada (el color ya lo dice)

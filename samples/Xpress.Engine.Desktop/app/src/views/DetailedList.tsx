@@ -26,7 +26,7 @@ export function DetailedList(p: ViewProps) {
                   <span className="pct" style={{ color }}>{Math.floor(t.percent)}%</span>
                   <span>{formatBytes(t.bytesDone)}/{formatBytes(t.bytesTotal)}</span>
                   <span>{t.filesDone}/{t.filesTotal}</span>
-                  <span className="opt" data-tip="Tiempo trabajando">{formatClock(t.elapsedSeconds)}</span>
+                  <span data-tip="Tiempo trabajando">{formatClock(t.elapsedSeconds)}</span>
                 </>}
                 {!dropping && t.state === 'copy' && t.now.length > 0
                   ? <NowFiles files={t.now} color={color} />

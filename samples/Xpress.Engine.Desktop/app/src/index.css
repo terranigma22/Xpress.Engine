@@ -95,14 +95,7 @@ button.chip:hover{border-color:var(--accent)}
 
 /* vista detallada: dos líneas */
 .drow{display:grid;grid-template-columns:22px minmax(0,1fr) clamp(170px,30vw,280px);gap:0 10px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line)}
-/* Estrecho: la barra pasa a ocupar todo el ancho debajo, y se quita lo menos importante (nada se sale ni se pisa). */
-.list{container-type:inline-size}
-@container (max-width: 560px){
-  .drow{grid-template-columns:22px minmax(0,1fr)}
-  .drow .dside{grid-column:2;margin-top:4px}
-  .drow .nums{justify-content:flex-start}
-  .l2 .opt{display:none}
-}
+
 .dicon{display:grid;place-items:center}
 .dmain{min-width:0;overflow:hidden}
 .l1,.l2{display:flex;align-items:baseline;gap:8px;min-width:0;white-space:nowrap}
@@ -112,7 +105,7 @@ button.chip:hover{border-color:var(--accent)}
 .l1 > .name,.l1 > .mute,.l2 > .nowfile,.l2 > .now{flex:0 1 auto;min-width:0}
 .l2 .pct{font-weight:600}
 .dside{min-width:0}
-.nums{display:flex;justify-content:flex-end;gap:clamp(6px,1.2vw,12px);color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap;margin-bottom:4px}
+.nums{display:flex;justify-content:flex-end;gap:clamp(4px,1.2vw,12px);overflow:hidden;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap;margin-bottom:4px}
 .nums b{color:var(--ink);font-weight:600;width:34px;text-align:right}
 
 /* vista compacta: una línea */
