@@ -4,9 +4,20 @@ using Xpress.Engine.Copy;
 using Xpress.Engine.Server;
 
 // Proceso local que aloja el engine para la app de escritorio (Tauri). Solo escucha en 127.0.0.1.
-//   xpress-engine-server [--port 5199]
+//   xpress-engine-server [--port 5199] [--pipe [nombre]]
+// --pipe: escucha tareas de copia de la shell por un named pipe (ver docs/pipe.md).
 var port = 5199;
 int? parent = null;
+string? pipeName = null;
+for (var i = 0; i < args.Length; i++)
+{
+    if (args[i] != "--pipe") continue;
+    pipeName = i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
+        ? args[i + 1]
+        : OperatingSystem.IsWindows()
+            ? "Xpress.Engine"
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".xpress", "engine.pipe");
+}
 for (var i = 0; i < args.Length - 1; i++)
 {
     if (args[i] == "--port" && int.TryParse(args[i + 1], out var p)) port = p;
@@ -315,6 +326,39 @@ app.MapDelete("/api/sessions/{name}", (string name) =>
     feed.Note($"Sesión «{name}» borrada", "warn");
     return Results.Ok();
 });
+
+// Tareas de copia desde la shell: a la carpeta o dispositivo indicado, o a todos los activos.
+if (pipeName is not null)
+{
+    _ = CopyPipe.Start(engine, pipeName, copy =>
+        {
+            if (copy.Target is null) return engine.Targets.Where(t => t.IsConnected).ToList();
+            var full = Path.GetFullPath(copy.Target);
+            // El dispositivo que contiene esa carpeta (el de raíz más larga, por si hay uno dentro de otro).
+            var device = DeviceScanner.List(engine.Targets, settings)
+                .Where(d => Directory.Exists(d.Root) && IsUnder(full, d.Root))
+                .MaxBy(d => d.Root.Length);
+            return device is null ? [] : [AutoAttach.Activate(engine, settings, device)];
+        },
+        app.Lifetime.ApplicationStopping,
+        new CopyOptions { StructureOf = t => settings.StructureFor(DeviceOf(t.Root)?.Kind) },
+        (job, copy) =>
+        {
+            lock (jobs) jobs.Add(job);
+            var to = copy.Target is null ? "todos los destinos" : NameOf(engine.Targets.Where(t => IsUnder(Path.GetFullPath(copy.Target), t.Root)).MaxBy(t => t.Root.Length)?.Root ?? copy.Target);
+            feed.Note($"Shell: {Describe([.. copy.Sources])} a {to}", "acc");
+        });
+    Console.WriteLine($"Tareas de copia por pipe: {pipeName}");
+}
+
+static bool IsUnder(string path, string root)
+{
+    // «/» y «C:\» ya acaban en separador; el resto, se le añade.
+    var r = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+    var prefix = Path.EndsInDirectorySeparator(r) ? r : r + Path.DirectorySeparatorChar;
+    var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    return path.Equals(r, cmp) || path.StartsWith(prefix, cmp);
+}
 
 app.Lifetime.ApplicationStopping.Register(() => engine.DisposeAsync().AsTask().GetAwaiter().GetResult());
 // Si la app que nos lanzó ya no existe (se cerró de golpe), el servidor se cierra: no deja el puerto ocupado.

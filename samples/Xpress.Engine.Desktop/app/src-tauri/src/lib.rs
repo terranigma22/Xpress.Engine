@@ -33,7 +33,8 @@ fn start_server() -> Option<Child> {
     let path = server_path();
     let mut command = Command::new(&path);
     // --parent: si la app muere de golpe (sin pasar por Exit), el servidor se cierra solo.
-    command.args(["--port", "5199", "--parent", &std::process::id().to_string()]);
+    // --pipe: la shell puede mandar tareas de copia (docs/pipe.md).
+    command.args(["--port", "5199", "--parent", &std::process::id().to_string(), "--pipe"]);
 
     // En Windows el servidor es un programa de consola: que no abra una ventana negra.
     #[cfg(windows)]
