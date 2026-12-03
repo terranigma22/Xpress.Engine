@@ -204,8 +204,35 @@ public sealed record Structure
 }
 
 /// <summary>Opciones de un trabajo de copia.</summary>
+/// <summary>Qué hace una tirada en cada destino.</summary>
+public enum CopyMode
+{
+    /// <summary>Copia lo tirado; no borra nada.</summary>
+    Copy,
+    /// <summary>
+    /// «Eliminar diferencias»: borra del destino lo que no está en lo tirado, sin copiar nada. Solo
+    /// dentro de la carpeta que cada carpeta tirada ocupa en el destino.
+    /// </summary>
+    Differences,
+    /// <summary>«Espejo»: borra lo que sobra y copia lo que falta o cambió. El destino queda igual que lo tirado.</summary>
+    Mirror,
+    /// <summary>
+    /// «Sincronización»: como Espejo, pero un fichero con el mismo nombre y tamaño que está en otro
+    /// sitio se mueve a su sitio en vez de copiarse otra vez.
+    /// </summary>
+    Sync,
+}
+
 public sealed record CopyOptions
 {
+    /// <summary>
+    /// Copiar (por defecto) o dejar el destino igual que lo tirado (<see cref="CopyMode"/>). Los
+    /// modos que borran solo tocan la carpeta de cada carpeta tirada; si esa carpeta sería la raíz del
+    /// dispositivo (estructura «Ficheros», o tirar una unidad entera), ese destino se rechaza. Para
+    /// ver antes lo que se hará: <see cref="CopyEngine.PlanSync"/>.
+    /// </summary>
+    public CopyMode Mode { get; init; } = CopyMode.Copy;
+
     /// <summary>
     /// Estructura de destino por defecto: «Sin estructura» (una carpeta tirada mantiene su carpeta;
     /// un fichero tirado queda suelto), lo más natural si el cliente no elige.

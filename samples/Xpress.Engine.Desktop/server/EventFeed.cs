@@ -63,6 +63,8 @@ public sealed class EventFeed
             FileFailed f => ($"{N(f.Transfer.DestinationPath)} falló: {f.Reason}", "bad"),
             FileCancelled x => ($"{N(x.Transfer.DestinationPath)} cancelado", "mute"),
             FileRequeued q => ($"{N(q.Transfer.DestinationPath)}: {q.Reason}", "warn"),
+            FileDeleted d => ($"Destino {d.TargetId}: borrado {d.Path} (no está en lo tirado)", "warn"),
+            FileMoved m => ($"Destino {m.TargetId}: movido {m.From} → {m.To}", "mute"),
             ItemFailed i => ($"{i.Path}: {i.Reason}", "bad"),
             TargetDisconnected d => ($"Destino {d.TargetId} desconectado: su trabajo espera a que vuelva", "bad"),
             TargetReconnected r => ($"Destino {r.TargetId} reconectado ({r.How}): continúa", "ok"),

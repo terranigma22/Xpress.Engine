@@ -13,6 +13,10 @@ public enum HistoryEvent
     Copied,
     /// <summary>Falló por un error definitivo.</summary>
     Failed,
+    /// <summary>Borrado del destino por no estar en lo tirado (Diferencias, Espejo, Sincronización).</summary>
+    Deleted,
+    /// <summary>Movido a su sitio dentro del destino (Sincronización). <c>Source</c> es de dónde vino, dentro del destino.</summary>
+    Moved,
 }
 
 /// <summary>Una línea del historial del día: un fichero copiado o fallido en un destino.</summary>

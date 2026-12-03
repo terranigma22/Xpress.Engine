@@ -126,16 +126,18 @@ button.chip:hover{border-color:var(--accent)}
 .nums b{color:var(--ink);font-weight:600;width:34px;text-align:right}
 
 /* vista compacta: una línea */
-.clist .c-prog{width:clamp(84px,17vw,170px)}.clist .c-speed{width:clamp(70px,9vw,84px)}.clist .c-eta{width:62px}.clist .c-files{width:clamp(62px,7vw,72px)}
+.clist .c-now{width:52px}.clist .c-prog{width:clamp(90px,16vw,170px)}.clist .c-speed{width:clamp(70px,9vw,84px)}.clist .c-eta{width:62px}.clist .c-files{width:clamp(62px,7vw,72px)}
 .clist{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
 .clist th{position:sticky;top:0;z-index:1;background:var(--win);text-align:left;font-size:11px;font-weight:500;color:var(--mute);padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 .clist td{padding:0 8px;height:28px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}
-.clist .r{text-align:right}
+.clist .r{text-align:right}.clist th.c{text-align:center}
 .cname{display:flex;align-items:center;gap:7px;min-width:0}
 .cname .name{flex:none;max-width:55%}
-.prog{display:flex;align-items:center;gap:6px}
-.prog .track{flex:1}
-.prog b{width:32px;text-align:right;font-weight:600}
+.clist td.cnow{text-align:center}
+.cnow .nowslot{display:inline-flex;align-items:center;justify-content:center;gap:3px;vertical-align:middle}
+.pbar{position:relative;height:16px;border-radius:4px;background:color-mix(in srgb,var(--ink) 9%,transparent);overflow:hidden}
+.pbar i{position:absolute;inset:0 auto 0 0;border-radius:4px;transition:width .35s linear}
+.pbar b{position:relative;display:block;text-align:center;line-height:16px;font-size:11px;font-weight:600;color:var(--ink);text-shadow:0 0 3px var(--win),0 0 2px var(--win)}
 
 /* casilleros */
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;padding:8px}
@@ -194,13 +196,13 @@ button.chip:hover{border-color:var(--accent)}
 
 /* barra de acciones (como el Converter) con el progreso general encima (como el Copier) */
 .actions{border-top:1px solid var(--line);background:var(--side)}
-.overall{height:3px;background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.overall{height:6px;background:color-mix(in srgb,var(--ink) 8%,transparent)}
 .overall i{display:block;height:100%;background:var(--accent);transition:width .4s linear}
 .arow{display:flex;align-items:center;gap:2px;padding:4px 6px;min-width:0;overflow-x:clip}
 .sep{width:1px;height:16px;background:var(--line-2);margin:0 4px;flex:none}
 .info{display:inline-flex;align-items:center;gap:6px;color:var(--mute);white-space:nowrap;padding:0 6px;font-size:11px;min-width:0;flex:0 1 auto}
 .info .txt{overflow:hidden;text-overflow:ellipsis;min-width:0}
-.info.ram{flex:none}
+
 .live,.idle{width:6px;height:6px;border-radius:50%;background:var(--mute);flex:none}
 .live{background:var(--ok);box-shadow:0 0 0 2px color-mix(in srgb,var(--ok) 30%,transparent)}
 .meter{width:64px;height:5px;border-radius:3px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden;flex:none}
@@ -216,7 +218,20 @@ button.folder:hover{border-color:var(--accent)}
 .modal{position:fixed;inset:0;z-index:80;background:rgb(0 0 0 / .35);display:grid;place-items:center;padding:16px}
 .dialog{width:min(340px,100%);background:var(--pop);border-radius:10px;box-shadow:var(--shadow);padding:16px}
 .dialog b{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
-.dialog p{margin:0 0 14px;color:var(--mute);font-size:12px;line-height:1.45}
+.dialog p{margin:0 0 14px;color:var(--mute);font-size:12px;line-height:1.45;white-space:pre-line}
+.dialog.wide{width:min(520px,100%)}
+.flist{margin:-6px 0 14px;padding:6px 8px;list-style:none;max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:6px;font-size:11px;color:var(--mute);font-variant-numeric:tabular-nums}
+.flist li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:18px}
+.msel{position:relative;display:flex}
+.ib.on{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.mmenu{position:absolute;z-index:30;bottom:calc(100% + 6px);right:0;width:270px;background:var(--pop);border-radius:9px;box-shadow:var(--shadow);padding:4px}
+.mmenu button{display:flex;align-items:flex-start;gap:8px;width:100%;padding:6px 8px;border-radius:6px;text-align:left;color:var(--ink)}
+.mmenu button > .ic,.mmenu button > svg{margin-top:1px;flex:none;color:var(--mute)}
+.mmenu button:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.mmenu button.cur > svg,.mmenu button.cur b{color:var(--accent)}
+.mmenu span{display:flex;flex-direction:column;min-width:0}
+.mmenu b{font-weight:600;font-size:12px}
+.mmenu small{color:var(--mute);font-size:11px;line-height:1.35}
 .dbtns{display:flex;justify-content:flex-end;gap:8px}
 .dbtn{height:28px;padding:0 12px;border-radius:6px;border:1px solid var(--line-2);background:var(--win)}
 .dbtn:hover{border-color:var(--accent)}

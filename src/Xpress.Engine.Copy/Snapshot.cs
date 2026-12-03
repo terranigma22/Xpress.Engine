@@ -78,8 +78,11 @@ public sealed record TargetSnapshot(
     long ProgressTotal = 0,
     int FilesRecopying = 0,
     int FilesCancelled = 0,
-    int FilesCancelledRecent = 0)
+    int FilesCancelledRecent = 0,
+    int FilesDeleted = 0,
+    int FilesMoved = 0)
 {
+    // FilesDeleted/FilesMoved: borrados y movidos en la sesión por Diferencias, Espejo o Sincronización.
     // BytesPerSecond: velocidad media real (la que conviene mostrar; la ETA sale de ella).
     // Elapsed: tiempo trabajando en la sesión, sin pausas ni ratos ociosos (como el Copier).
     // FilesRecopied: ficheros ya entregados que se volvieron a copiar; no suman en Files*/Bytes*.

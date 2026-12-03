@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, formatBytes, type AppSettings, type Device, type FeedItem, type SessionView, type Snapshot } from './api';
+import { api, formatBytes, type AppSettings, type CopyMode, type Device, type FeedItem, type SessionView, type Snapshot, type SyncPreview } from './api';
 import { Icon } from './icons';
 import { Confirm } from './Confirm';
 import { FilterSelect } from './FilterSelect';
 import { StructureButtons } from './StructureButtons';
+import { ModeButton } from './ModeButton';
 import { Tooltip } from './Tooltip';
 import { categoryOf, deviceName, isEmptyFilter, matches, noFilter, structureOf, type DeviceFilter, type ViewKind, type ViewProps } from './model';
 import { CompactList } from './views/CompactList';
@@ -58,6 +59,9 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>();
   // «Ficheros» forzado en la próxima tirada (el clic derecho del Copier). También vale tener Alt pulsada.
   const [onlyNext, setOnlyNext] = useState(false);
+  const [mode, setMode] = useState<CopyMode>('copy');
+  const modeRef = useRef<CopyMode>('copy');
+  const [syncAsk, setSyncAsk] = useState<{ paths: string[]; ids?: number[]; only: boolean; mode: CopyMode; plans: SyncPreview[] } | null>(null);
   const onlyNextRef = useRef(false);
   const altRef = useRef(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -105,6 +109,7 @@ export default function App() {
   useEffect(loadSessions, [loadSessions]);
   const afterRecovery = () => { setRecovery(undefined); loadSessions(); };
   useEffect(() => { onlyNextRef.current = onlyNext; }, [onlyNext]);
+  useEffect(() => { modeRef.current = mode; }, [mode]);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => { altRef.current = e.altKey; };
     const reset = () => { altRef.current = false; };
@@ -184,7 +189,16 @@ export default function App() {
           const ids = dropTargets(itemAt(p.position.x, p.position.y), selectionRef.current);
           if (!ids && !targetsRef.current.some(t => t.isConnected)) { fail(new Error('No hay destinos conectados.')); return; }
           const only = onlyNextRef.current || altRef.current;
-          api.copy(p.paths, ids, only).catch(fail);
+          const m = modeRef.current;
+          if (m === 'copy') api.copy(p.paths, ids, only).catch(fail);
+          else {
+            // Los modos que borran se confirman con lo que se hará; si no hay nada que borrar, van directos.
+            api.copyPreview(p.paths, ids, only, m).then(plans => {
+              if (plans.some(x => x.deleteCount > 0 || x.refused)) setSyncAsk({ paths: p.paths, ids, only, mode: m, plans });
+              else return api.copy(p.paths, ids, only, m);
+            }).catch(fail);
+            setMode('copy');   // como en el Copier: vale para una sola tirada
+          }
           if (onlyNextRef.current) setOnlyNext(false);   // vale para una sola tirada
         }
       });
@@ -295,9 +309,7 @@ export default function App() {
         {page === 'settings' && <main className="list"><SettingsView devices={devices ?? []} fail={fail} /></main>}
 
         <footer className="actions">
-          <div className="overall" data-tip={`Progreso de la sesión: ${snapshot?.sessionPercent ?? 0}%`} data-tip-up="">
-            <i style={{ width: `${snapshot?.sessionPercent ?? 0}%` }} />
-          </div>
+          <RamMeter snapshot={snapshot} />
           <div className="arow">
             {/* Los mismos iconos siempre: con selección actúan solo sobre ella; sin selección, pausar y continuar van a todos. */}
             <button className="ib" data-tip={`Pausar ${scope}`} data-tip-up="" aria-label={`Pausar ${scope}`}
@@ -308,9 +320,8 @@ export default function App() {
               aria-label="Subir prioridad" onClick={() => act(selection, 'priority')}><Icon name="up" size={15} /></button>
             <button className="ib danger" disabled={!chosen.length} data-tip={chosen.length ? `Cancelar lo pendiente: ${scope}` : 'Cancelar (selecciona antes)'} data-tip-up=""
               aria-label="Cancelar" onClick={() => act(selection, 'cancel')}><Icon name="x" size={15} /></button>
-            <span className="sep" />
-            <RamMeter snapshot={snapshot} />
             <span className="grow" />
+            <ModeButton value={mode} onChange={setMode} />
             <StructureButtons settings={settings} onChange={(key, mode) => saveSettings({ [key]: mode })} />
             <button className={`ib only${onlyNext ? ' on' : ''}`} aria-pressed={onlyNext} aria-label="Solo ficheros en la próxima tirada"
               data-tip={onlyNext ? 'La próxima tirada irá suelta (solo ficheros)' : 'Solo ficheros en la próxima tirada\n(como el clic derecho del Copier; también con Alt pulsada)'}
@@ -337,6 +348,27 @@ export default function App() {
         </div>
       )}
       {error && <div className="banner" role="alert">{error}</div>}
+      {syncAsk && (() => {
+        const verb = { copy: 'Copiar', differences: 'Eliminar diferencias', mirror: 'Espejo', sync: 'Sincronizar' }[syncAsk.mode];
+        const lines = syncAsk.plans.map(x => x.refused
+          ? `${x.name}: no se toca. ${x.refused}`
+          : [`${x.name}: se borrarán ${x.deleteCount} fichero${x.deleteCount === 1 ? '' : 's'} (${formatBytes(x.deleteBytes)})`,
+            x.moveCount > 0 ? `se moverán ${x.moveCount}` : '',
+            syncAsk.mode !== 'differences' ? `se copiarán ${x.copyCount} (${formatBytes(x.copyBytes)})` : ''].filter(Boolean).join(', '));
+        const list = syncAsk.plans.flatMap(x => x.delete.map(f => `${syncAsk.plans.length > 1 ? `${x.name}: ` : ''}${f.path} · ${formatBytes(f.length)}`));
+        const go = syncAsk.plans.some(x => !x.refused);
+        const done = () => setSyncAsk(null);
+        return (
+          <Confirm
+            text={`${verb}: ¿borrar lo que no está en lo tirado?`}
+            detail={`${lines.join('\n')}\nSolo dentro de la carpeta de lo tirado. Borrar no se puede deshacer.`}
+            list={list}
+            yes={go ? 'Hacer' : 'Entendido'}
+            onYes={() => { if (go) api.copy(syncAsk.paths, syncAsk.ids, syncAsk.only, syncAsk.mode).catch(fail); done(); }}
+            onNo={done} />
+        );
+      })()}
+
       {ask && (() => {
         const names = targets.filter(t => ask.ids.includes(t.id)).map(deviceName);
         return (
@@ -359,12 +391,13 @@ function RamMeter({ snapshot }: { snapshot?: Snapshot }) {
   const used = free != null && total > 0 ? Math.min(100, (1 - free / total) * 100) : 0;
   const tone = free == null ? 'var(--mute)' : used > 90 ? 'var(--bad)' : used > 75 ? 'var(--warn)' : 'var(--ok)';
   const tip = free != null
-    ? `RAM: ${formatBytes(free)} libres de ${formatBytes(total)} · búfer de copia ${formatBytes(snapshot?.sharedRamInUse ?? 0)}`
+    ? `RAM: ${formatBytes(free)} libres de ${formatBytes(total)} (${Math.round(used)}% en uso)\nBúfer de copia: ${formatBytes(snapshot?.sharedRamInUse ?? 0)}`
     : `RAM: ${formatBytes(total)}`;
+  // La barra de arriba del pie: lo ocupado de la RAM del sistema.
   return (
-    <span className="info ram" data-tip={tip} data-tip-up="" role="meter" aria-label="RAM en uso"
+    <div className="overall" data-tip={tip} data-tip-up="" role="meter" aria-label="RAM en uso"
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)}>
-      RAM<span className="meter"><i style={{ width: `${used}%`, background: tone }} /></span>
-    </span>
+      <i style={{ width: `${used}%`, background: tone }} />
+    </div>
   );
 }

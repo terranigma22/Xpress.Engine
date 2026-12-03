@@ -29,6 +29,22 @@ export interface AppSettings {
   freeRamGb: number;
 }
 
+/** Copiar, o dejar el destino igual que lo tirado. */
+export type CopyMode = 'copy' | 'differences' | 'mirror' | 'sync';
+
+export interface SyncPreview {
+  targetId: number;
+  name: string;
+  refused?: string | null;
+  scopes: string[];
+  delete: { path: string; length: number }[];
+  deleteCount: number;
+  deleteBytes: number;
+  moveCount: number;
+  copyCount: number;
+  copyBytes: number;
+}
+
 export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'errors' | 'idle' | 'cancelled';
 
 export interface Device {
@@ -196,8 +212,11 @@ export const api = {
   deleteSession: (name: string) => call<void>(`/sessions/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   /** Lo hecho hoy, del historial del engine. */
   today: () => call<DayView>('/today'),
-  copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean) =>
-    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles }) }),
+  copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy') =>
+    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode }) }),
+  /** Lo que haría una tirada en cada destino, sin tocar nada. */
+  copyPreview: (paths: string[], targetIds: number[] | undefined, onlyFiles: boolean, mode: CopyMode) =>
+    call<SyncPreview[]>('/copy/preview', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode }) }),
 };
 
 /**

@@ -7,8 +7,8 @@ import { deliveredTip, deviceName, itemClass, itemProps, nowText, deviceTip, sho
 export function CompactList(p: ViewProps) {
   return (
     <table className="clist" aria-label="Destinos" aria-multiselectable="true">
-      <colgroup><col /><col className="c-prog" /><col className="c-speed" /><col className="c-eta" /><col className="c-files" /></colgroup>
-      <thead><tr><th>Destino</th><th>Progreso</th><th className="r">Media</th><th className="r">Quedan</th><th className="r">Ficheros</th></tr></thead>
+      <colgroup><col /><col className="c-now" /><col className="c-prog" /><col className="c-speed" /><col className="c-eta" /><col className="c-files" /></colgroup>
+      <thead><tr><th>Destino</th><th className="c">Actual</th><th className="c">Progreso</th><th className="r">Media</th><th className="r">Quedan</th><th className="r">Ficheros</th></tr></thead>
       <tbody>
         {p.targets.map(t => {
           const dropping = p.dropIds?.includes(t.id);
@@ -24,8 +24,13 @@ export function CompactList(p: ViewProps) {
                       <span className={`now${dropping ? ' acc' : ''}`}>{dropping ? 'Soltar aquí' : nowText(t)}</span>}
                   </div>
                 </td>
-                <td><div className="prog"><NowFile current={t.state === 'copy' ? t.current : null} queued={t.queued} color={stateColor[t.state]} /><div className="track"><i style={{ width: `${t.percent}%`, background: stateColor[t.state] }} /></div>
-                  <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b></div></td>
+                <td className="cnow"><NowFile current={t.state === 'copy' && !dropping ? t.current : null} queued={t.queued} color={stateColor[t.state]} /></td>
+                <td>
+                  <div className="pbar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(t.percent)}>
+                    <i style={{ width: `${t.bytesTotal > 0 ? t.percent : 0}%`, background: stateColor[t.state] }} />
+                    <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b>
+                  </div>
+                </td>
                 <td className="r">{formatSpeed(t.speed)}</td>
                 <td className="r">{t.state === 'copy' ? formatEta(t.etaSeconds) : '—'}</td>
                 <td className="r" data-tip={deliveredTip(t)}>{t.filesTotal ? `${shownFiles(t).done}/${shownFiles(t).total}` : '—'}</td>

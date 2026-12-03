@@ -1,13 +1,14 @@
 /** Progreso de un fichero en un círculo pequeño: el del que se escribe o se lee ahora. */
 export function FileRing({ percent, color = 'var(--accent)', label }: { percent: number; color?: string; label?: string }) {
-  const r = 5.5;
+  // Relleno, como una tarta: un trazo tan ancho como el radio pinta el sector.
+  const r = 3;
   const c = 2 * Math.PI * r;
   const p = Math.max(0, Math.min(100, percent));
   return (
     <svg className="ring" width="14" height="14" viewBox="0 0 14 14" role="progressbar" aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={Math.round(p)} aria-label={label}>
-      <circle cx="7" cy="7" r={r} fill="none" stroke="var(--line-2)" strokeWidth="2" />
-      <circle cx="7" cy="7" r={r} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"
+      <circle cx="7" cy="7" r="6.5" style={{ fill: 'color-mix(in srgb, var(--ink) 10%, transparent)' }} stroke={color} strokeOpacity=".45" strokeWidth="1" />
+      <circle cx="7" cy="7" r={r} fill="none" stroke={color} strokeWidth={2 * r}
         strokeDasharray={c} strokeDashoffset={c * (1 - p / 100)} transform="rotate(-90 7 7)" />
     </svg>
   );

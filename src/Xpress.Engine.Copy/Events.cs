@@ -81,6 +81,38 @@ public sealed record DuplicateIdentity(int NewTargetId, int ExistingTargetId) : 
 /// <summary>Una ruta que se tiró al engine no se pudo recorrer (no existe, sin permisos...).</summary>
 public sealed record ItemFailed(long JobId, string Path, string Reason) : CopyEvent;
 
+/// <summary>Se borró del destino un fichero que no estaba en lo tirado (Diferencias, Espejo, Sincronización).</summary>
+/// <param name="JobId">El trabajo.</param>
+/// <param name="TargetId">El destino.</param>
+/// <param name="Path">Ruta dentro del destino.</param>
+/// <param name="Length">Tamaño en bytes.</param>
+public sealed record FileDeleted(long JobId, int TargetId, string Path, long Length) : CopyEvent;
+
+/// <summary>Sincronización: un fichero del destino se movió a su sitio en vez de copiarse.</summary>
+/// <param name="JobId">El trabajo.</param>
+/// <param name="TargetId">El destino.</param>
+/// <param name="From">Dónde estaba, dentro del destino.</param>
+/// <param name="To">Dónde quedó, dentro del destino.</param>
+/// <param name="Length">Tamaño en bytes.</param>
+public sealed record FileMoved(long JobId, int TargetId, string From, string To, long Length) : CopyEvent;
+
+/// <summary>Un fichero de una vista previa de sincronización (ruta dentro del destino).</summary>
+public sealed record SyncFile(string Path, long Length);
+
+/// <summary>Un fichero que se movería dentro del destino.</summary>
+public sealed record SyncMove(string From, string To, long Length);
+
+/// <summary>
+/// Lo que haría una tirada en un destino (<see cref="CopyEngine.PlanSync"/>): borrar, mover y copiar.
+/// Si <c>Refused</c> no es null, ese destino no se toca, y dice por qué.
+/// </summary>
+public sealed record SyncPlan(int TargetId, string Root, IReadOnlyList<string> Scopes,
+    IReadOnlyList<SyncFile> Delete, IReadOnlyList<SyncMove> Move, IReadOnlyList<SyncFile> Copy, string? Refused)
+{
+    public long DeleteBytes => Delete.Sum(f => f.Length);
+    public long CopyBytes => Copy.Sum(f => f.Length);
+}
+
 public sealed record JobFinished(long JobId, JobResult Result) : CopyEvent;
 
 /// <summary>Resumen de un trabajo terminado. <c>Failed</c> incluye las rutas que no se pudieron recorrer.</summary>

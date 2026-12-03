@@ -150,26 +150,79 @@ app.MapPost("/api/pause-all", () => { foreach (var t in engine.Targets) t.Pause(
 app.MapPost("/api/resume-all", () => { foreach (var t in engine.Targets) t.Resume(); return Results.Ok(); });
 
 // Tirar rutas: vuelve al instante; el engine recorre, encola y reparte.
+// «mode»: copy (por defecto), differences, mirror o sync: dejar el destino igual que lo tirado.
 app.MapPost("/api/copy", (CopyRequest request) =>
 {
+    if (Resolve(request) is { Error: { } error }) return Results.BadRequest(new { error });
+    var (paths, targets, options, _) = Resolve(request);
+    var job = engine.Copy(paths!, targets!, options);
+    lock (jobs) jobs.Add(job);
+    var how = options!.Mode switch
+    {
+        CopyMode.Differences => " (eliminar diferencias)",
+        CopyMode.Mirror => " (espejo)",
+        CopyMode.Sync => " (sincronizar)",
+        _ => options.OnlyFiles ? " (solo ficheros)" : "",
+    };
+    feed.Note($"Tirado: {Describe(paths!)} a {targets!.Count} destino{(targets.Count == 1 ? "" : "s")}{how}", "acc");
+    return Results.Ok(new { jobId = job.Id });
+});
+
+// Lo que haría una tirada en cada destino, sin tocar nada: para confirmar antes de borrar.
+app.MapPost("/api/copy/preview", (CopyRequest request) =>
+{
+    var (paths, targets, options, error) = Resolve(request);
+    if (error is not null) return Results.BadRequest(new { error });
+    try
+    {
+        var plans = engine.PlanSync(paths!, targets!, options!);
+        return Results.Ok(plans.Select(p => new
+        {
+            p.TargetId,
+            Name = DeviceOf(p.Root)?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(p.Root)),
+            p.Refused,
+            p.Scopes,
+            Delete = p.Delete.Take(200).Select(f => new { f.Path, f.Length }),
+            DeleteCount = p.Delete.Count,
+            p.DeleteBytes,
+            MoveCount = p.Move.Count,
+            CopyCount = p.Copy.Count,
+            p.CopyBytes,
+        }));
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+        return Results.BadRequest(new { error = e.Message });
+    }
+});
+
+(List<string>? Paths, List<Target>? Targets, CopyOptions? Options, string? Error) Resolve(CopyRequest request)
+{
     var paths = request.Paths?.Where(p => !string.IsNullOrWhiteSpace(p)).ToList() ?? [];
-    if (paths.Count == 0) return Results.BadRequest(new { error = "No hay nada que copiar." });
+    if (paths.Count == 0) return (null, null, null, "No hay nada que copiar.");
     var targets = request.TargetIds is { Length: > 0 } ids
         ? engine.Targets.Where(t => ids.Contains(t.Id)).ToList()
         : engine.Targets.Where(t => t.IsConnected).ToList();
-    if (targets.Count == 0) return Results.BadRequest(new { error = "No hay destinos activos. Activa algún dispositivo." });
+    if (targets.Count == 0) return (null, null, null, "No hay destinos activos. Activa algún dispositivo.");
+    var mode = request.Mode?.ToLowerInvariant() switch
+    {
+        null or "" or "copy" => (CopyMode?)CopyMode.Copy,
+        "differences" => CopyMode.Differences,
+        "mirror" => CopyMode.Mirror,
+        "sync" => CopyMode.Sync,
+        _ => null,
+    };
+    if (mode is null) return (null, null, null, $"Modo desconocido: {request.Mode}");
     // Cada destino con la estructura de su categoría (discos y red, memorias, celulares), como el
     // Copier; «onlyFiles» es el clic derecho: fuerza Ficheros salvo con Carpeta personalizada.
     var options = new CopyOptions
     {
         StructureOf = t => settings.StructureFor(DeviceOf(t.Root)?.Kind),
         OnlyFiles = request.OnlyFiles ?? false,
+        Mode = mode.Value,
     };
-    var job = engine.Copy(paths, targets, options);
-    lock (jobs) jobs.Add(job);
-    feed.Note($"Tirado: {Describe(paths)} a {targets.Count} destino{(targets.Count == 1 ? "" : "s")}{(options.OnlyFiles ? " (solo ficheros)" : "")}", "acc");
-    return Results.Ok(new { jobId = job.Id });
-});
+    return (paths, targets, options, null);
+}
 
 // Foto del estado para pintar la interfaz.
 app.MapGet("/api/snapshot", () =>
@@ -426,6 +479,6 @@ static string Describe(List<string> paths) =>
 internal sealed record AddTargetRequest(string Root);
 internal sealed record DeviceKindRequest(string Id, string? Kind);
 
-internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles);
+internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles, string? Mode = null);
 internal sealed record PriorityRequest(int Delta);
 internal sealed record SaveSessionRequest(string? Name, bool? Replace);

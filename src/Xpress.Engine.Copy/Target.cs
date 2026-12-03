@@ -218,6 +218,8 @@ public sealed class Target
     internal int FilesDone { get; set; }
     internal int FilesFailed { get; set; }
     internal int FilesSkipped { get; set; }
+    internal int FilesDeleted { get; set; }
+    internal int FilesMoved { get; set; }
 
     // Contadores con Interlocked.
     private long _runningBytes;

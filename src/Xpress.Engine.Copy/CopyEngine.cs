@@ -207,7 +207,7 @@ public sealed class CopyEngine : IAsyncDisposable
                     t.AverageSpeed, t.CurrentSpeed, eta,
                     [.. t.Running.OrderBy(r => r.Id).Select(r => new RunningFile(r.Id, RelativeOf(r), r.BytesWritten, r.File.Length, r.Writing))],
                     t.FilesRecopied, t.WorkingTime, progressDone, progressTotal, t.RepeatsOpen,
-                    t.FilesCancelled, t.CancelledRecentFiles);
+                    t.FilesCancelled, t.CancelledRecentFiles, t.FilesDeleted, t.FilesMoved);
             }).ToList();
             // Lo que le queda a cada lector: cada fichero de origen una vez, aunque vaya a varios destinos.
             static ReaderSnapshot WithPending(ReaderStats stats, List<Transfer> pending)
@@ -388,6 +388,15 @@ public sealed class CopyEngine : IAsyncDisposable
         }
         files.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.FullPath, b.FullPath));
 
+        // Diferencias, Espejo, Sincronización: primero se borra y se mueve (fuera del candado: es disco),
+        // y después se copia lo que falte. Si algún origen no se pudo recorrer, no se borra nada:
+        // faltaría en lo tirado y se tomaría por sobrante.
+        var mode = job.Options.Mode;
+        var synced = mode == CopyMode.Copy ? null
+            : job.Targets.ToDictionary(t => t, t => failures.Count > 0
+                ? (Work: SyncRefused(t, "No se pudo recorrer todo el origen: no se borra nada."), Done: default)
+                : SyncTarget(t, request.Paths, files, job.Options, VolumeFor));
+
         lock (Sync)
         {
             foreach (var (path, reason) in failures)
@@ -398,6 +407,19 @@ public sealed class CopyEngine : IAsyncDisposable
 
             foreach (var target in job.Targets)
             {
+                HashSet<string>? moved = null;
+                if (synced is not null)
+                {
+                    var (work, done) = synced[target];
+                    if (work.Refused is { } refused)
+                    {
+                        job.PlanFailures++;
+                        _hub.Publish(new ItemFailed(job.Id, target.Root, refused));
+                        continue;   // ese destino no se toca
+                    }
+                    moved = PublishSync(job, target, done);
+                    if (mode == CopyMode.Differences) continue;
+                }
                 var free = Planner.FreeSpace(target.Root);
                 var reserved = target.TotalBytes - target.CompletedBytes;
                 // Cada destino con su estructura: el cliente puede dar una distinta a cada uno.
@@ -417,7 +439,9 @@ public sealed class CopyEngine : IAsyncDisposable
                         Skip(t, "Origen y destino son el mismo fichero.");
                     else if (_activeDestinations.ContainsKey(destination))
                         Skip(t, "Ya está en cola hacia este destino.");
-                    else if (job.Options.SkipIdentical && Planner.IsIdentical(file, destination, job.Options.IdenticalTolerance))
+                    else if (moved is not null && moved.Contains(destination))
+                        Skip(t, "Movido a su sitio en el destino.");
+                    else if ((job.Options.SkipIdentical || mode != CopyMode.Copy) && Planner.IsIdentical(file, destination, job.Options.IdenticalTolerance))
                         Skip(t, "Ya está en el destino.");
                     else if (free is long available && reserved + file.Length > available)
                         FailForGood(t, "No hay espacio suficiente en el destino.", countAsOpen: false);
@@ -441,6 +465,103 @@ public sealed class CopyEngine : IAsyncDisposable
             _journalDirty = true;
         }
         Kick();
+    }
+
+    private SyncPlanner.Work SyncRefused(Target target, string reason) => new(target.Root, [], [], [], [], [], reason);
+
+    /// <summary>Calcula y hace el borrado y el movido de un destino. Fuera del candado.</summary>
+    private (SyncPlanner.Work Work, SyncDone Done) SyncTarget(Target target, IReadOnlyList<string> paths,
+        IReadOnlyList<SourceFile> files, CopyOptions options, Func<string, string> volumeOf)
+    {
+        var work = ComputeSync(target, paths, files, options, volumeOf);
+        if (work.Refused is not null) return (work, default);
+        var (moved, deleted, failed) = SyncPlanner.Apply(work);
+        return (work, new SyncDone(moved, deleted, failed));
+    }
+
+    private SyncPlanner.Work ComputeSync(Target target, IReadOnlyList<string> paths, IReadOnlyList<SourceFile> files,
+        CopyOptions options, Func<string, string> volumeOf)
+    {
+        string root;
+        HashSet<string> busy;
+        lock (Sync)
+        {
+            if (!target.IsConnected) return SyncRefused(target, "El destino no está conectado.");
+            root = target.Root;
+            // Lo que otro trabajo está copiando ahí no se toca.
+            busy = _activeDestinations.Keys.ToHashSet(Planner.PathComparer);
+        }
+        try
+        {
+            return SyncPlanner.Compute(paths, files, root, StructureFor(options, target), options, volumeOf,
+                busy.Contains, Options.CopyEmptyFiles);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return SyncRefused(target, $"No se pudo leer el destino: {e.Message}");
+        }
+    }
+
+    private readonly record struct SyncDone(
+        List<(string From, string To, long Length)>? Moved,
+        List<(string Path, long Length)>? Deleted,
+        List<(string Path, string Reason)>? Failed);
+
+    /// <summary>Publica lo borrado y movido y lo anota. Devuelve los destinos ya puestos en su sitio. Bajo <see cref="Sync"/>.</summary>
+    private HashSet<string> PublishSync(CopyJob job, Target target, SyncDone done)
+    {
+        var placed = new HashSet<string>(Planner.PathComparer);
+        string Rel(string path) => Path.GetRelativePath(target.Root, path);
+        foreach (var (from, to, length) in done.Moved ?? [])
+        {
+            placed.Add(to);
+            target.FilesMoved++;
+            LogSync(target, HistoryEvent.Moved, Rel(to), Rel(from), length);
+            _hub.Publish(new FileMoved(job.Id, target.Id, Rel(from), Rel(to), length));
+        }
+        foreach (var (path, length) in done.Deleted ?? [])
+        {
+            target.FilesDeleted++;
+            LogSync(target, HistoryEvent.Deleted, Rel(path), "", length);
+            _hub.Publish(new FileDeleted(job.Id, target.Id, Rel(path), length));
+        }
+        foreach (var (path, reason) in done.Failed ?? [])
+        {
+            job.PlanFailures++;
+            LogSync(target, HistoryEvent.Failed, Rel(path), "", 0, reason);
+            _hub.Publish(new ItemFailed(job.Id, path, reason));
+        }
+        return placed;
+    }
+
+    private void LogSync(Target target, HistoryEvent what, string path, string source, long size, string? reason = null) =>
+        _history?.Add(new HistoryEntry(DateTime.UtcNow, what, target.SessionId, target.Root, target.Identity.Values, target.Labels,
+            path, source, size, false, 0, reason));
+
+    /// <summary>
+    /// Lo que haría una tirada con <see cref="CopyOptions.Mode"/> en cada destino, sin tocar nada: qué
+    /// se borraría, qué se movería y qué se copiaría. Para confirmar antes, porque borrar no se deshace.
+    /// Recorre el origen y el destino: llamar fuera del hilo de la interfaz.
+    /// </summary>
+    public IReadOnlyList<SyncPlan> PlanSync(IEnumerable<string> paths, IEnumerable<Target> to, CopyOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var list = paths.ToList();
+        var mounts = VolumeOf is null ? Volumes.Mounts() : [];
+        string VolumeFor(string path) => VolumeOf?.Invoke(path) ?? Volumes.Of(path, mounts);
+        var files = Planner.Expand(list, VolumeFor);
+        return [.. to.Distinct().Select(target =>
+        {
+            var work = ComputeSync(target, list, files, options, VolumeFor);
+            string Rel(string path) => Path.GetRelativePath(work.Root, path);
+            var copy = options.Mode == CopyMode.Copy
+                ? files.Select(f => new SyncFile(StructureResolver.Relative(f, StructureFor(options, target), options.OnlyFiles), f.Length))
+                : work.Copy.Select(f => new SyncFile(StructureResolver.Relative(f, StructureFor(options, target), options.OnlyFiles), f.Length));
+            return new SyncPlan(target.Id, work.Root, [.. work.Scopes.Select(Rel)],
+                [.. work.Delete.Select(d => new SyncFile(Rel(d.Path), d.Length))],
+                [.. work.Move.Select(m => new SyncMove(Rel(m.From), Rel(m.To), m.Length))],
+                work.Refused is null ? [.. copy] : [], work.Refused);
+        })];
     }
 
     private void PlanDropped(CopyJob job)
