@@ -39,6 +39,9 @@ internal sealed class Transfer
     public bool Repeat { get; set; }
     public int Attempts { get; set; }
 
+    /// <summary>Falló por un error que no es definitivo: se recopia solo si su dispositivo se desconecta o vuelve.</summary>
+    public bool Transient { get; set; }
+
     /// <summary>Ya abrió su fichero y escribe (los demás en curso son ficheros leídos que esperan turno).</summary>
     public volatile bool Writing;
 

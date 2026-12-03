@@ -29,7 +29,7 @@ export interface AppSettings {
   freeRamGb: number;
 }
 
-export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'idle' | 'cancelled';
+export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'errors' | 'idle' | 'cancelled';
 
 export interface Device {
   id: string;
@@ -150,7 +150,7 @@ export const api = {
     call<Device[]>('/devices/kind', { method: 'POST', body: JSON.stringify({ id, kind }) }),
   /** Guarda solo lo que se pasa; devuelve los ajustes completos. */
   saveSettings: (change: Partial<AppSettings>) => call<AppSettings>('/settings', { method: 'POST', body: JSON.stringify(change) }),
-  targetAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'priority' | 'open', delta?: number) =>
+  targetAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'priority' | 'open' | 'retry', delta?: number) =>
     call<void>(`/targets/${id}/${action}`, { method: 'POST', body: JSON.stringify({ delta: delta ?? 1 }) }),
   pauseAll: () => call<void>('/pause-all', { method: 'POST' }),
   resumeAll: () => call<void>('/resume-all', { method: 'POST' }),

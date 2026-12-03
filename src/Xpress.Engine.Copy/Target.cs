@@ -56,6 +56,7 @@ public sealed class Target
     /// <summary>Cancela todo lo pendiente de este destino (también si está desconectado). El destino sigue registrado.</summary>
     public void Cancel() => _engine.CancelTarget(this);
 
+
     /// <summary>Mayor número = se atiende antes en el lector compartido.</summary>
     public int Priority
     {
@@ -112,10 +113,18 @@ public sealed class Target
     }
 
     /// <summary>
-    /// Ficheros que fallaron hacia este dispositivo por un error que no es definitivo: no se
-    /// pierden. Si el dispositivo se desconecta o vuelve, se copian otra vez. Bajo Sync.
+    /// Ficheros que fallaron hacia este dispositivo: no se pierden. Los de un error no definitivo
+    /// se copian otra vez solos si el dispositivo se desconecta o vuelve; todos, con
+    /// <see cref="RetryFailed"/>. Bajo Sync.
     /// </summary>
-    internal List<Transfer> FailedToRetry { get; } = [];
+    internal List<Transfer> Failed { get; } = [];
+
+    /// <summary>
+    /// «Copiar ficheros con errores» (como el Copier): vuelve a poner en cola todo lo que falló
+    /// hacia este destino en la sesión, también por un error definitivo (por ejemplo, si ya hay
+    /// espacio).
+    /// </summary>
+    public void RetryFailed() => _engine.RetryFailedManually(this);
 
     /// <summary>Parciales (.xpart) que no se pudieron borrar porque el dispositivo no estaba. Bajo Sync.</summary>
     internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);

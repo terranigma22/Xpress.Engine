@@ -112,6 +112,7 @@ app.MapPost("/api/targets/{id:int}/{action}", (int id, string action, PriorityRe
         case "pause": target.Pause(); break;
         case "resume": target.Resume(); break;
         case "cancel": target.Cancel(); break;
+        case "retry": target.RetryFailed(); break;   // «Copiar ficheros con errores», como el Copier
         case "priority": target.Priority += body?.Delta ?? 1; break;
         case "open":
             // Abrir la carpeta del destino en el Finder / Explorador (cosa del cliente, no del engine).
@@ -263,7 +264,9 @@ static string StateOf(TargetSnapshot t)
     if (t.IsPaused) return "paused";
     if (t.Running.Count > 0) return "copy";
     if (open) return "queued";
-    if (t.FilesTotal + t.FilesSkipped + t.FilesFailed > 0) return "done";
+    // Como el Copier: terminado con ficheros sin copiar no es «terminado» (verde), es «con errores».
+    if (t.FilesFailed > 0) return "errors";
+    if (t.FilesTotal + t.FilesSkipped > 0) return "done";
     return "idle";
 }
 

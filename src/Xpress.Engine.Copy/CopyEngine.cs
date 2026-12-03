@@ -648,8 +648,8 @@ public sealed class CopyEngine : IAsyncDisposable
                 else
                 {
                     Count(t, -1);
+                    t.Transient = true;
                     FailForGood(t, error.Message, countAsOpen: true);
-                    t.Target.FailedToRetry.Add(t);
                 }
             }
             Kick();
@@ -718,23 +718,31 @@ public sealed class CopyEngine : IAsyncDisposable
     /// Vuelve a poner en cola lo que falló hacia este dispositivo por un error no definitivo. Se
     /// copia entero cuando el dispositivo esté. Bajo <see cref="Sync"/>.
     /// </summary>
-    private void RetryFailed(Target target)
+    private void RetryFailed(Target target, bool all = false)
     {
-        foreach (var t in target.FailedToRetry)
+        var retry = target.Failed.Where(t => all || t.Transient).ToList();
+        foreach (var t in retry)
         {
-            // Si otra copia ya va a ese mismo fichero, esa manda.
-            if (_activeDestinations.ContainsKey(t.DestinationPath)) continue;
+            target.Failed.Remove(t);
             target.FilesFailed--;
+            // Si otra copia ya va a ese mismo fichero, esa manda: este deja de contar como fallido.
+            if (_activeDestinations.ContainsKey(t.DestinationPath)) continue;
             t.State = TransferState.Pending;
             t.Attempts = 0;
+            t.Transient = false;
             Count(t, +1);
             t.Job.Open++;   // si el trabajo ya había terminado, el fichero se copia igual
             _transfers[t.Id] = t;
             _activeDestinations[t.DestinationPath] = t;
             Enqueue(t);
-            _hub.Publish(new FileRequeued(t.Info, "Falló con el dispositivo: se vuelve a copiar."));
+            _hub.Publish(new FileRequeued(t.Info, all ? "Copiar ficheros con errores." : "Falló con el dispositivo: se vuelve a copiar."));
         }
-        target.FailedToRetry.Clear();
+    }
+
+    internal void RetryFailedManually(Target target)
+    {
+        lock (Sync) RetryFailed(target, all: true);
+        Kick();
     }
 
     /// <summary>Un parcial no se pudo borrar (el dispositivo no estaba): se borra al volver. Bajo <see cref="Sync"/> o fuera.</summary>
@@ -860,7 +868,7 @@ public sealed class CopyEngine : IAsyncDisposable
                 // Un dispositivo con ficheros fallidos que ya no está: se da por desconectado, así esos
                 // ficheros esperan a que vuelva (nadie más lo notaría si no le queda nada en curso).
                 List<Target> failed;
-                lock (Sync) failed = [.. _targets.Where(t => t.IsConnected && t.FailedToRetry.Count > 0)];
+                lock (Sync) failed = [.. _targets.Where(t => t.IsConnected && t.Failed.Any(f => f.Transient))];
                 foreach (var target in failed.Where(t => !t.RootExists))
                     lock (Sync) MarkDisconnected(target);
 
@@ -919,7 +927,7 @@ public sealed class CopyEngine : IAsyncDisposable
             bool open;
             lock (Sync) open = target.HasOpenWork;
             // Con ficheros fallidos que se copiarán al volver, la marca se queda: es la que lo reconoce.
-            lock (Sync) open |= target.FailedToRetry.Count > 0;
+            lock (Sync) open |= target.Failed.Any(f => f.Transient);
             if (open || !target.MarkerOnDisk || !target.IsConnected) return;
             try
             {
@@ -1175,6 +1183,7 @@ public sealed class CopyEngine : IAsyncDisposable
     {
         t.State = TransferState.Failed;
         t.Target.FilesFailed++;
+        t.Target.Failed.Add(t);
         if (countAsOpen) t.Job.Open--;
         Forget(t);
         _hub.Publish(new FileFailed(t.Info, reason));

@@ -185,6 +185,28 @@ public sealed class DisconnectTests
         Assert.Empty(log.Of<FileRetrying>());
     }
 
+    /// <summary>«Copiar ficheros con errores», como el Copier: lo fallido vuelve a la cola a mano.</summary>
+    [Fact]
+    public async Task Failed_files_can_be_copied_again_by_hand()
+    {
+        using var src = new TempDir("src");
+        using var b = new TempDir("b");
+        var show = MakeShow(src, files: 3);
+        b.Sub("Show/e1.bin");                                // un directorio con su nombre final: no se puede terminar
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        engine.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
+        var tb = engine.AddTarget(b.Path);
+        Assert.Equal(new JobResult(2, 0, 1, 0), await engine.Copy([show], [tb], new CopyOptions { Retries = 0 }).Completion.WaitAsync(Timeout, Ct));
+        Assert.Equal(1, engine.GetSnapshot().Targets.Single().FilesFailed);
+
+        Directory.Delete(Path.Combine(b.Path, "Show", "e1.bin"));   // se arregla
+        tb.RetryFailed();
+
+        await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single() is { FilesDone: 3, FilesFailed: 0 }, "se copia lo que falló");
+        Assertions.SameTree(show, Path.Combine(b.Path, "Show"));
+    }
+
     [Fact]
     public async Task A_definitive_error_is_not_retried_when_the_device_comes_back()
     {

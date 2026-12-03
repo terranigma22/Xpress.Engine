@@ -15,7 +15,7 @@ import { KindMenuItems } from './KindMenu';
 import { ReaderList } from './ReaderList';
 import { TileGrid } from './views/TileGrid';
 
-type Action = 'pause' | 'resume' | 'cancel' | 'priority';
+type Action = 'pause' | 'resume' | 'cancel' | 'priority' | 'retry';
 type Page = 'targets' | 'log' | 'settings' | 'config';
 
 const views: { kind: ViewKind; icon: 'rows' | 'list' | 'grid'; label: string }[] = [
@@ -306,6 +306,7 @@ export default function App() {
           <button role="menuitem" onClick={() => act(selection, 'priority')}><Icon name="up" size={13} />Subir prioridad</button>
           {chosen.length === 1 && <button role="menuitem" onClick={() => { api.targetAction(chosen[0].id, 'open').catch(fail); setMenu(null); }}><Icon name="folder" size={13} />Abrir carpeta</button>}
           {chosen.length === 1 && chosen[0].device && <><hr /><KindMenuItems device={chosen[0].device} onDone={() => setMenu(null)} fail={fail} /></>}
+          {chosen.some(t => t.filesFailed > 0) && <button role="menuitem" onClick={() => act(chosen.filter(t => t.filesFailed > 0).map(t => t.id), 'retry')}><Icon name="retry" size={13} />Copiar ficheros con errores</button>}
           <hr />
           <button role="menuitem" className="danger" onClick={() => act(selection, 'cancel')}><Icon name="x" size={13} />Cancelar{chosen.length > 1 ? ` (${chosen.length})` : ''}</button>
         </div>

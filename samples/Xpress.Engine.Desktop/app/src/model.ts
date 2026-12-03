@@ -2,12 +2,12 @@ import { formatBytes, type DeviceKind, type StructureMode, type TargetState, typ
 import type { IconName } from './icons';
 
 export const stateLabel: Record<TargetState, string> = {
-  copy: 'Copiando', off: 'Desconectado', done: 'Terminado', paused: 'En pausa', queued: 'En cola', idle: 'Libre',
+  copy: 'Copiando', off: 'Desconectado', done: 'Terminado', errors: 'Con errores', paused: 'En pausa', queued: 'En cola', idle: 'Libre',
   cancelled: 'Cancelado',
 };
 
 export const stateColor: Record<TargetState, string> = {
-  copy: 'var(--accent)', off: 'var(--bad)', done: 'var(--ok)', paused: 'var(--warn)', queued: 'var(--info)', idle: 'var(--mute)',
+  copy: 'var(--accent)', off: 'var(--bad)', done: 'var(--ok)', errors: 'var(--bad)', paused: 'var(--warn)', queued: 'var(--info)', idle: 'var(--mute)',
   cancelled: 'var(--mute)',
 };
 
@@ -18,6 +18,7 @@ export const counters: { state: TargetState; icon: IconName }[] = [
   { state: 'paused', icon: 'pause' },
   { state: 'off', icon: 'unplug' },
   { state: 'done', icon: 'check' },
+  { state: 'errors', icon: 'alert' },
   { state: 'cancelled', icon: 'x' },
 ];
 
@@ -79,12 +80,7 @@ export function nowText(t: TargetView): string {
     const n = t.filesCancelledRecent;
     return `Cancelado · ${n} ${n === 1 ? 'fichero cancelado' : 'ficheros cancelados'}${t.filesDone ? ` · ${t.filesDone} copiados` : ''}`;
   }
-  if (t.state === 'done') {
-    const extra = [
-      t.filesFailed && `${t.filesFailed} fallaron`,
-    ].filter(Boolean);
-    return extra.join(' · ');   // terminado sin novedades: nada (el color ya lo dice)
-  }
+  if (t.state === 'errors') return `${t.filesFailed} ${t.filesFailed === 1 ? 'fichero sin copiar' : 'ficheros sin copiar'}`;
   return '';
 }
 
