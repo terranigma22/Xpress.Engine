@@ -75,7 +75,6 @@ button.chip:hover{border-color:var(--accent)}
 /* lectores que no son destino (filtro «Lectores») */
 .rlist{border-bottom:1px solid var(--line-2)}
 .reader-row{background:color-mix(in srgb,var(--ok) 4%,transparent)}
-.rtag{font-size:10px;padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--mute)}
 .ring{flex:none;display:block}
 .ring circle:last-child{transition:stroke-dashoffset .3s linear}
 .nowfile{display:inline-flex;align-items:center;gap:5px;min-width:0;color:var(--mute)}
