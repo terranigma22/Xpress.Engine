@@ -36,8 +36,8 @@ dispositivos** (ni USB ni tipos). Lo que depende del dispositivo lo decide el cl
 
 ### P0: datos fiables para cobro y estadísticas, y seguridad de los datos
 
-1. **Identidad del fichero:** el registro de entregados se indexa solo por la ruta del destino; un
-   reemplazo actualiza el registro y nunca suma.
+1. ✅ **Identidad del fichero** (hecho): el registro de entregados se indexa solo por la ruta del
+   destino; un reemplazo actualiza el registro y nunca suma. Tests en `RecopyTests`.
 2. **Ficheros de 0 bytes como opción general** (`EngineOptions`), descartados por defecto.
 3. **Eventos de sesión completos.** Equivalen a lo que el Copier guarda en `Session`, `SessionFile`
    e `InitialRegister`:

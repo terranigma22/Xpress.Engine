@@ -332,7 +332,7 @@ public sealed class CopyEngine : IAsyncDisposable
                     else
                     {
                         reserved += file.Length;
-                        t.Repeat = IsDelivered(target, relative, file);
+                        t.Repeat = IsDelivered(target, relative);
                         // Una tirada nueva: lo cancelado antes deja de pesar en el progreso.
                         target.CancelledRecentFiles = 0;
                         target.CancelledRecentBytes = 0;
@@ -398,7 +398,6 @@ public sealed class CopyEngine : IAsyncDisposable
             Count(t, -1);
             t.File = fresh;
             // Si el origen cambió, ya no es el mismo fichero entregado: es contenido nuevo y cuenta.
-            if (t.Repeat && !IsDelivered(t.Target, RelativeOf(t), fresh)) t.Repeat = false;
             Count(t, +1);
         }
         return fresh;
@@ -873,9 +872,12 @@ public sealed class CopyEngine : IAsyncDisposable
     private static string RelativeOf(Transfer t) => Path.GetRelativePath(t.Target.Root, t.DestinationPath);
 
     /// <summary>¿Este mismo fichero (ruta, tamaño y fecha del origen) ya se entregó a ese destino? Bajo <see cref="Sync"/>.</summary>
-    private static bool IsDelivered(Target target, string relative, SourceFile file) =>
-        target.Delivered.TryGetValue(relative, out var d)
-        && d.Length == file.Length && d.SourceLastWriteUtc == file.LastWriteUtc;
+    /// <summary>
+    /// ¿Esa ruta del destino ya se entregó en la sesión? Una ruta cuenta como una sola entrega: si se
+    /// vuelve a copiar (desde otro origen, o con otra fecha u otro tamaño) se reemplaza, pero nunca
+    /// se cuenta ni se cobra dos veces. Bajo <see cref="Sync"/>.
+    /// </summary>
+    private static bool IsDelivered(Target target, string relative) => target.Delivered.ContainsKey(relative);
 
     /// <summary>Anota la entrega: nueva, o una copia más de una ya entregada. Bajo <see cref="Sync"/>.</summary>
     private static void Deliver(Transfer t)
@@ -883,8 +885,9 @@ public sealed class CopyEngine : IAsyncDisposable
         var now = DateTime.UtcNow;
         var f = t.File;
         var relative = RelativeOf(t);
-        t.Target.Delivered[relative] = t.Repeat && t.Target.Delivered.TryGetValue(relative, out var d)
-            ? d with { LastCopiedUtc = now, Copies = d.Copies + 1 }
+        // Un reemplazo actualiza el registro (de dónde vino y cómo es ahora) sin sumar una entrega nueva.
+        t.Target.Delivered[relative] = t.Target.Delivered.TryGetValue(relative, out var d)
+            ? d with { SourcePath = f.FullPath, Length = f.Length, SourceLastWriteUtc = f.LastWriteUtc, LastCopiedUtc = now, Copies = d.Copies + 1 }
             : new DeliveredFile(relative, f.FullPath, f.Length, f.LastWriteUtc, now, now, 1);
     }
 

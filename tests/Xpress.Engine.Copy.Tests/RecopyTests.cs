@@ -50,7 +50,7 @@ public sealed class RecopyTests
     }
 
     [Fact]
-    public async Task A_changed_source_is_new_content_and_counts()
+    public async Task Replacing_a_delivered_file_with_other_content_still_counts_once()
     {
         using var src = new TempDir("src");
         using var dst = new TempDir("dst");
@@ -64,12 +64,90 @@ public sealed class RecopyTests
         File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(5));
         await engine.Copy([file], [target]).Completion.WaitAsync(Timeout, Ct);
 
+        // Se reemplaza en el dispositivo, pero es la misma ruta: una sola entrega, un solo cobro.
         var t = engine.GetSnapshot().Targets.Single();
-        Assert.Equal(2, t.FilesDone);
-        Assert.Equal(0, t.FilesRecopied);
+        Assert.Equal(1, t.FilesDone);
+        Assert.Equal(1, t.FilesRecopied);
+        Assert.Equal(600_000, new FileInfo(Path.Combine(dst.Path, "E01.mkv")).Length);
         var d = Assert.Single(target.GetDelivered());
-        Assert.Equal(600_000, d.Length);
-        Assert.Equal(1, d.Copies);
+        Assert.Equal(600_000, d.Length);                       // el registro dice cómo es ahora
+        Assert.Equal(2, d.Copies);
+    }
+
+    // El mismo fichero en dos orígenes distintos (disco A y disco B) es el mismo fichero.
+    [Theory]
+    [InlineData(1000)]          // mismo tamaño, fecha muy distinta → se reemplaza
+    [InlineData(2000)]          // otro tamaño → se reemplaza
+    public async Task The_same_file_from_another_origin_is_never_charged_twice(int sizeInB)
+    {
+        using var a = new TempDir("A");
+        using var b = new TempDir("B");
+        using var dst = new TempDir("dst");
+        var fromA = a.File("E01.mkv", 1000, seed: 1);
+        var fromB = b.File("E01.mkv", sizeInB, seed: 2);
+        File.SetLastWriteTimeUtc(fromB, File.GetLastWriteTimeUtc(fromA).AddHours(3));
+
+        await using var engine = CopyEngine.Create();
+        await using var log = await EventLog.StartAsync(engine);
+        var target = engine.AddTarget(dst.Path);
+        await engine.Copy([fromA], [target]).Completion.WaitAsync(Timeout, Ct);
+        await engine.Copy([fromB], [target]).Completion.WaitAsync(Timeout, Ct);
+
+        var t = engine.GetSnapshot().Targets.Single();
+        Assert.Equal(1, t.FilesDone);
+        Assert.Equal(1, t.FilesRecopied);
+        Assert.Equal(1000, t.BytesDone);                        // lo entregado no cambia con el reemplazo
+        var d = Assert.Single(target.GetDelivered());
+        Assert.Equal(fromB, d.SourcePath);                      // el registro sabe de dónde vino la última copia
+        Assert.Equal(2, d.Copies);
+        await log.WaitForAsync(e => e is FileCompleted { Repeat: true }, Timeout);
+        Assert.Equal(1, log.Of<FileCompleted>().Count(c => !c.Repeat));   // lo que se cobra
+    }
+
+    [Fact]
+    public async Task The_same_file_from_another_origin_that_is_identical_is_skipped()
+    {
+        using var a = new TempDir("A");
+        using var b = new TempDir("B");
+        using var dst = new TempDir("dst");
+        var fromA = a.File("E01.mkv", 1000, seed: 1);
+        var fromB = b.File("E01.mkv", 1000, seed: 1);
+        File.SetLastWriteTimeUtc(fromB, File.GetLastWriteTimeUtc(fromA).AddSeconds(30));   // dentro de ±100 s
+
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        await engine.Copy([fromA], [target]).Completion.WaitAsync(Timeout, Ct);
+        var again = await engine.Copy([fromB], [target]).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(1, again.Skipped);                         // «ya estaba»: ni se copia ni cuenta
+        var t = engine.GetSnapshot().Targets.Single();
+        Assert.Equal(1, t.FilesDone);
+        Assert.Equal(0, t.FilesRecopied);
+        Assert.Equal(1, Assert.Single(target.GetDelivered()).Copies);
+    }
+
+    [Fact]
+    public async Task The_same_file_from_another_origin_while_the_first_is_queued_is_skipped()
+    {
+        using var a = new TempDir("A");
+        using var b = new TempDir("B");
+        using var dst = new TempDir("dst");
+        var fromA = a.File("E01.mkv", 1000, seed: 1);
+        var fromB = b.File("E01.mkv", 2000, seed: 2);
+
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        target.Pause();
+        var first = engine.Copy([fromA], [target]);
+        await first.WhenPlanned.WaitAsync(Timeout, Ct);
+        var second = await engine.Copy([fromB], [target]).Completion.WaitAsync(Timeout, Ct);
+        target.Resume();
+        await first.Completion.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(1, second.Skipped);                        // «ya está en cola hacia este destino»
+        var t = engine.GetSnapshot().Targets.Single();
+        Assert.Equal(1, t.FilesDone);
+        Assert.Equal(1, Assert.Single(target.GetDelivered()).Copies);
     }
 
     [Fact]

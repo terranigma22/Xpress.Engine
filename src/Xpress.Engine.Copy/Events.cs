@@ -40,10 +40,10 @@ public sealed record FileCompleted(TransferInfo Transfer, bool Repeat = false) :
 /// <param name="RelativePath">Ruta dentro del destino (la clave: una entrada por ruta).</param>
 /// <param name="SourcePath">Ruta del origen en la última copia.</param>
 /// <param name="Length">Tamaño en bytes.</param>
-/// <param name="SourceLastWriteUtc">Fecha del origen: si cambia, es contenido nuevo y cuenta como entrega nueva.</param>
+/// <param name="SourceLastWriteUtc">Fecha del origen en la última copia.</param>
 /// <param name="FirstCopiedUtc">Primera vez que se entregó.</param>
 /// <param name="LastCopiedUtc">Última vez que se copió.</param>
-/// <param name="Copies">Veces que se copió: más de 1 si se volvió a tirar tras borrarlo en el dispositivo.</param>
+/// <param name="Copies">Veces que se copió: más de 1 si se volvió a copiar (borrado en el dispositivo, o reemplazado desde otro origen o con otra fecha o tamaño). Cuenta una sola entrega.</param>
 public sealed record DeliveredFile(
     string RelativePath,
     string SourcePath,
