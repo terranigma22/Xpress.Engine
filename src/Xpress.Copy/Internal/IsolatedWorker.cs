@@ -50,7 +50,7 @@ internal sealed class IsolatedWorker
                     _engine.IsolatedFinished(_target, this);
                     return;
                 }
-                if (!_target.IsPaused)
+                if (_target.CanWork)
                 {
                     next = Pending[0];
                     _engine.Dequeue(next);
@@ -92,6 +92,7 @@ internal sealed class IsolatedWorker
             var file = _engine.RefreshSource(t);
             source = File.OpenHandle(file.FullPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            _engine.EnsureMarker(t.Target);   // marca de sesión antes de escribir nada
             writer = FileWriter.Open(t);
             _engine.OnStarted(t);
 

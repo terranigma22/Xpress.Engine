@@ -6,7 +6,7 @@
 <title>Xpress Copy Engine: documentación de diseño</title>
 <style>
 :root{--bg:#0d0f14;--card:#151922;--card2:#1b2030;--line:#262c3b;--text:#e7eaf1;--muted:#97a0b3;--accent:#5aa9ff;--ok:#3ecf8e;--warn:#f0b429;--bad:#ff6b6b;--violet:#a78bfa;--mono:ui-monospace,"Cascadia Code",Consolas,monospace}
-@media (prefers-color-scheme: light){:root{--bg:#f5f6f9;--card:#fff;--card2:#f0f2f7;--line:#e1e5ec;--text:#1a2030;--muted:#5a6478;--accent:#1f6fd1;--ok:#178a5b;--warn:#a56a00;--bad:#c53030;--violet:#6d4fd6}}
+@media (prefers-color-scheme: light){:root{--bg:#f5f6f9;--card:#fff;--card2:#f0f2f7;--line:#e1e5ec;--text:#1a2030;--muted:#5a6478;--accent:#1f6fd1;--ok:#11734b;--warn:#875600;--bad:#c53030;--violet:#6d4fd6}}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif}
 .layout{display:grid;grid-template-columns:220px minmax(0,1fr);max-width:1180px;margin:0 auto;gap:40px;padding:0 24px}
@@ -97,6 +97,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <a href="#lento">El destino lento</a>
 <a href="#seguridad">Escritura segura</a>
 <a href="#corte">Si se corta a mitad</a>
+<a href="#desconexion">Desconexión</a>
 <a href="#valores">Valores por defecto</a>
 <a href="#uso">Ejemplo mínimo</a>
 <a href="#tui">Primera UI: TUI</a>
@@ -280,6 +281,56 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 </div>
 <p class="muted">Si el journal no se pudo escribir, si el sistema no confirma el flush o si el driver del destino no soporta escribir desde una posición (por ejemplo, algunos teléfonos por MTP), ese destino usa Restart aunque tenga Checkpoint configurado, y el engine lo avisa con un evento.</p>
 
+<h2 id="desconexion">Desconexión y reconexión <span class="pill ok">primera aproximación implementada</span></h2>
+<p>Si un dispositivo se desconecta mientras se copia, el engine lo trata como una pausa forzada. El dispositivo permanece en la lista, con su sesión, hasta que se vuelva a conectar o el cliente lo cancele a mano.</p>
+<div class="steps">
+<div class="step"><div><b>Se desconecta a mitad de copia.</b> El fichero en curso se corta (su <code>.xpart</code> queda a medias, nunca con el nombre final) y el destino pasa a <b>Desconectado</b>. Los demás destinos siguen sin enterarse.</div></div>
+<div class="step"><div><b>Sin contar como fallo.</b> La desconexión no gasta reintentos. Su cola, su %, su media y su histórico se conservan: la sesión sigue viva.</div></div>
+<div class="step"><div><b>Espera indefinidamente</b> hasta reconectarse o hasta que el cliente lo cancele (<code>target.Cancel()</code>).</div></div>
+<div class="step"><div><b>Al volver, continúa solo.</b> El fichero que se cortó se copia entero otra vez, por seguridad.</div></div>
+</div>
+
+<h3>Dónde se escribe y quién es el dispositivo: dos cosas separadas</h3>
+<div class="split">
+<div class="card"><h3><span class="pill acc">Root</span>dónde escribir</h3><p>Una ruta que elige el cliente: una letra, una ruta por GUID de Windows, un punto de montaje en Mac o Linux. El engine solo escribe ahí y no se pregunta qué es.</p></div>
+<div class="card"><h3><span class="pill vio">Identity</span>quién es</h3><p>Datos opcionales clave–valor que rellena el cliente (en Windows: <code>DeviceId</code>, <code>SerialNumber</code>, <code>VolumeSerial</code>…; en Mac o Linux lo que haya, o nada). Para el engine son textos opacos: no sabe qué significan ni los usa para escribir. Viajan con el destino, el snapshot y los eventos para estadísticas y pagos.</p></div>
+</div>
+
+<h3>La marca de sesión: reconocer el dispositivo con certeza</h3>
+<p>Al empezar a copiar a un dispositivo, el engine escribe en su raíz un fichero oculto (<code>.xpress-session</code>) con el id único de esa sesión. Solo existe mientras hay trabajo pendiente: cuando el destino termina todo, se borra, para no dejar basura en la memoria del cliente. Se activa por defecto (<code>TargetConfig.SessionMarker</code>). Si no se puede escribir (memoria llena o de solo lectura), la copia sigue igual y ese destino se reconoce solo por identidad.</p>
+
+<h3>Reglas para reconocer un dispositivo que vuelve</h3>
+<p class="muted">El criterio es la seguridad: <b>reenganchar mal es peor que no reenganchar</b>, porque copiar lo pendiente de un cliente a la memoria de otro afecta a los pagos. Cuando los datos no bastan para estar seguros, el engine deja la sesión esperando y avisa al cliente.</p>
+<table>
+<tr><th>Caso</th><th>Qué hace el engine</th></tr>
+<tr><td>Tiene la marca de una sesión <b>desconectada</b></td><td>Es ese dispositivo, con certeza. Se reengancha solo en su nueva ruta y continúa, aunque cambie de letra, de puerto (USB 2 o 3) o de <code>DeviceId</code>.</td></tr>
+<tr><td>Reaparece la misma ruta <b>sin</b> su marca</td><td>Se trata como otro dispositivo, porque pudo coger la misma letra. La sesión vieja sigue esperando y el nuevo entra como destino nuevo.</td></tr>
+<tr><td>Sin marca, coincide por identidad con <b>una</b> sesión desconectada</td><td>Solo se reengancha si <b>todas</b> las claves que tienen ambos son iguales (al menos una en común) <b>y</b> en la nueva ruta aparece algún fichero que esa sesión ya había completado, con el mismo tamaño.</td></tr>
+<tr><td>Sin marca, coincide con <b>varias</b> sesiones desconectadas</td><td>No reengancha nada. Avisa con un evento para que decida el cliente (<code>target.Reconnected(ruta)</code> o cancelar).</td></tr>
+<tr><td>Llega con los mismos datos que un dispositivo <b>conectado</b></td><td>Hay memorias que salen de fábrica con el mismo número de serie, así que se acepta. Entra como destino nuevo y se avisa con un evento informativo. La que está copiando nunca se toca.</td></tr>
+<tr><td>Tiene una marca de una sesión que <b>sigue conectada</b> (memoria clonada con la marca dentro)</td><td>Entra como destino nuevo y se avisa.</td></tr>
+<tr><td>Nada coincide de forma segura</td><td>Entra como destino nuevo. La sesión desconectada sigue esperando a que el cliente la reenganche o la cancele.</td></tr>
+</table>
+
+<h3>Lo que hace el cliente (y nada más)</h3>
+<ul>
+<li>Registrar cada dispositivo que detecte con <code>AddTarget(root, config)</code>, con la identidad que tenga. Si el engine reconoce una sesión, devuelve <b>ese mismo</b> <code>Target</code>, con su histórico.</li>
+<li>Pasar solo claves que distingan de verdad un dispositivo, nunca la etiqueta ni el tamaño. Cuantas más claves fiables, más difícil una coincidencia falsa.</li>
+<li>Atender los avisos en los pocos casos que no se pueden automatizar sin riesgo.</li>
+</ul>
+
+<h3>Tests previstos</h3>
+<ul>
+<li>Desconectar a mitad de copia: sin reintentos gastados, los demás destinos no se frenan.</li>
+<li>Reconectar en otra ruta con la marca: se reengancha y el fichero cortado se copia entero.</li>
+<li>Otro dispositivo coge la misma ruta sin la marca: no se reengancha.</li>
+<li>Marca imposible de escribir: se reconoce por identidad más ficheros completados.</li>
+<li>Dos memorias con el mismo número de serie y distinto <code>VolumeSerial</code>: no se confunden.</li>
+<li>Coincidencia ambigua: aviso, sin reenganche. Cancelar mientras está desconectado. La marca se borra al terminar.</li>
+<li>Rutas por GUID de Windows (solo se pueden probar en un PC con Windows).</li>
+</ul>
+<div class="note"><b>Implementado y probado en el Mac</b> (moviendo la carpeta del destino para simular la desconexión): esperar sin gastar reintentos, volver por la misma ruta o por otra con la marca, otra memoria en la misma ruta, identidad con y sin prueba de ficheros, coincidencia ambigua, reenganche manual y cancelación. Falta probarlo con dispositivos reales y en Windows. <b>Abierto a revisión:</b> qué pasa con la marca si el cliente quita la memoria cuando ya terminó pero la sesión sigue registrada; si el aviso de "mismos datos" debe ir siempre o solo una vez por dispositivo; y el nombre y el formato exactos del fichero de marca.</div>
+
 <h2 id="valores">Valores por defecto</h2>
 <p>Todo tiene un valor por defecto: <b>solo se escribe lo que se quiere cambiar</b>. Los valores son fijos y documentados, iguales para cualquier destino. El engine no los deduce del dispositivo. Por defecto se elige siempre lo que funciona en cualquier sitio y es seguro; lo más agresivo se activa a mano.</p>
 <table>
@@ -383,6 +434,7 @@ engine.AddFiles(job, <span class="s">@"D:\Pelis\Estreno.mkv"</span>);   <span cl
 <div class="phase"><b>E1</b><div><b>Esqueleto.</b> Un origen a un destino, API y eventos, más la TUI mínima. Tests con carpetas temporales.</div></div>
 <div class="phase"><b>E2</b><div><b>Reparto.</b> Lectura compartida y aislada, pool de buffers, lecturas en paralelo por origen y política Wait/Debt. Test con destino lento simulado.</div></div>
 <div class="phase"><b>E3</b><div><b>Control en vivo.</b> Pausa, cancelar fichero, prioridades, destinos y ficheros en vivo.</div></div>
+<div class="phase"><b>E3b</b><div><b>Desconexión y reconexión.</b> Destino desconectado sin gastar reintentos, marca de sesión, identidad opcional y reglas de reenganche seguras.</div></div>
 <div class="phase"><b>E4</b><div><b>Robustez.</b> <code>.xpart</code>, reintentos, watchdog, journal, verificación y reanudación (Restart y Checkpoint). Tests de corte a mitad: desconexión simulada, proceso matado y origen modificado.</div></div>
 <div class="phase"><b>E5</b><div><b>Rendimiento.</b> Driver de Windows sin caché, ficheros pequeños y RAM. Benchmark con la TUI contra el Copier actual.</div></div>
 <div class="phase"><b>E6</b><div><b>Para otros.</b> README y ejemplos: que alguien sin contexto cree su copiador.</div></div>

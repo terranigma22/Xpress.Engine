@@ -72,6 +72,13 @@ public sealed record TargetConfig
     public ReadStrategy Read { get; init; } = Xpress.Copy.Read.Shared();
     public WriteMode WriteMode { get; init; } = WriteMode.Buffered;
     public VerifyMode Verify { get; init; } = VerifyMode.Size;
+
+    /// <summary>
+    /// Escribe en la raíz del dispositivo un fichero oculto con el id de la sesión mientras tenga
+    /// trabajo pendiente, para reconocerlo con certeza si se desconecta y vuelve (aunque cambie de
+    /// ruta). Se borra al terminar. Activada por defecto.
+    /// </summary>
+    public bool SessionMarker { get; init; } = true;
 }
 
 public enum Structure

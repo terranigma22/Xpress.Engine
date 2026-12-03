@@ -26,6 +26,7 @@ public sealed class CopyEngine : IAsyncDisposable
     private readonly Dictionary<string, int> _maxReads = new(Planner.PathComparer);
     private readonly Task _telemetry;
     private readonly Task _planner;
+    private readonly Task _watch;
     private long _transferIds;
     private long _jobIds;
     private int _targetIds;
@@ -45,6 +46,7 @@ public sealed class CopyEngine : IAsyncDisposable
         SharedBudget = new RamBudget(options.SharedRam);
         _telemetry = RunTelemetryAsync(_shutdown.Token);
         _planner = RunPlannerAsync(_shutdown.Token);
+        _watch = RunReconnectWatchAsync(_shutdown.Token);
     }
 
     /// <summary>Crea un engine. Sin argumentos, usa los valores por defecto.</summary>
@@ -66,32 +68,83 @@ public sealed class CopyEngine : IAsyncDisposable
     }
 
     /// <summary>
-    /// Registra un destino. Si ya existe uno con la misma raíz, lo devuelve (la configuración debe
-    /// coincidir o no indicarse).
+    /// Registra un dispositivo como destino. Si es uno que se había desconectado (lo reconoce por su
+    /// marca de sesión o, con más cautela, por su identidad), devuelve <b>ese mismo</b> destino, ya
+    /// reenganchado en la nueva ruta y con su sesión intacta. Si ya hay uno conectado en esa ruta,
+    /// lo devuelve (la configuración debe coincidir o no indicarse).
     /// </summary>
-    public Target AddTarget(string root, TargetConfig? config = null)
+    public Target AddTarget(string root, TargetConfig? config = null, DeviceIdentity? identity = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
-        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        if (full.Length == 0 || full.EndsWith(':')) full = Path.GetFullPath(root);
+        var full = NormalizeRoot(root);
         if (!Directory.Exists(full)) throw new DirectoryNotFoundException($"No existe el destino '{root}'.");
+        identity ??= DeviceIdentity.Empty;
+        var marker = SessionMarker.Read(full);
 
+        Target? reattached = null;
+        Target created;
         lock (Sync)
         {
-            var existing = _targets.FirstOrDefault(t => Planner.PathComparer.Equals(t.Root, full));
-            if (existing is not null)
+            // 1. La marca de sesión manda: es ese dispositivo, con certeza.
+            var owner = marker is Guid id ? _targets.FirstOrDefault(t => t.SessionId == id) : null;
+            if (owner is { IsConnected: false })
             {
-                if (config is not null && config != existing.Config)
-                    throw new InvalidOperationException($"El destino '{full}' ya existe con otra configuración.");
-                return existing;
+                Reattach(owner, full, "marca");
+                reattached = owner;
             }
+            else if (owner is not null && Planner.PathComparer.Equals(owner.Root, full))
+            {
+                return owner;   // el mismo dispositivo, registrado otra vez
+            }
+            else
+            {
+                // 2. Ya hay un destino conectado en esa ruta.
+                var existing = _targets.FirstOrDefault(t => t.IsConnected && Planner.PathComparer.Equals(t.Root, full));
+                if (existing is not null && owner is null)
+                {
+                    if (config is not null && config != existing.Config)
+                        throw new InvalidOperationException($"El destino '{full}' ya existe con otra configuración.");
+                    return existing;
+                }
 
-            config ??= new TargetConfig();
-            Validate(config);
-            var target = new Target(this, ++_targetIds, full, config);
-            _targets.Add(target);
-            return target;
+                // 3. Sin marca: por identidad, solo con sesiones desconectadas, todas las claves
+                //    comunes iguales y algún fichero ya completado presente en la nueva ruta.
+                var candidates = owner is null && !identity.IsEmpty
+                    ? _targets.Where(t => !t.IsConnected && t.Identity.Matches(identity) && HasEvidence(t, full)).ToList()
+                    : [];
+                if (candidates.Count == 1)
+                {
+                    Reattach(candidates[0], full, "identidad");
+                    reattached = candidates[0];
+                }
+                else
+                {
+                    config ??= new TargetConfig();
+                    Validate(config);
+                    created = new Target(this, ++_targetIds, full, config, identity);
+                    _targets.Add(created);
+
+                    if (candidates.Count > 1)
+                        _hub.Publish(new ReconnectAmbiguous(created.Id, [.. candidates.Select(c => c.Id)]));
+                    // Mismos datos que un dispositivo conectado (o una marca clonada): se acepta y se avisa.
+                    var twin = owner ?? (identity.IsEmpty ? null
+                        : _targets.FirstOrDefault(t => t != created && t.IsConnected && t.Identity.Matches(identity)));
+                    if (twin is not null) _hub.Publish(new DuplicateIdentity(created.Id, twin.Id));
+                    return created;
+                }
+            }
         }
+        AfterReattach(reattached!);
+        return reattached!;
+    }
+
+    private static string NormalizeRoot(string root)
+    {
+        var full = Path.GetFullPath(root);
+        // La raíz de un volumen ("G:\", "\\?\Volume{...}\", "/") conserva su barra final.
+        return Path.GetPathRoot(full) is { } volumeRoot && Planner.PathComparer.Equals(full, volumeRoot)
+            ? full
+            : Path.TrimEndingDirectorySeparator(full);
     }
 
     /// <summary>Copia una carpeta o un fichero a varios destinos, con todo por defecto. Vuelve al instante.</summary>
@@ -133,7 +186,7 @@ public sealed class CopyEngine : IAsyncDisposable
                 var remaining = Math.Max(0, t.TotalBytes - done);
                 // La ETA sale de la media, no de la instantánea: así no salta con la caché del sistema.
                 TimeSpan? eta = t.AverageSpeed > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.AverageSpeed) : null;
-                return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.Priority,
+                return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.IsConnected, t.Priority,
                     done, t.TotalBytes, t.FilesDone, t.FilesTotal, t.FilesFailed, t.FilesSkipped,
                     t.AverageSpeed, t.CurrentSpeed, eta,
                     [.. t.Running.Select(r => new RunningFile(r.Id, r.File.RelativePath, r.BytesWritten, r.File.Length))]);
@@ -170,7 +223,7 @@ public sealed class CopyEngine : IAsyncDisposable
             catch (OperationCanceledException) { /* cierre normal */ }
         }
 
-        try { await _telemetry.ConfigureAwait(false); }
+        try { await Task.WhenAll(_telemetry, _watch).ConfigureAwait(false); }
         catch (OperationCanceledException) { /* cierre normal */ }
 
         // Lo que quedó en cola o esperando un reintento se cierra como cancelado.
@@ -342,6 +395,7 @@ public sealed class CopyEngine : IAsyncDisposable
 
     internal void OnCompleted(Transfer t)
     {
+        bool idle;
         lock (Sync)
         {
             LeaveRunning(t);
@@ -349,10 +403,19 @@ public sealed class CopyEngine : IAsyncDisposable
             t.Target.CompletedBytes += t.File.Length;
             t.Target.FilesDone++;
             t.Job.Open--;
+            var sample = t.Target.CompletedSample;
+            sample.Add((Path.GetRelativePath(t.Target.Root, t.DestinationPath), t.File.Length));
+            if (sample.Count > 20) sample.RemoveAt(0);
             Forget(t);
             _hub.Publish(new FileCompleted(t.Info));
-            t.Job.TryFinish(_hub);
+            idle = !t.Target.HasOpenWork;
+            if (!idle) t.Job.TryFinish(_hub);
         }
+        if (!idle) return;
+        // Era lo último de este dispositivo: se quita su marca ANTES de dar el trabajo por terminado,
+        // así nunca queda en la memoria del cliente aunque la retire en cuanto termina.
+        SyncMarker(t.Target);
+        lock (Sync) t.Job.TryFinish(_hub);
     }
 
     internal void OnCancelled(Transfer t)
@@ -369,6 +432,7 @@ public sealed class CopyEngine : IAsyncDisposable
             Forget(t);
             _hub.Publish(new FileCancelled(t.Info));
             t.Job.TryFinish(_hub);
+            if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
         }
     }
 
@@ -393,11 +457,23 @@ public sealed class CopyEngine : IAsyncDisposable
     /// </summary>
     internal void OnAttemptFailed(Transfer t, Exception error)
     {
+        // ¿Falló porque el dispositivo ya no está? Eso no es un error del fichero: es una desconexión.
+        var disconnected = !Directory.Exists(t.Target.Root);
         lock (Sync)
         {
             if (t.IsTerminal) return;
             if (t.IsCancelled) { OnCancelled(t); return; }
             if (t.State == TransferState.Running) LeaveRunning(t);
+
+            if (disconnected)
+            {
+                MarkDisconnected(t.Target);
+                t.State = TransferState.Pending;
+                Enqueue(t);   // espera en su cola, sin gastar reintentos, hasta que vuelva
+                _hub.Publish(new FileRequeued(t.Info, "Dispositivo desconectado: se copiará entero al volver."));
+                return;
+            }
+
             t.Attempts++;
 
             var permanent = Errors.Permanent(error);
@@ -442,6 +518,166 @@ public sealed class CopyEngine : IAsyncDisposable
     }
 
     internal void CancelTransfer(long transferId) => CancelAll([transferId]);
+
+    internal void CancelTarget(Target target)
+    {
+        List<long> ids;
+        lock (Sync) ids = [.. _transfers.Values.Where(t => t.Target == target).Select(t => t.Id)];
+        CancelAll(ids);
+    }
+
+    // ───────── desconexión y reconexión ─────────
+
+    /// <summary>El dispositivo se fue: su sesión sigue viva y su trabajo espera. Bajo <see cref="Sync"/>.</summary>
+    private void MarkDisconnected(Target target)
+    {
+        if (!target.IsConnected) return;
+        target.SetConnected(false);
+        _hub.Publish(new TargetDisconnected(target.Id, target.Root));
+    }
+
+    /// <summary>
+    /// Reengancha una sesión desconectada en una ruta (la misma u otra): reubica las rutas de destino
+    /// de todo lo pendiente y la marca como conectada. Bajo <see cref="Sync"/>.
+    /// </summary>
+    private void Reattach(Target target, string newRoot, string how)
+    {
+        var oldRoot = target.Root;
+        if (!Planner.PathComparer.Equals(oldRoot, newRoot))
+        {
+            foreach (var t in _transfers.Values.Where(x => x.Target == target).ToList())
+            {
+                var relative = Path.GetRelativePath(oldRoot, t.DestinationPath);
+                var moved = Path.GetFullPath(Path.Combine(newRoot, relative));
+                if (_activeDestinations.TryGetValue(t.DestinationPath, out var active) && ReferenceEquals(active, t))
+                {
+                    _activeDestinations.Remove(t.DestinationPath);
+                    _activeDestinations[moved] = t;
+                }
+                t.DestinationPath = moved;
+            }
+            target.SetRoot(newRoot);
+        }
+        target.MarkerOnDisk = false;   // se reescribirá antes del próximo fichero
+        target.SetConnected(true);
+        _hub.Publish(new TargetReconnected(target.Id, oldRoot, newRoot, how));
+    }
+
+    /// <summary>Tras reenganchar: se despierta a quien tenga su trabajo (fuera del candado).</summary>
+    private void AfterReattach(Target target) => Kick();
+
+    internal void ReconnectManually(Target target, string? newRoot)
+    {
+        var full = newRoot is null ? target.Root : NormalizeRoot(newRoot);
+        if (!Directory.Exists(full)) throw new DirectoryNotFoundException($"No existe '{full}'.");
+        lock (Sync)
+        {
+            if (target.IsConnected) return;
+            // Si el dispositivo ya entró como destino nuevo (caso ambiguo) y no tiene nada, ese sobra.
+            var other = _targets.FirstOrDefault(t => t != target && t.IsConnected && Planner.PathComparer.Equals(t.Root, full));
+            if (other is not null)
+            {
+                if (other.FilesTotal + other.FilesSkipped + other.FilesFailed > 0 || other.Running.Count > 0)
+                    throw new InvalidOperationException($"En '{full}' ya hay otro destino con trabajo.");
+                _targets.Remove(other);
+            }
+            Reattach(target, full, "manual");
+        }
+        AfterReattach(target);
+    }
+
+    /// <summary>
+    /// Prueba sobre el propio dispositivo: algún fichero que esta sesión ya completó está en la
+    /// nueva ruta con el mismo tamaño. Sin ficheros completados no hay prueba (no se reengancha solo).
+    /// </summary>
+    private static bool HasEvidence(Target target, string root) =>
+        target.CompletedSample.Any(c =>
+        {
+            var info = new FileInfo(Path.Combine(root, c.Relative));
+            return info.Exists && info.Length == c.Length;
+        });
+
+    /// <summary>
+    /// Mientras haya destinos desconectados, mira cada segundo si su ruta volvió. Solo se reengancha
+    /// si tiene su marca (o, si nunca pudo tener marca, si están sus ficheros): otra memoria pudo
+    /// coger la misma letra.
+    /// </summary>
+    private async Task RunReconnectWatchAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+            {
+                List<Target> offline;
+                lock (Sync) offline = [.. _targets.Where(t => !t.IsConnected)];
+                foreach (var target in offline)
+                {
+                    var root = target.Root;
+                    if (!Directory.Exists(root)) continue;
+                    var marker = SessionMarker.Read(root);
+                    var hadMarker = target.Config.SessionMarker && !target.MarkerFailed;
+                    var same = marker == target.SessionId || (marker is null && !hadMarker && HasEvidence(target, root));
+                    if (!same) continue;
+                    lock (Sync)
+                    {
+                        if (target.IsConnected || !_targets.Contains(target)) continue;
+                        Reattach(target, root, marker is null ? "ruta" : "marca");
+                    }
+                    AfterReattach(target);
+                }
+            }
+        }
+        catch (OperationCanceledException) { /* cierre normal */ }
+    }
+
+    // ───────── marca de sesión ─────────
+
+    /// <summary>Antes de escribir en un dispositivo: deja su marca si aún no la tiene. Nunca bloquea la copia.</summary>
+    internal void EnsureMarker(Target target)
+    {
+        if (!target.Config.SessionMarker) return;
+        lock (target.MarkerLock)
+        {
+            if (target.MarkerOnDisk) return;
+            try
+            {
+                SessionMarker.Write(target.Root, target.SessionId);
+                target.MarkerOnDisk = true;
+                target.MarkerFailed = false;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Si el dispositivo sigue ahí, no admite la marca (llena, solo lectura...): se
+                // reconocerá por identidad y ficheros completados. Si se acaba de desconectar, no
+                // cuenta: lo detectará la escritura del fichero.
+                if (Directory.Exists(target.Root)) target.MarkerFailed = true;
+            }
+        }
+    }
+
+    /// <summary>Si el dispositivo ya no tiene trabajo, quita su marca. E/S fuera del candado del engine.</summary>
+    private void SyncMarker(Target target)
+    {
+        lock (target.MarkerLock)
+        {
+            bool open;
+            lock (Sync) open = target.HasOpenWork;
+            if (open || !target.MarkerOnDisk || !target.IsConnected) return;
+            try
+            {
+                SessionMarker.Delete(target.Root);
+                target.MarkerOnDisk = false;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Se reintentará la próxima vez que el destino quede sin trabajo.
+            }
+        }
+    }
+
+    /// <summary>Igual que <see cref="SyncMarker"/>, pero desde dentro del candado: se hace en otro hilo.</summary>
+    private void SyncMarkerLater(Target target) => _ = Task.Run(() => SyncMarker(target));
 
     internal void CancelJob(CopyJob job)
     {
@@ -596,6 +832,7 @@ public sealed class CopyEngine : IAsyncDisposable
         Forget(t);
         _hub.Publish(new FileFailed(t.Info, reason));
         t.Job.TryFinish(_hub);
+        if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
     }
 
     private static void Validate(TargetConfig config)
@@ -625,7 +862,7 @@ public sealed class CopyEngine : IAsyncDisposable
                     foreach (var target in _targets)
                         target.UpdateSpeed(Options.TelemetryInterval,
                             writing: target.Running.Count > 0,
-                            paused: target.IsPaused,
+                            paused: !target.CanWork,
                             idle: target.Running.Count == 0 && target.FilesDone == target.FilesTotal);
                 }
             }

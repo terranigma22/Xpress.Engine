@@ -58,6 +58,11 @@ var foto = engine.GetSnapshot();                                                
   vez se omite ("ya está en cola").
 - **Reintentos con espera** (1 s y 3 s). Disco lleno o fichero demasiado grande para el destino
   fallan al momento, sin reintentar. Si el origen cambia durante la copia, se copia otra vez.
+- **Desconexión = pausa forzada:** si un dispositivo se desconecta a mitad de copia, su sesión
+  sigue viva, no gasta reintentos y continúa al volver. Lo reconoce por una marca de sesión oculta
+  (`.xpress-session`) que escribe en el dispositivo mientras tiene trabajo, aunque vuelva con otra
+  ruta; sin marca, por su identidad opcional (`DeviceIdentity`) y ficheros ya copiados. Ante la
+  duda no reengancha y avisa. `target.Cancel()` cancela lo pendiente de un destino.
 - **Contadores de sesión:** bytes, ficheros, % y media de cada destino acumulan todo lo tirado y
   no se reinician mientras el destino exista (estadísticas y pagos dependen de ello).
 - **Velocidad media real:** el snapshot da la media de cada destino (bytes escritos entre el

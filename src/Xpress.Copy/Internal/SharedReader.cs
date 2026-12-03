@@ -80,7 +80,7 @@ internal sealed class SharedReader
     private List<Transfer> PickNextFile()
     {
         var group = Pending
-            .Where(t => !t.Target.IsPaused)
+            .Where(t => t.Target.CanWork)
             .GroupBy(t => t.File.FullPath, StringComparer.Ordinal)
             .OrderByDescending(g => g.Max(t => t.Target.Priority))
             .ThenByDescending(g => g.Count())
@@ -128,6 +128,7 @@ internal sealed class SharedReader
             var lane = new Lane(t, Capacity(t), ct);
             try
             {
+                _engine.EnsureMarker(t.Target);   // marca de sesión antes de escribir nada
                 lane.Writer = FileWriter.Open(t);
                 _engine.OnStarted(t);
                 lane.Task = WriteLaneAsync(lane);

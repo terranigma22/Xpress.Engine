@@ -25,6 +25,9 @@ internal sealed class FileWriter
     public static FileWriter Open(Transfer transfer)
     {
         var destination = transfer.DestinationPath;
+        // Nunca se crea la raíz del destino: si no existe, el dispositivo no está (desconexión).
+        if (!Directory.Exists(transfer.Target.Root))
+            throw new DirectoryNotFoundException($"El destino '{transfer.Target.Root}' no está disponible.");
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var partial = destination + PartialExtension;
 

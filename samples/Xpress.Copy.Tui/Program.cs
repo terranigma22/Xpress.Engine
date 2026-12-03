@@ -158,6 +158,7 @@ var input = Console.IsInputRedirected ? Task.CompletedTask : Task.Run(async () =
                 if (running is not null)
                     lock (jobsLock) foreach (var j in jobs) j.CancelFile(running.TransferId);
                 break;
+            case ConsoleKey.X: target.Cancel(); break;   // todo lo pendiente de este destino (también desconectado)
             case ConsoleKey.OemPlus or ConsoleKey.Add: target.Priority++; break;
             case ConsoleKey.OemMinus or ConsoleKey.Subtract: target.Priority--; break;
             case ConsoleKey.Q or ConsoleKey.Escape:
@@ -215,8 +216,8 @@ IRenderable Render(EngineSnapshot snapshot, int sel, TimeSpan elapsed, bool fini
     {
         var t = snapshot.Targets[i];
         var done = t.Running.Count == 0 && t.FilesDone == t.FilesTotal && t.FilesTotal + t.FilesSkipped + t.FilesFailed > 0;
-        var color = t.IsPaused ? "grey" : t.FilesFailed > 0 ? "yellow" : done ? "green" : "deepskyblue1";
-        var state = t.IsPaused ? "[grey]‖[/]" : done ? "[green]✓[/]" : $"[{color}]●[/]";
+        var color = !t.IsConnected ? "red" : t.IsPaused ? "grey" : t.FilesFailed > 0 ? "yellow" : done ? "green" : "deepskyblue1";
+        var state = !t.IsConnected ? "[red]⏏[/]" : t.IsPaused ? "[grey]‖[/]" : done ? "[green]✓[/]" : $"[{color}]●[/]";
         var current = t.Running.FirstOrDefault();
         table.AddRow(
             new Markup(i == sel ? "[bold deepskyblue1]›[/]" : " "),
@@ -224,7 +225,7 @@ IRenderable Render(EngineSnapshot snapshot, int sel, TimeSpan elapsed, bool fini
             new Markup(t.IsIsolated ? "[mediumpurple2]aislado[/]" : "[grey]compartido[/]"),
             new Markup(Bar(t.Percent, 18, color)),
             new Markup($"{t.Percent,5:0.0}"),
-            new Markup(t.IsPaused ? "[grey]pausado[/]" : Speed(t.BytesPerSecond)),
+            new Markup(!t.IsConnected ? "[red]desconectado[/]" : t.IsPaused ? "[grey]pausado[/]" : Speed(t.BytesPerSecond)),
             new Markup(t.Eta is { } eta ? $"{eta:hh\\:mm\\:ss}" : "[grey]—[/]"),
             new Markup($"{t.FilesDone}/{t.FilesTotal}" + (t.FilesFailed > 0 ? $" [red]✕{t.FilesFailed}[/]" : "")
                 + (t.FilesSkipped > 0 ? $" [grey]={t.FilesSkipped}[/]" : "")),
@@ -251,10 +252,10 @@ IRenderable Render(EngineSnapshot snapshot, int sel, TimeSpan elapsed, bool fini
                     ? "[grey]Arrastra aquí ficheros o carpetas desde el Finder y pulsa [bold]Enter[/]. Puedes seguir tirando mientras copia.[/]"
                     : $"[white]{Markup.Escape(Short(typed, 110))}[/][deepskyblue1]▌[/]  [grey]Enter: tirar · Esc: descartar[/]"))
                 .Header("Tirar").BorderColor(typed.Length == 0 ? Color.Grey35 : Color.DeepSkyBlue1).Expand(),
-            new Markup("[grey][[↑/↓]] elegir  [[espacio]] pausar  [[c]] cancelar fichero  [[+/-]] prioridad  [[q]] salir[/]"));
+            new Markup("[grey][[↑/↓]] elegir  [[espacio]] pausar  [[c]] cancelar fichero  [[x]] cancelar destino  [[+/-]] prioridad  [[q]] salir[/]"));
     }
     else
-        footer = new Markup("[grey][[↑/↓]] elegir  [[espacio]] pausar  [[c]] cancelar fichero  [[+/-]] prioridad  [[q]] salir[/]");
+        footer = new Markup("[grey][[↑/↓]] elegir  [[espacio]] pausar  [[c]] cancelar fichero  [[x]] cancelar destino  [[+/-]] prioridad  [[q]] salir[/]");
 
     return new Rows(header, table, new Panel(events).Header("Últimos eventos").BorderColor(Color.Grey35).Expand(), footer);
 }
@@ -298,6 +299,10 @@ static string? Describe(CopyEvent e) => e switch
     FileCancelled x => $"[grey]⊘ {Markup.Escape(Path.GetFileName(x.Transfer.DestinationPath))} cancelado[/]",
     FileSkipped s => $"[grey]= {Markup.Escape(Path.GetFileName(s.Transfer.DestinationPath))}: {Markup.Escape(s.Reason)}[/]",
     ItemFailed i => $"[red]✕[/] {Markup.Escape(Short(i.Path, 50))}: {Markup.Escape(i.Reason)}",
+    TargetDisconnected d => $"[red]⏏[/] destino {d.TargetId} desconectado: su trabajo espera a que vuelva",
+    TargetReconnected r => $"[green]⏎[/] destino {r.TargetId} reconectado ({Markup.Escape(r.How)}): continúa",
+    ReconnectAmbiguous a => $"[yellow]?[/] un dispositivo podría ser de varias sesiones ({string.Join(", ", a.CandidateTargetIds)}): decide tú",
+    DuplicateIdentity d => $"[yellow]![/] el destino {d.NewTargetId} tiene los mismos datos que el {d.ExistingTargetId}",
     _ => null,
 };
 

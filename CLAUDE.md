@@ -65,6 +65,10 @@ Dentro del engine:
 - Todo trabajo termina (`Completion`), también si se cierra el engine a mitad.
 - Al terminar no queda ningún `.xpart`, la RAM vuelve a 0 y no quedan transferencias activas.
 - Todo fichero con su nombre final es idéntico al origen.
+- Un destino desconectado nunca gasta reintentos ni pierde su sesión; nunca se reengancha a un
+  dispositivo sin certeza (marca de sesión, o identidad con todas las claves comunes iguales más
+  ficheros ya completados presentes). Ante la duda, no se reengancha y se avisa.
+- El engine nunca crea la raíz de un destino: si no existe, el dispositivo no está.
 - **Los contadores de un destino son de sesión** (bytes, ficheros, %, velocidad media): acumulan
   todo lo tirado y **nunca se reinician mientras el destino exista**, aunque se quede sin trabajo
   entre una tirada y otra. Las estadísticas y los pagos dependen de ese histórico. El tiempo en

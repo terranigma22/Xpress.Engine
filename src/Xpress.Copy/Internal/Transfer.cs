@@ -22,7 +22,8 @@ internal sealed class Transfer
     public Target Target { get; }
     /// <summary>Volumen del origen: decide qué lector compartido la atiende.</summary>
     public string Volume { get; }
-    public string DestinationPath { get; }
+    /// <summary>Ruta final. Cambia si el dispositivo vuelve con otra raíz. Bajo <see cref="CopyEngine.Sync"/>.</summary>
+    public string DestinationPath { get; set; }
 
     /// <summary>
     /// Tamaño y fecha del origen. Se vuelven a leer al empezar cada intento, por si el fichero

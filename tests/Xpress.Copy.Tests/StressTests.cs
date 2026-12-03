@@ -99,7 +99,8 @@ public sealed class StressTests
             foreach (var dir in dirs)
             {
                 Assertions.NoPartials(dir.Path);
-                foreach (var copied in Directory.EnumerateFiles(dir.Path, "*", SearchOption.AllDirectories))
+                foreach (var copied in Directory.EnumerateFiles(dir.Path, "*", SearchOption.AllDirectories)
+                             .Where(f => Path.GetFileName(f) != Internal.SessionMarker.FileName))
                 {
                     var relative = Path.GetRelativePath(dir.Path, copied);
                     var original = relative.StartsWith("Show" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
@@ -119,6 +120,8 @@ public sealed class StressTests
             Assert.All(engine.MaxReadsByVolume, v => Assert.Equal(1, v.Value));
             // Lectores y escritores son temporales: al terminar todo, no queda ninguno.
             await WaitUntilAsync(() => engine.ActiveReaderCount == 0 && engine.ActiveIsolatedWriterCount == 0, ct);
+            // Sin trabajo, ningún dispositivo conserva la marca de sesión.
+            await WaitUntilAsync(() => dirs.All(d => !File.Exists(Internal.SessionMarker.PathIn(d.Path))), ct);
         }
         finally
         {

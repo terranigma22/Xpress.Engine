@@ -12,6 +12,7 @@ public sealed record TargetSnapshot(
     string Root,
     bool IsIsolated,
     bool IsPaused,
+    bool IsConnected,
     int Priority,
     long BytesDone,
     long BytesTotal,
