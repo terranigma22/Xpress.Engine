@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, formatBytes, type TargetView, type WorkItem, type WorkState } from '../api';
 import { Confirm } from '../Confirm';
 import { FileRing } from '../FileRing';
 import { Icon } from '../icons';
 import { deviceName } from '../model';
 import { FilterMenu } from '../FilterMenu';
+import { Marquee } from '../Marquee';
+import { useMarquee } from '../useMarquee';
 
 const filters: { key: WorkState | 'all'; label: string; icon: 'files' | 'clock' | 'copying' | 'check' | 'alert' | 'x' }[] = [
   { key: 'all', label: 'Todo', icon: 'files' },
@@ -71,6 +73,18 @@ export function WorkList({ target, canDelete, onBack, fail }: {
   const [items, setItems] = useState<Row[]>();
   const [filter, setFilter] = useState<WorkState | 'all'>('all');
   const [selection, setSelection] = useState<string[]>([]);
+  const [anchor, setAnchor] = useState<string>();
+  // Seleccionar arrastrando un rectángulo, como en el explorador y el Finder.
+  const listRef = useRef<HTMLElement>(null);
+  const selectionRef = useRef<string[]>([]);
+  useEffect(() => { selectionRef.current = selection; });
+  const marquee = useMarquee<string>({
+    container: listRef,
+    selector: '[data-key]',
+    keyOf: el => el.getAttribute('data-key'),
+    current: () => selectionRef.current,
+    onSelect: keys => setSelection(prev => (prev.length === keys.length && prev.every((x, i) => x === keys[i]) ? prev : keys)),
+  });
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [askCancel, setAskCancel] = useState(false);
   const [askDelete, setAskDelete] = useState(false);
@@ -105,15 +119,52 @@ export function WorkList({ target, canDelete, onBack, fail }: {
   const toEliminate = toRemove.length + toDelete.length;
   const pendingBytes = (items ?? []).map(x => x.w).filter(w => w.state === 'queued' || w.state === 'copying').reduce((n, w) => n + w.length - w.written, 0);
 
+  // Como en el explorador: clic, ⌘/Ctrl+clic para sumar o quitar, Mayús+clic para un tramo.
   const select = (key: string, ev: React.MouseEvent) => {
-    if (ev.metaKey || ev.ctrlKey) setSelection(s => (s.includes(key) ? s.filter(k => k !== key) : [...s, key]));
-    else if (ev.shiftKey && selection.length) {
+    if (ev.metaKey || ev.ctrlKey) {
+      setSelection(s => (s.includes(key) ? s.filter(k => k !== key) : [...s, key]));
+      setAnchor(key);
+    } else if (ev.shiftKey && anchor) {
       const keys = shown.map(x => x.key);
-      const a = keys.indexOf(selection[selection.length - 1]);
-      const b = keys.indexOf(key);
-      setSelection(keys.slice(Math.min(a, b), Math.max(a, b) + 1));
-    } else setSelection([key]);
+      const [a, b] = [keys.indexOf(anchor), keys.indexOf(key)].sort((x, y) => x - y);
+      setSelection(a < 0 ? [key] : keys.slice(a, b + 1));
+    } else {
+      setSelection([key]);
+      setAnchor(key);
+    }
   };
+
+  // Teclado, como en el explorador: flechas (con Mayús, amplían), ⌘/Ctrl+A, Escape y Suprimir.
+  const onKey = (ev: KeyboardEvent) => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes((ev.target as HTMLElement).tagName)) return;
+    if (askCancel || askDelete || document.querySelector('.modal')) return;
+    const keys = shown.map(x => x.key);
+    const mod = ev.metaKey || ev.ctrlKey;
+    if (mod && ev.key.toLowerCase() === 'a') { ev.preventDefault(); setSelection(keys); }
+    else if (ev.key === 'Escape') setSelection([]);
+    else if ((ev.key === 'Delete' || (ev.metaKey && ev.key === 'Backspace')) && toEliminate) { ev.preventDefault(); setAskDelete(true); }
+    else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      const at = keys.indexOf(selection[selection.length - 1] ?? '');
+      const next = keys[Math.max(0, Math.min(keys.length - 1, at + (ev.key === 'ArrowDown' ? 1 : -1)))];
+      if (!next) return;
+      // Tras seleccionar arrastrando no hay ancla: vale el primero de lo seleccionado.
+      const from = anchor && selection.includes(anchor) ? anchor : selection[0];
+      if (ev.shiftKey && from) {
+        const [a, b] = [keys.indexOf(from), keys.indexOf(next)].sort((x, y) => x - y);
+        // El tramo desde el ancla; el último es el de la flecha, para seguir desde él.
+        setSelection([...keys.slice(a, b + 1).filter(k => k !== next), next]);
+      } else { setSelection([next]); setAnchor(next); }
+      document.querySelector(`[data-key="${CSS.escape(next)}"]`)?.scrollIntoView({ block: 'nearest' });
+    }
+  };
+  const keyRef = useRef(onKey);
+  useEffect(() => { keyRef.current = onKey; });
+  useEffect(() => {
+    const listen = (ev: KeyboardEvent) => keyRef.current(ev);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
   const first = () => {
     setMenu(null);
     api.firstWork(target.id, canFirst.map(w => w.id)).then(() => setTick(t => t + 1)).catch(fail);
@@ -149,14 +200,15 @@ export function WorkList({ target, canDelete, onBack, fail }: {
         <Icon name="trash" size={15} /></button>
     </header>
 
-    <main className="list" onClick={e => e.target === e.currentTarget && setSelection([])}>
+    <main ref={listRef} className="list" onMouseDown={marquee.onMouseDown} onClick={e => e.target === e.currentTarget && setSelection([])}>
+      <Marquee box={marquee.box} />
       {items && (
         <table className="etable wtable" aria-label={`Lista de trabajo de ${deviceName(target)}`} aria-multiselectable="true">
           <colgroup><col /><col className="c-state" /><col className="c-size" /></colgroup>
           <thead><tr><th>Fichero</th><th>Estado</th><th className="r">Tamaño</th></tr></thead>
           <tbody>
             {shown.slice(0, maxRows).map(({ w, key }) => (
-              <tr key={key} aria-selected={selection.includes(key)} className={selection.includes(key) ? 'sel' : ''}
+              <tr key={key} data-key={key} aria-selected={selection.includes(key)} className={selection.includes(key) ? 'sel' : ''}
                 onClick={ev => select(key, ev)}
                 onContextMenu={ev => {
                   ev.preventDefault();
