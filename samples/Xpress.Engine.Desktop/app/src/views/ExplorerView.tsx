@@ -75,6 +75,18 @@ function EntryStateTag({ e }: { e: BrowseEntry }) {
 }
 
 /**
+ * Lo último que se vio de cada carpeta (por destino): al volver a ella se pinta al momento y luego se
+ * refresca. Vive fuera del componente para durar al salir y entrar del explorador.
+ */
+const seen = new Map<string, FolderListing>();
+const seenKey = (id: number, root: string, path: string) => `${id}|${root}|${path}`;
+function remember(key: string, listing: FolderListing) {
+  seen.delete(key);
+  seen.set(key, listing);
+  if (seen.size > 300) seen.delete(seen.keys().next().value!);
+}
+
+/**
  * Explorador del dispositivo, dentro de la app: ocupa el sitio de la lista. Muestra lo que hay con
  * el estado de cada fichero para el engine, y deja crear carpetas, renombrar y borrar. Lo que se
  * suelta aquí se copia en la carpeta abierta.
@@ -91,7 +103,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
   /** El dispositivo deja borrar (se elige en Dispositivos). */
   canDelete: boolean;
 }) {
-  const [listing, setListing] = useState<FolderListing>();
+  const [listing, setListing] = useState<FolderListing | undefined>(() => seen.get(seenKey(target.id, target.root, path)));
   const [selection, setSelection] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string>();
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -133,21 +145,23 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
       return;
     }
     reveal.current = from ?? null;
-    setListing(undefined);
+    // Lo que se vio la última vez, al momento (o nada si es la primera); luego se refresca.
+    setListing(seen.get(seenKey(target.id, target.root, to)));
     setQuery('');
     setSearchOpen(false);
     setSelection(from ? [from] : []);
     editing.current = null;   // cambiar de carpeta no renombra lo que se estaba editando
     setRenaming(null);
     onPath(to);
-  }, [onPath, path]);
+  }, [onPath, path, target.id, target.root]);
   const load = useCallback(() => {
     if (!target.isConnected) return;
-    api.browse(target.id, path).then(setListing).catch(e => {
+    const key = seenKey(target.id, target.root, path);
+    api.browse(target.id, path).then(l => { remember(key, l); setListing(l); }).catch(e => {
       // La carpeta ya no está (la borraron o renombraron fuera): un nivel arriba.
       if (path) go(parentOf(path)); else fail(e);
     });
-  }, [target.id, target.isConnected, path, go, fail]);
+  }, [target.id, target.root, target.isConnected, path, go, fail]);
 
   useEffect(() => { load(); box.current?.focus(); }, [load]);
   // Mientras se mira, se refresca sin recorrer el dispositivo a lo tonto (una memoria lenta lo nota):
@@ -262,6 +276,8 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
     api.deleteEntries(target.id, selection)
       .then(r => {
         setSelection([]);
+        // Si tarda, sigue en segundo plano: el progreso sale abajo y el resultado, en el registro.
+        if (r.running) return;
         if (r.failed.length) fail(new Error(r.failed.length === 1 ? `${r.failed[0].path}: ${r.failed[0].reason}` : `${r.failed.length} sin borrar: ${r.failed[0].reason}`));
         refresh();
       })
@@ -415,6 +431,12 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
           ? <span>{searchBusy ? 'Buscando…' : `${entries.length} resultado${entries.length === 1 ? '' : 's'}${found?.truncated ? ' (hay más: afina la búsqueda)' : ''}`}</span>
           : <span>{entries.length} elemento{entries.length === 1 ? '' : 's'}</span>}
         {chosen.length > 0 && <span>{chosen.length} seleccionado{chosen.length === 1 ? '' : 's'}{selectedBytes > 0 ? ` (${formatBytes(selectedBytes)})` : ''}</span>}
+        {target.deleting && (
+          <span className="deleting" role="status">
+            Borrando {target.deleting.files.toLocaleString('es')} de {target.deleting.total.toLocaleString('es')}…
+            <i className="track"><i style={{ width: `${target.deleting.total ? (100 * target.deleting.files) / target.deleting.total : 0}%` }} /></i>
+          </span>
+        )}
       </div>
 
       {menu && (
