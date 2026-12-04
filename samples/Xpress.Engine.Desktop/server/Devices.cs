@@ -143,8 +143,11 @@ public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings setti
             RestoreFolders(device);
         foreach (var device in devices)
         {
-            // Los visibles se activan solos; el del equipo empieza oculto (suele ser el origen).
-            if (!device.Visible || device.TargetId is not null || _failed.Contains(device.Root)) continue;
+            // Los visibles se activan solos; el del equipo empieza oculto (suele ser el origen). Si ya tiene
+            // un destino conectado, nada; si el que tiene está desconectado (se quitó sin trabajo, así que
+            // ya no lleva marca), registrarlo otra vez lo reengancha a su sesión por identidad.
+            if (!device.Visible || _failed.Contains(device.Root)
+                || DeviceScanner.TargetsIn(engine.Targets, device.Root).Any(t => t.IsConnected)) continue;
             try
             {
                 var target = Activate(engine, settings, device);

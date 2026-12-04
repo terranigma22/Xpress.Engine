@@ -57,19 +57,28 @@ public sealed class DisconnectTests
     }
 
     [Fact]
-    public async Task An_idle_target_that_disappears_is_marked_disconnected()
+    public async Task An_idle_target_that_disappears_is_marked_disconnected_and_registering_it_again_reattaches()
     {
         using var src = new TempDir("src");
         using var dst = new TempDir("dst");
         var show = MakeShow(src, files: 2);
         await using var engine = CopyEngine.Create();
-        var target = engine.AddTarget(dst.Path);
+        var identity = DeviceIdentity.Of(("SerialNumber", "IDLE"), ("VolumeSerial", "1234"));
+        var target = engine.AddTarget(dst.Path, null, identity);
         Assert.Equal(new JobResult(2, 0, 0, 0), await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct));
 
         // Sin trabajo, la raíz deja de estar: el engine lo nota solo.
-        target.TestUnplugged = () => true;
+        var unplugged = true;
+        target.TestUnplugged = () => Volatile.Read(ref unplugged);
         await WaitUntilAsync(() => !target.IsConnected, "desconectado sin trabajo");
-        // Su sesión sigue: lo entregado se conserva (al volver, el cliente lo registra y se reengancha).
+        Assert.Equal(2, target.GetDelivered().Count);   // su sesión sigue
+
+        // Vuelve: sin trabajo ya no tenía marca, así que lo reengancha el cliente al registrarlo otra vez
+        // (identidad igual y sus ficheros presentes). Es el mismo destino, con sus contadores.
+        Volatile.Write(ref unplugged, false);
+        var again = engine.AddTarget(dst.Path, null, identity);
+        Assert.Same(target, again);
+        Assert.True(target.IsConnected);
         Assert.Equal(2, target.GetDelivered().Count);
     }
 
