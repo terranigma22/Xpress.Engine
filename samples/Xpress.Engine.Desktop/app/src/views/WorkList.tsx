@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, formatBytes, type TargetView, type WorkItem, type WorkState } from '../api';
 import { Confirm } from '../Confirm';
 import { FileRing } from '../FileRing';
@@ -36,10 +36,8 @@ function StateCell({ w }: { w: WorkItem }) {
  * La lista de trabajo del destino, en el explorador: lo que copia, lo que espera (en el orden en que se
  * copiará), lo fallido, lo cancelado y lo entregado. Se cancela un fichero o se pide copiarlo primero.
  */
-export function WorkList({ target, tabs, onBack, fail }: {
+export function WorkList({ target, onBack, fail }: {
   target: TargetView;
-  /** Las pestañas del explorador (Explorar | Lista de trabajo). */
-  tabs: ReactNode;
   onBack: () => void;
   fail: (e: unknown) => void;
 }) {
@@ -97,8 +95,7 @@ export function WorkList({ target, tabs, onBack, fail }: {
   return <>
     <header className="counters ehead">
       <button className="ib" data-tip="Volver a los destinos" aria-label="Volver" onClick={onBack}><Icon name="back" size={15} /></button>
-      {tabs}
-      <div className="seg wfilter" role="radiogroup" aria-label="Qué mostrar">
+      <div className="wfilter" role="radiogroup" aria-label="Qué mostrar">
         {filters.map(f => (
           <button key={f.key} role="radio" aria-checked={filter === f.key} className={filter === f.key ? 'on' : ''}
             onClick={() => { setFilter(f.key); setSelection([]); }}>

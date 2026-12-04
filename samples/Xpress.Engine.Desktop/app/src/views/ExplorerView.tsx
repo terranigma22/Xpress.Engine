@@ -337,25 +337,27 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
     setMenu({ x: Math.min(ev.clientX, window.innerWidth - 220), y: Math.max(4, Math.min(ev.clientY, window.innerHeight - 220)), row });
   };
 
+  // Pestañas propias, encima de su barra: cada una tiene sus botones y su lista.
   const tabs = (
-    <div className="seg etabs" role="tablist" aria-label="Vista del dispositivo">
-      <button role="tab" aria-selected={tab === 'explore'} className={tab === 'explore' ? 'on' : ''} onClick={() => setTab('explore')}><Icon name="folder" size={13} />Explorar</button>
-      <button role="tab" aria-selected={tab === 'work'} className={tab === 'work' ? 'on' : ''} onClick={() => setTab('work')}><Icon name="list" size={13} />Lista de trabajo</button>
-    </div>
+    <nav className="etabbar" role="tablist" aria-label="Vista del dispositivo">
+      <button role="tab" aria-selected={tab === 'explore'} className={tab === 'explore' ? 'on' : ''} onClick={() => setTab('explore')}><Icon name="folder" size={14} />Explorar</button>
+      <button role="tab" aria-selected={tab === 'work'} className={tab === 'work' ? 'on' : ''} onClick={() => setTab('work')}><Icon name="list" size={14} />Lista de trabajo</button>
+    </nav>
   );
   if (tab === 'work') return (
     <div className="explorer" ref={box} tabIndex={-1}>
       <div className="edevice">{device}</div>
-      <WorkList target={target} tabs={tabs} onBack={onBack} fail={fail} />
+      {tabs}
+      <WorkList target={target} onBack={onBack} fail={fail} />
     </div>
   );
 
   return (
     <div className="explorer" ref={box} tabIndex={-1}>
       <div className="edevice">{device}</div>
+      {tabs}
       <header className="counters ehead">
         <button className="ib" data-tip={`${searchOpen || query ? 'Cerrar la búsqueda' : path ? 'Subir un nivel' : 'Volver a los destinos'} (${backKey})`} aria-label="Volver" onClick={up}><Icon name="back" size={15} /></button>
-        {tabs}
         {/* Abierta, la búsqueda ocupa el sitio de la ruta. */}
         {searchOpen || query ? (
           <div className="search open"><Icon name="search" size={13} />
