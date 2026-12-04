@@ -318,12 +318,20 @@ public sealed partial class CopyEngine
         {
             try
             {
+                TestOnDelete?.Invoke(file);
                 var info = new FileInfo(file);
+                // Ya no está: otro lo borró entre contar y borrar. En macOS, en discos FAT/exFAT, al borrar
+                // un fichero el sistema borra con él su «._fichero» (AppleDouble). No es un fallo.
+                if (!info.Exists) { progress?.Report(new DeleteProgress(++done, total, freed)); return; }
                 var length = info.Length;
                 if (info.IsReadOnly) info.IsReadOnly = false;
                 info.Delete();
                 deleted.Add((file, length));
                 freed += length;
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Desapareció justo ahora (mismo caso): tampoco es un fallo.
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

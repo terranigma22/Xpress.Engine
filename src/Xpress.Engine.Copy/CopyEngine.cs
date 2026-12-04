@@ -376,6 +376,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     internal Action<string>? TestOnRead { get; set; }
 
+    /// <summary>Para tests: se llama antes de borrar cada fichero desde el explorador.</summary>
+    internal Action<string>? TestOnDelete { get; set; }
+
     /// <summary>Para pruebas: se llama antes de leer cada trozo del origen (ruta, tamaño), p. ej. para simular un disco lento.</summary>
     internal Func<string, int, Task>? TestBeforeRead { get; set; }
 
