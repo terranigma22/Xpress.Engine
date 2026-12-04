@@ -51,6 +51,30 @@ function FilterButton({ value, counts, onChange }: {
   );
 }
 
+/** Una fila de la lista con su clave fija. */
+interface Row { w: WorkItem; key: string }
+
+/**
+ * La lista se relee cada segundo mientras se copia. Para que no se mueva bajo el ratón ni cambie lo
+ * seleccionado, cada fichero tiene una clave fija (su ruta, que no cambia al pasar de «por copiar» a
+ * «copiado») y conserva su sitio: lo nuevo va al final.
+ */
+function keepOrder(prev: Row[] | undefined, next: WorkItem[]): Row[] {
+  const seen = new Set<string>();
+  const rows = next.map(w => {
+    // La misma ruta dos veces (copiado y otra vez en cola): la segunda, aparte.
+    const key = seen.has(w.path) ? `${w.path}|${w.state}` : w.path;
+    seen.add(key);
+    return { w, key };
+  });
+  if (!prev) return rows;
+  const at = new Map(prev.map((r, i) => [r.key, i]));
+  return rows
+    .map((r, i) => ({ r, pos: at.get(r.key) ?? prev.length + i }))
+    .sort((a, b) => a.pos - b.pos)
+    .map(x => x.r);
+}
+
 /** Cuántas filas se pintan como mucho (una sesión larga entrega miles). */
 const maxRows = 3000;
 
@@ -80,7 +104,7 @@ export function WorkList({ target, canDelete, onBack, fail }: {
   onBack: () => void;
   fail: (e: unknown) => void;
 }) {
-  const [items, setItems] = useState<WorkItem[]>();
+  const [items, setItems] = useState<Row[]>();
   const [filter, setFilter] = useState<WorkState | 'all'>('all');
   const [selection, setSelection] = useState<string[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -91,7 +115,7 @@ export function WorkList({ target, canDelete, onBack, fail }: {
   // Cada segundo mientras se mira (el orden y el % cambian); para lo que ya acabó basta.
   useEffect(() => {
     let alive = true;
-    api.work(target.id).then(w => { if (alive) setItems(w); }).catch(() => { /* la siguiente vez */ });
+    api.work(target.id).then(w => { if (alive) setItems(prev => keepOrder(prev, w)); }).catch(() => { /* la siguiente vez */ });
     const id = setTimeout(() => setTick(t => t + 1), 1000);
     return () => { alive = false; clearTimeout(id); };
   }, [target.id, tick]);
@@ -101,16 +125,12 @@ export function WorkList({ target, canDelete, onBack, fail }: {
     return () => window.removeEventListener('click', close);
   }, []);
 
-  // Clave estable entre refrescos (la lista se relee cada segundo mientras se copia): la transferencia o,
-  // lo ya entregado (que no tiene), su ruta. Con una clave que cambiase, la selección se perdería.
-  const keyOf = (w: WorkItem) => (w.id > 0 ? `#${w.id}` : `done|${w.path}`);
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: items?.length ?? 0 };
-    for (const w of items ?? []) c[w.state] = (c[w.state] ?? 0) + 1;
+    for (const x of items ?? []) c[x.w.state] = (c[x.w.state] ?? 0) + 1;
     return c;
   }, [items]);
-  const shown = useMemo(() => (items ?? []).map(w => ({ w, key: keyOf(w) }))
-    .filter(x => filter === 'all' || x.w.state === filter), [items, filter]);
+  const shown = useMemo(() => (items ?? []).filter(x => filter === 'all' || x.w.state === filter), [items, filter]);
   const chosen = shown.filter(x => selection.includes(x.key)).map(x => x.w);
   const canFirst = chosen.filter(w => w.state === 'queued' && w.id > 0);
   const canCancel = chosen.filter(w => (w.state === 'queued' || w.state === 'copying') && w.id > 0);
@@ -119,7 +139,7 @@ export function WorkList({ target, canDelete, onBack, fail }: {
   const toRemove = chosen.filter(w => w.state !== 'done' && w.id > 0);
   const toDelete = canDelete ? chosen.filter(w => w.state === 'done') : [];
   const toEliminate = toRemove.length + toDelete.length;
-  const pendingBytes = (items ?? []).filter(w => w.state === 'queued' || w.state === 'copying').reduce((n, w) => n + w.length - w.written, 0);
+  const pendingBytes = (items ?? []).map(x => x.w).filter(w => w.state === 'queued' || w.state === 'copying').reduce((n, w) => n + w.length - w.written, 0);
 
   const select = (key: string, ev: React.MouseEvent) => {
     if (ev.metaKey || ev.ctrlKey) setSelection(s => (s.includes(key) ? s.filter(k => k !== key) : [...s, key]));
