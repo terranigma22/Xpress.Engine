@@ -184,8 +184,10 @@ public sealed class Target
     /// Borra ficheros o carpetas enteras del destino (no la raíz). Se niega, sin borrar nada, si
     /// algo de ahí se está copiando o espera turno. Lo borrado deja de contar como entregado (una
     /// tirada nueva lo vuelve a copiar) y va al historial del día como <see cref="HistoryEvent.Deleted"/>.
+    /// <para><paramref name="progress"/> recibe cómo va tras cada fichero (en un dispositivo lento,
+    /// borrar mucho tarda): primero cuenta lo que hay y luego borra.</para>
     /// </summary>
-    public DeleteResult Delete(IEnumerable<string> paths) => _engine.Delete(this, paths);
+    public DeleteResult Delete(IEnumerable<string> paths, IProgress<DeleteProgress>? progress = null) => _engine.Delete(this, paths, progress);
 
     /// <summary>Parciales (.xpart) que no se pudieron borrar porque el dispositivo no estaba. Bajo Sync.</summary>
     internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);

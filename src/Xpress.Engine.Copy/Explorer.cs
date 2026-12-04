@@ -48,6 +48,9 @@ public sealed record FolderListing(string Folder, IReadOnlyList<BrowseEntry> Ent
 /// <param name="Truncated">Había más: se paró en el límite.</param>
 public sealed record SearchResult(IReadOnlyList<BrowseEntry> Entries, bool Truncated);
 
+/// <summary>Cómo va un borrado: ficheros borrados (o que no se pudieron borrar) de los que hay, y bytes liberados.</summary>
+public sealed record DeleteProgress(int Files, int Total, long Bytes);
+
 /// <summary>Lo que hizo un borrado.</summary>
 /// <param name="Files">Ficheros borrados.</param>
 /// <param name="Bytes">Bytes liberados.</param>

@@ -294,7 +294,7 @@ public sealed partial class CopyEngine
         return newRel;
     }
 
-    internal DeleteResult Delete(Target target, IEnumerable<string> paths)
+    internal DeleteResult Delete(Target target, IEnumerable<string> paths, IProgress<DeleteProgress>? progress = null)
     {
         EnsureConnected(target);
         var root = Path.GetFullPath(target.Root);
@@ -306,6 +306,14 @@ public sealed partial class CopyEngine
 
         var deleted = new List<(string Full, long Length)>();
         var failed = new List<(string Path, string Reason)>();
+        // Primero lo que hay (todo lo de dentro de cada carpeta, también lo oculto): así se sabe el total.
+        var all = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        var filesOf = items.ToDictionary(full => full,
+            full => Directory.Exists(full) ? Directory.EnumerateFiles(full, "*", all).ToList() : [], Planner.PathComparer);
+        var total = filesOf.Values.Sum(f => f.Count) + items.Count(f => !Directory.Exists(f));
+        var done = 0;
+        long freed = 0;
+        progress?.Report(new DeleteProgress(0, total, 0));
         void DeleteFile(string file)
         {
             try
@@ -315,20 +323,21 @@ public sealed partial class CopyEngine
                 if (info.IsReadOnly) info.IsReadOnly = false;
                 info.Delete();
                 deleted.Add((file, length));
+                freed += length;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 failed.Add((Path.GetRelativePath(root, file), $"No se pudo borrar: {e.Message}"));
             }
+            progress?.Report(new DeleteProgress(++done, total, freed));
         }
         foreach (var full in items)
         {
             if (Directory.Exists(full))
             {
                 // Todo lo de dentro, también lo oculto: es la carpeta lo que se borra.
-                var all = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
                 var before = failed.Count;
-                foreach (var file in Directory.EnumerateFiles(full, "*", all).ToList()) DeleteFile(file);
+                foreach (var file in filesOf[full]) DeleteFile(file);
                 if (failed.Count > before) continue;   // la carpeta se queda con lo que no se pudo borrar
                 try { Directory.Delete(full, recursive: true); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -337,7 +346,11 @@ public sealed partial class CopyEngine
                 }
             }
             else if (File.Exists(full)) DeleteFile(full);
-            else failed.Add((Path.GetRelativePath(root, full), "Ya no existe."));
+            else
+            {
+                failed.Add((Path.GetRelativePath(root, full), "Ya no existe."));
+                progress?.Report(new DeleteProgress(++done, total, freed));
+            }
         }
 
         // La memoria del explorador olvida lo borrado (lo que no se pudo borrar se relee al visitarlo).

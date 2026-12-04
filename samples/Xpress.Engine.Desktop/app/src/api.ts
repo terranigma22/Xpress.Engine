@@ -104,6 +104,8 @@ export interface TargetView {
   current?: { name: string; percent: number } | null;
   /** Ficheros ya leídos que esperan su turno en este destino. */
   queued: number;
+  /** Borrando en segundo plano (desde el explorador): ficheros hechos de cuántos. */
+  deleting?: { files: number; total: number } | null;
 }
 
 export type ReaderState = 'reading' | 'waitingFreeRam' | 'waitingWriters' | 'waitingPaused' | 'finished' | 'idle' | 'paused';
@@ -290,7 +292,7 @@ export const api = {
   rename: (id: number, path: string, name: string) =>
     call<{ path: string }>(`/targets/${id}/rename`, { method: 'POST', body: JSON.stringify({ path, name }) }),
   deleteEntries: (id: number, paths: string[]) =>
-    call<{ files: number; bytes: number; failed: { path: string; reason: string }[] }>(`/targets/${id}/delete`, { method: 'POST', body: JSON.stringify({ paths }) }),
+    call<{ files: number; bytes: number; running: boolean; failed: { path: string; reason: string }[] }>(`/targets/${id}/delete`, { method: 'POST', body: JSON.stringify({ paths }) }),
   pause: () => call<void>('/pause', { method: 'POST' }),
   resume: () => call<void>('/resume', { method: 'POST' }),
   /** Clonar lista: los destinos reciben lo que tiene el origen, en la misma ruta. */

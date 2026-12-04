@@ -158,6 +158,9 @@ app.MapPost("/api/devices/delete-allowed", (DeviceDeleteRequest request) =>
 
 // ¿Sale en Destinos y recibe lo que se tira «a todos»? Sin dispositivo conocido, sí.
 var lastNames = new Dictionary<int, string>();
+// Borrados en curso por destino (uno a la vez en cada uno) y los que siguen en segundo plano.
+var deletes = new System.Collections.Concurrent.ConcurrentDictionary<int, DeleteJob>();
+var deleteTasks = new List<Task>();
 bool IsVisible(Target t) => DeviceOf(t.Root)?.Visible ?? true;
 
 // Usar un dispositivo como destino a mano (los externos se activan solos; el del equipo, no).
@@ -289,19 +292,50 @@ app.MapPost("/api/targets/{id:int}/rename", (int id, ExplorerRequest request) =>
         feed.Note($"{NameOf(t.Root)}: renombrado {request.Path} → {Path.GetFileName(to)}", "acc");
         return Results.Ok(new { path = to });
     }));
-app.MapPost("/api/targets/{id:int}/delete", (int id, ExplorerRequest request) =>
-    Explore(id, t =>
+// Borrar. En un dispositivo lento tarda: si no acaba enseguida, sigue en segundo plano con su progreso
+// en la foto del destino («deleting») y el resultado llega al feed.
+app.MapPost("/api/targets/{id:int}/delete", async (int id, ExplorerRequest request) =>
+{
+    var t = FindTarget(id);
+    if (t is null) return Results.NotFound();
+    if (DeviceOf(t.Root) is { CanDelete: false } device)
+        return Results.BadRequest(new { error = $"{device.Name} no deja borrar: actívalo en Dispositivos." });
+    var job = new DeleteJob();
+    if (!deletes.TryAdd(id, job))
+        return Results.BadRequest(new { error = $"Ya se está borrando en {NameOf(t.Root)}: espera a que termine." });
+    var paths = request.Paths ?? [];
+    var task = Task.Run(() =>
     {
-        if (DeviceOf(t.Root) is { CanDelete: false } device)
-            return Results.BadRequest(new { error = $"{device.Name} no deja borrar: actívalo en Dispositivos." });
-        var result = t.Delete(request.Paths ?? []);
-        feed.Note($"{NameOf(t.Root)}: borrados {result.Files} ficheros ({FormatSize(result.Bytes)})", result.Failed.Count > 0 ? "warn" : "acc");
-        return Results.Ok(new
+        try { return t.Delete(paths, job); }
+        finally { deletes.TryRemove(id, out _); }
+    });
+    object Done(DeleteResult result)
+    {
+        feed.Note($"{NameOf(t.Root)}: borrados {result.Files} ficheros ({FormatSize(result.Bytes)})"
+            + (result.Failed.Count > 0 ? $", {result.Failed.Count} sin borrar: {result.Failed[0].Reason}" : ""),
+            result.Failed.Count > 0 ? "warn" : "acc");
+        return new { result.Files, result.Bytes, Running = false, Failed = result.Failed.Select(f => new { f.Path, f.Reason }) };
+    }
+    async Task FinishAsync()
+    {
+        try { Done(await task); }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            result.Files, result.Bytes,
-            Failed = result.Failed.Select(f => new { f.Path, f.Reason }),
-        });
-    }));
+            feed.Note($"{NameOf(t.Root)}: no se pudo borrar: {e.Message}", "warn");
+        }
+    }
+    if (await Task.WhenAny(task, Task.Delay(400)) != task)
+    {
+        // Sigue borrando: el resultado irá al feed.
+        lock (deleteTasks) { deleteTasks.RemoveAll(x => x.IsCompleted); deleteTasks.Add(FinishAsync()); }
+        return Results.Ok(new { Files = 0, Bytes = 0L, Running = true, Failed = Array.Empty<object>() });
+    }
+    try { return Results.Ok(Done(await task)); }
+    catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+    {
+        return Results.BadRequest(new { error = e.Message });
+    }
+});
 
 static object EntryJson(BrowseEntry e) => new
 {
@@ -509,6 +543,8 @@ app.MapGet("/api/snapshot", () =>
         State = StateOf(t),
         t.IsPaused,
         t.IsConnected,
+        // Borrando en segundo plano: cuántos ficheros de cuántos.
+        Deleting = deletes.TryGetValue(t.Id, out var del) && del.Last is { } dp ? new { dp.Files, dp.Total } : null,
         t.Priority,
         t.BytesDone,
         t.BytesTotal,
@@ -950,6 +986,14 @@ internal sealed record SwitchReaderRequest(string Root, string To);
 internal sealed record ReaderParallelRequest(string Root, int Value);
 internal sealed record ReaderHelperRequest(string Root, string Folder);
 internal sealed record ReaderRequest(string Root);
+
+/// <summary>Un borrado en curso: lo último que contó el engine.</summary>
+internal sealed class DeleteJob : IProgress<DeleteProgress>
+{
+    private DeleteProgress? _last;
+    public DeleteProgress? Last => Volatile.Read(ref _last);
+    public void Report(DeleteProgress value) => Volatile.Write(ref _last, value);
+}
 internal sealed record PriorityRequest(int? Delta, string? Path = null);
 internal sealed record ExplorerRequest(string? Path, string? Name, string[]? Paths);
 internal sealed record SaveSessionRequest(string? Name, bool? Replace);

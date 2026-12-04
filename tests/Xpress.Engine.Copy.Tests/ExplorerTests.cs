@@ -97,6 +97,33 @@ public sealed class ExplorerTests
         Assert.True(File.Exists(Path.Combine(dst.Path, "a.bin")));
     }
 
+    /// <summary>Lo que recibe el progreso, en el mismo hilo (Progress&lt;T&gt; lo mandaría a otro).</summary>
+    private sealed class Collect : IProgress<DeleteProgress>
+    {
+        public List<DeleteProgress> Seen { get; } = [];
+        public void Report(DeleteProgress value) => Seen.Add(value);
+    }
+
+    [Fact]
+    public async Task Deleting_reports_progress_file_by_file_with_the_total_first()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("Show/e1.bin", 1_000, seed: 1);
+        dst.File("Show/Sub/e2.bin", 2_000, seed: 2);
+        dst.File("suelto.bin", 3_000, seed: 3);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+
+        var progress = new Collect();
+        var result = target.Delete(["Show", "suelto.bin", "no-esta.bin"], progress);
+
+        Assert.Equal(3, result.Files);
+        Assert.Single(result.Failed);
+        Assert.Equal(new DeleteProgress(0, 4, 0), progress.Seen[0]);
+        Assert.Equal(new DeleteProgress(4, 4, 6_000), progress.Seen[^1]);
+        Assert.Equal([0, 1, 2, 3, 4], progress.Seen.Select(p => p.Files));
+    }
+
     [Fact]
     public async Task Deleting_forgets_the_delivery_so_a_new_drop_copies_again()
     {
