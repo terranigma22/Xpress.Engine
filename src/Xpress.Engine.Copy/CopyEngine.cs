@@ -769,8 +769,13 @@ public sealed partial class CopyEngine : IAsyncDisposable
             t.State = TransferState.Cancelled;
             Count(t, -1);
             t.Target.FilesCancelled++;
-            t.Target.CancelledRecentFiles++;
-            t.Target.CancelledRecentBytes += t.File.Length;
+            // Quitado de la lista de trabajo: el usuario lo sacó del trabajo, no lo dejó a medias. No
+            // cuenta en lo que se ve de la tirada (el destino acaba «terminado», no «cancelado»).
+            if (!t.RemovedFromWork)
+            {
+                t.Target.CancelledRecentFiles++;
+                t.Target.CancelledRecentBytes += t.File.Length;
+            }
             // Quitado de la lista de trabajo: no se recuerda como cancelado (los contadores sí lo cuentan).
             if (!t.RemovedFromWork)
             {

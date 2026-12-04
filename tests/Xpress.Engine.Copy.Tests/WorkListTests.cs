@@ -66,6 +66,8 @@ public sealed class WorkListTests
         Assert.Equal(cancelled.Id, after.Single(w => w.State == WorkState.Cancelled).Id);
         Assert.DoesNotContain(after, w => w.Path.EndsWith("e1.bin", StringComparison.Ordinal));
         Assert.False(File.Exists(Path.Combine(dst.Path, "Show", "e1.bin")));
+        // En lo que se ve de la tirada solo cuenta como cancelado el cancelado a mano.
+        Assert.Equal(1, engine.GetSnapshot().Targets.Single().FilesCancelledRecent);
 
         // Lo cancelado también se quita; lo entregado no (se borra del dispositivo).
         var done = after.First(w => w.State == WorkState.Done);
