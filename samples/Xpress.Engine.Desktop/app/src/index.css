@@ -394,7 +394,12 @@ button.folder:hover{border-color:var(--accent)}
 .efoot .deleting .track{display:block;width:120px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--bad) 18%,transparent);overflow:hidden}
 .efoot .deleting .track i{display:block;height:100%;background:var(--bad)}
 .ename > .eicon{flex:none;display:inline-flex;color:var(--mute);border-radius:4px}
-.etable tr.dropon .eicon,.etable tr.dropon .ename > span[data-folder]{background:var(--accent-soft);color:var(--accent);border-radius:4px;box-shadow:0 0 0 3px var(--accent-soft)}
+/* Carpeta sobre la que se va a soltar: el icono se rellena y crece, y el nombre se pinta de lleno
+   (transform y sombra no mueven nada alrededor). */
+.ename > .eicon svg,.ename > span[data-folder]:not(.eicon){transition:transform .12s ease,background-color .12s ease,color .12s ease}
+.etable tr.dropon .eicon{color:var(--accent)}
+.etable tr.dropon .eicon svg{fill:color-mix(in srgb,var(--accent) 30%,transparent);stroke:var(--accent);stroke-width:1.8;transform:scale(1.45)}
+.etable tr.dropon .ename > span[data-folder]:not(.eicon){background:var(--accent);color:#fff;border-radius:5px;box-shadow:0 0 0 3px var(--accent);transform:scale(1.04);transform-origin:left center}
 .dicon{border-radius:7px;width:30px;height:30px}
 .dicon:hover{background:var(--side)}
 
