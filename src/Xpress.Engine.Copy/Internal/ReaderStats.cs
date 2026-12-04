@@ -16,6 +16,7 @@ internal sealed class ReaderStats(string volume, int? targetId)
     private ReaderState _state = ReaderState.Idle;
     private double _speed;
     private int _parallel = 1;
+    private bool _paused;
     private List<ReaderHelper> _helpers = [];
 
     private sealed class Current(string path, long length, int[] targets, ReaderHelper? helper)
@@ -47,6 +48,16 @@ internal sealed class ReaderStats(string volume, int? targetId)
 
     public const int MaxParallel = 5;
 
+    /// <summary>
+    /// Lo pausaron: no empieza a leer ningún fichero nuevo. Lo que ya lee termina y los destinos
+    /// escriben lo que tienen. Es un ajuste de la sesión: sobrevive al lector y al cambiar de lector.
+    /// </summary>
+    public bool Paused
+    {
+        get { lock (_sync) return _paused; }
+        set { lock (_sync) _paused = value; }
+    }
+
     /// <summary>Discos que ayudan a este lector: leen parte de lo pendiente.</summary>
     public IReadOnlyList<ReaderHelper> Helpers { get { lock (_sync) return _helpers; } }
 
@@ -62,14 +73,17 @@ internal sealed class ReaderStats(string volume, int? targetId)
         }
     }
 
-    /// <summary>Este lector sigue el trabajo de <paramref name="old"/>: hereda identidad, lo leído y cuántos lee a la vez.</summary>
+    /// <summary>Este lector sigue el trabajo de <paramref name="old"/>: hereda identidad, lo leído, cuántos lee a la vez y la pausa.</summary>
     public void TakeOver(ReaderStats old)
     {
         if (ReferenceEquals(old, this)) return;
-        Guid id; long bytes; int files, parallel; string volume;
+        Guid id; long bytes; int files, parallel; string volume; bool paused;
         lock (old._sync)
         {
             id = old.Id; bytes = old._bytesRead; files = old._filesRead; volume = old._volume; parallel = old._parallel;
+            paused = old._paused;
+            // La pausa pasa al nuevo: el viejo (ya otro lector) no queda pausado.
+            old._paused = false;
             // El viejo sigue con lo que tuviera a medias, pero ya es otro lector. Sus ayudantes
             // ayudaban a leer de ese disco: no valen para el nuevo.
             old.Id = Guid.NewGuid();
@@ -85,6 +99,7 @@ internal sealed class ReaderStats(string volume, int? targetId)
             _lastRead += bytes;
             _filesRead += files;
             _parallel = parallel;
+            _paused = paused;
             _helpers = [];
         }
     }
@@ -181,7 +196,8 @@ internal sealed class ReaderStats(string volume, int? targetId)
                 Id: Id, Previous: Previous,
                 Reading: _current.Count,
                 Parallel: _parallel,
-                Helpers: [.. _helpers.Select(h => h.Info(_current.Values.Count(c => c.Helper == h)))]);
+                Helpers: [.. _helpers.Select(h => h.Info(_current.Values.Count(c => c.Helper == h)))],
+                Paused: _paused);
         }
     }
 }

@@ -364,6 +364,27 @@ app.MapPost("/api/readers/unhelp", (ReaderHelperRequest request) =>
     return Results.Ok();
 });
 
+// Pausar, continuar y cancelar un lector: solo lo que se lee de ese disco. Los demás lectores siguen.
+app.MapPost("/api/readers/pause", (ReaderRequest request) =>
+{
+    if (engine.PauseReader(request.Root))
+        feed.Note($"Lector {ReaderName(request.Root)} en pausa: termina lo que lee y no empieza nada más", "warn");
+    return Results.Ok();
+});
+app.MapPost("/api/readers/resume", (ReaderRequest request) =>
+{
+    if (engine.ResumeReader(request.Root))
+        feed.Note($"Lector {ReaderName(request.Root)} continúa", "ok");
+    return Results.Ok();
+});
+app.MapPost("/api/readers/cancel", (ReaderRequest request) =>
+{
+    var cancelled = engine.CancelReader(request.Root);
+    if (cancelled > 0)
+        feed.Note($"Lector {ReaderName(request.Root)} cancelado: {cancelled} copia{(cancelled == 1 ? "" : "s")} pendiente{(cancelled == 1 ? "" : "s")} sin hacer", "warn");
+    return Results.Ok(new { cancelled });
+});
+
 // Clonar lista: los destinos reciben lo que tiene «fromId», en la misma ruta, leído de los originales.
 app.MapPost("/api/clone", (CloneRequest request) =>
 {
@@ -523,6 +544,7 @@ app.MapGet("/api/snapshot", () =>
             Previous = r.Previous is null ? null : DeviceOf(r.Previous) is { IsSystem: false } p ? p.Name : DisplayName(r.Previous),
             r.Reading,
             r.Parallel,
+            r.Paused,
             Helpers = (r.Helpers ?? []).Select(h => new
             {
                 Name = ReaderName(h.Volume),
@@ -550,6 +572,7 @@ app.MapGet("/api/snapshot", () =>
                 ReaderState.WaitingWriters => "waitingWriters",
                 ReaderState.WaitingPaused => "waitingPaused",
                 ReaderState.Finished => "finished",
+                ReaderState.Paused => "paused",
                 _ => "idle",
             },
             // A quién tira ahora; si no lee nada, los destinos que están en ese volumen (origen y destino a la vez).
@@ -904,6 +927,7 @@ internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? Only
 internal sealed record SwitchReaderRequest(string Root, string To);
 internal sealed record ReaderParallelRequest(string Root, int Value);
 internal sealed record ReaderHelperRequest(string Root, string Folder);
+internal sealed record ReaderRequest(string Root);
 internal sealed record PriorityRequest(int? Delta, string? Path = null);
 internal sealed record ExplorerRequest(string? Path, string? Name, string[]? Paths);
 internal sealed record SaveSessionRequest(string? Name, bool? Replace);

@@ -139,10 +139,18 @@ internal sealed class SharedReader
                 if (ct.IsCancellationRequested || Pending.Count == 0 || index >= Stats.Parallel
                     || (helper is not null && !Stats.Helpers.Contains(helper)))
                     return;
-                batch = PickNextFile(helper, extra: helper is not null || index > 0, out var waitingForRoom);
+                // Pausado: no empieza ningún fichero nuevo (lo que ya lee termina).
+                var paused = Stats.Paused;
+                var waitingForRoom = false;
+                batch = paused ? [] : PickNextFile(helper, extra: helper is not null || index > 0, out waitingForRoom);
                 foreach (var t in batch) _readingFor.Add(t.Target);
                 // Si otro obrero lee, el lector está leyendo: no se dice que espera.
-                if (batch.Count == 0 && helper is null && index == 0 && !Stats.IsReading)
+                if (batch.Count == 0 && helper is null && index == 0 && !Stats.IsReading && paused)
+                {
+                    _step = "lector en pausa";
+                    Stats.State = ReaderState.Paused;
+                }
+                else if (batch.Count == 0 && helper is null && index == 0 && !Stats.IsReading)
                 {
                     _step = waitingForRoom ? "esperando a que un destino escriba lo que tiene" : "esperando a destinos pausados";
                     Stats.State = waitingForRoom ? ReaderState.WaitingWriters
@@ -152,8 +160,8 @@ internal sealed class SharedReader
 
             if (batch.Count == 0)
             {
-                // Hay trabajo, pero sus destinos están pausados, ya tienen ocupada su RAM o ya los
-                // atiende otro obrero: se espera a que alguien avise (con un tope, por si nadie avisa).
+                // Hay trabajo, pero el lector o sus destinos están pausados, ya tienen ocupada su RAM o
+                // ya los atiende otro obrero: se espera a que alguien avise (con un tope, por si nadie avisa).
                 try { await _signal.WaitAsync(TimeSpan.FromMilliseconds(50), ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { continue; }
                 // Quien nos despertó puede tener un candado: seguimos en otro hilo.

@@ -347,7 +347,7 @@ export default function App() {
 
           <main className="list" ref={listRef} onMouseDown={marquee.onMouseDown} onClick={e => e.target === e.currentTarget && setSelection([])}>
             <Marquee box={marquee.box} />
-            {(isEmptyFilter(filter) || filter.readers) && <ReaderList readers={readers} targets={targets} selected={readerSel} onSelect={setReaderSel} fail={fail} />}
+            {(isEmptyFilter(filter) || filter.readers) && <ReaderList readers={readers} targets={targets} devices={devices ?? []} selected={readerSel} onSelect={setReaderSel} fail={fail} />}
             {(isEmptyFilter(filter) || filter.readers) && readers.some(r => !r.isIsolated) && visible.length > 0 && (
               <div className="lhead"><Icon name="devices" size={12} />Destinos<span>{visible.length}</span></div>
             )}

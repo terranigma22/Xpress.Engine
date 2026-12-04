@@ -167,6 +167,49 @@ public sealed partial class CopyEngine
     }
 
     /// <summary>
+    /// Pausa el lector de <paramref name="volume"/>: no empieza a leer ningún fichero nuevo. Lo que
+    /// ya lee termina y los destinos escriben lo que tienen; los demás lectores siguen. La pausa es de
+    /// la sesión: sigue aunque el lector se quede sin trabajo o se cambie de lector.
+    /// Devuelve si cambió algo (false si ya estaba pausado).
+    /// </summary>
+    public bool PauseReader(string volume)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(volume);
+        var stats = ReaderStatsFor(volume, null);
+        if (stats.Paused) return false;
+        stats.Paused = true;
+        return true;
+    }
+
+    /// <summary>Continúa el lector de <paramref name="volume"/>. Devuelve si cambió algo (false si no estaba pausado).</summary>
+    public bool ResumeReader(string volume)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(volume);
+        var stats = ReaderStatsFor(volume, null);
+        if (!stats.Paused) return false;
+        stats.Paused = false;
+        Kick();
+        return true;
+    }
+
+    /// <summary>
+    /// Cancela todo lo pendiente que se lee de <paramref name="volume"/> (en cola, leyéndose o
+    /// esperando un reintento), para todos sus destinos. No toca nada más: los demás lectores y lo ya
+    /// copiado siguen igual. Devuelve cuántas transferencias canceló.
+    /// </summary>
+    public int CancelReader(string volume)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(volume);
+        List<long> ids;
+        lock (Sync)
+            ids = [.. _transfers.Values
+                .Where(t => !t.IsTerminal && !t.IsCancelled && Planner.PathComparer.Equals(t.Volume, volume))
+                .Select(t => t.Id)];
+        CancelAll(ids);
+        return ids.Count;
+    }
+
+    /// <summary>
     /// Busca la carpeta de origen cuyo contenido está en <paramref name="toFolder"/>: primero la carpeta
     /// común de lo pendiente y luego sus padres hasta la raíz del disco. Devuelve la primera en la que
     /// está todo, o la que más encontró con lo que falta.

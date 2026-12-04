@@ -23,6 +23,8 @@ public enum ReaderState
     Finished,
     /// <summary>Sin trabajo.</summary>
     Idle,
+    /// <summary>Lo pausaron: no empieza a leer ningún fichero nuevo hasta que lo continúen.</summary>
+    Paused,
 }
 
 /// <summary>
@@ -46,6 +48,7 @@ public enum ReaderState
 /// <param name="Reading">Ficheros que lee ahora (puede leer varios a la vez).</param>
 /// <param name="Parallel">Cuántos ficheros lee a la vez, como mucho (de su disco y de cada ayudante).</param>
 /// <param name="Helpers">Discos que le ayudan.</param>
+/// <param name="Paused">Lo pausaron (<see cref="CopyEngine.PauseReader"/>): no empieza ficheros nuevos.</param>
 public sealed record ReaderSnapshot(
     string Volume,
     bool IsIsolated,
@@ -64,7 +67,8 @@ public sealed record ReaderSnapshot(
     string? Previous = null,
     int Reading = 0,
     int Parallel = 1,
-    IReadOnlyList<ReaderHelperInfo>? Helpers = null);
+    IReadOnlyList<ReaderHelperInfo>? Helpers = null,
+    bool Paused = false);
 
 /// <summary>Un disco que ayuda a un lector.</summary>
 /// <param name="Folder">Carpeta del ayudante que corresponde a lo que lee el lector.</param>

@@ -1,25 +1,35 @@
 import { useEffect, useState } from 'react';
-import { api, formatBytes, formatSpeed, maxReaderWorkers, type ReaderState, type ReaderView, type TargetView } from './api';
+import { api, formatBytes, formatSpeed, maxReaderWorkers, type Device, type ReaderState, type ReaderView, type TargetView } from './api';
+import { Confirm } from './Confirm';
 import { NowFile } from './FileRing';
 import { Icon } from './icons';
 import { deviceName } from './model';
+import { HelpChoices, SwitchChoices } from './ReaderMenus';
+import { useReaderActions } from './useReaderActions';
 
 const waiting: Partial<Record<ReaderState, string>> = {
   waitingFreeRam: 'esperando RAM libre',
   waitingWriters: 'esperando a que escriban',
   waitingPaused: 'destinos en pausa',
   finished: 'leído, terminan de escribir',
+  paused: 'En pausa',
 };
 
+/** Lo que le queda por leer a un lector (cada fichero de origen una vez). */
+const pendingFiles = (r: ReaderView) => Math.max(0, r.filesTotal - r.filesRead);
+
 /** Cada lector como un escritor más: su total, el círculo del fichero que lee, velocidad y por qué espera. */
-export function ReaderList({ readers: all, targets, selected, onSelect, fail }: {
-  readers: ReaderView[]; targets: TargetView[]; fail: (e: unknown) => void;
+export function ReaderList({ readers: all, targets, devices, selected, onSelect, fail }: {
+  readers: ReaderView[]; targets: TargetView[]; devices: Device[]; fail: (e: unknown) => void;
   /** Lector seleccionado (siempre uno si hay lectores): los botones de lector de abajo actúan sobre él. */
   selected: string | null;
   onSelect: (id: string) => void;
 }) {
-  // Clic derecho: trabajadores y ayudantes del lector.
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  // Clic derecho: pausar, cambiar, ayudar, trabajadores, ayudantes y cancelar. «page» es el
+  // submenú abierto (los mismos de los botones de abajo).
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; page: 'main' | 'switch' | 'help' } | null>(null);
+  const [askCancel, setAskCancel] = useState<ReaderView | null>(null);
+  const actions = useReaderActions(fail);
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
@@ -31,15 +41,19 @@ export function ReaderList({ readers: all, targets, selected, onSelect, fail }: 
 
   // Solo los compartidos: el lector aislado es parte de su destino y no se muestra aparte.
   const readers = all.filter(r => !r.isIsolated);
-  if (readers.length === 0) return null;
+  if (readers.length === 0) return <>{actions.dialogs}</>;
   const open = readers.find(r => r.id === menu?.id);
   const workers = (r: ReaderView, value: number) => { setMenu(null); api.setReaderWorkers(r.root, value).catch(fail); };
+  const togglePause = (r: ReaderView) => {
+    setMenu(null);
+    (r.paused ? api.resumeReader(r.root) : api.pauseReader(r.root)).catch(fail);
+  };
   const nameOf = (id: number) => { const t = targets.find(x => x.id === id); return t ? deviceName(t) : `#${id}`; };
   return (
     <div className="rlist" role="listbox" aria-label="Lectores">
       {readers.length > 0 && <div className="lhead"><Icon name="reading" size={12} />Lectores<span>{readers.length}</span></div>}
       {readers.map(r => {
-        const wait = waiting[r.state];
+        const wait = r.paused ? waiting.paused : waiting[r.state];
         const color = wait ? 'var(--warn)' : 'var(--ok)';
         const filePct = r.fileLength > 0 ? (100 * r.fileRead) / r.fileLength : 0;
         const pct = r.bytesTotal > 0 ? (100 * r.bytesRead) / r.bytesTotal : 0;
@@ -51,7 +65,7 @@ export function ReaderList({ readers: all, targets, selected, onSelect, fail }: 
             onContextMenu={e => {
               e.preventDefault();
               onSelect(r.id);
-              setMenu({ id: r.id, x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 200) });
+              setMenu({ id: r.id, x: Math.min(e.clientX, window.innerWidth - 280), y: Math.min(e.clientY, window.innerHeight - 300), page: 'main' });
             }}>
             <span className="dicon" style={{ color }}><Icon name="reading" size={18} /></span>
             <div className="dmain">
@@ -87,8 +101,19 @@ export function ReaderList({ readers: all, targets, selected, onSelect, fail }: 
           </div>
         );
       })}
-      {open && menu && (
-        <div className="menu" style={{ left: menu.x, top: menu.y }} role="menu" onMouseDown={e => e.stopPropagation()}>
+      {open && menu && menu.page === 'main' && (
+        <div className="menu" style={{ left: menu.x, top: menu.y }} role="menu" aria-label={`Lector ${open.name}`} onMouseDown={e => e.stopPropagation()}>
+          <button role="menuitem" onClick={() => togglePause(open)}>
+            <Icon name={open.paused ? 'play' : 'pause'} size={13} />{open.paused ? 'Continuar lector' : 'Pausar lector'}
+          </button>
+          <hr />
+          <button role="menuitem" disabled={actions.busy} onClick={() => setMenu({ ...menu, page: 'switch' })}>
+            <Icon name="swap" size={13} />Cambiar lector…
+          </button>
+          <button role="menuitem" onClick={() => setMenu({ ...menu, page: 'help' })}>
+            <Icon name="help" size={13} />Ayudar a lector…
+          </button>
+          <hr />
           <div className="menu-title">Trabajadores de {open.name}</div>
           <div className="seg" role="radiogroup" aria-label={`Trabajadores de ${open.name}`}>
             {Array.from({ length: maxReaderWorkers }, (_, i) => i + 1).map(n => (
@@ -98,12 +123,38 @@ export function ReaderList({ readers: all, targets, selected, onSelect, fail }: 
           </div>
           {open.helpers.length > 0 && <hr />}
           {open.helpers.map(h => (
-            <button key={h.folder} role="menuitem" onClick={() => { setMenu(null); api.unhelpReader(open.root, h.folder).catch(fail); }}>
+            <button key={h.folder} role="menuitem" onClick={() => { setMenu(null); actions.unhelp(open, h); }}>
               <Icon name="x" size={13} />Quitar ayudante {h.name}
             </button>
           ))}
+          <hr />
+          <button role="menuitem" className="danger" disabled={pendingFiles(open) === 0} onClick={() => { setMenu(null); setAskCancel(open); }}>
+            <Icon name="x" size={13} />Cancelar lector
+          </button>
         </div>
       )}
+      {open && menu && menu.page !== 'main' && (
+        <div className="mmenu ctx" style={{ left: menu.x, top: menu.y }} role="menu"
+          aria-label={menu.page === 'switch' ? 'Cambiar lector' : 'Ayudar a lector'} onMouseDown={e => e.stopPropagation()}>
+          {menu.page === 'switch'
+            ? <SwitchChoices reader={open} devices={devices} onPick={d => { setMenu(null); actions.switchTo(open, d); }} />
+            : <HelpChoices reader={open} devices={devices}
+              onPick={d => { setMenu(null); actions.help(open, d); }}
+              onUnhelp={h => { setMenu(null); actions.unhelp(open, h); }} />}
+        </div>
+      )}
+      {askCancel && (() => {
+        const n = pendingFiles(askCancel);
+        return (
+          <Confirm
+            text={`Se cancela${n === 1 ? '' : 'n'} ${n} fichero${n === 1 ? '' : 's'} pendiente${n === 1 ? '' : 's'} de ${askCancel.name}`}
+            detail="Lo que ya se copió se queda. Lo que se lee de otros discos sigue."
+            yes="Cancelar lector"
+            onYes={() => { const r = askCancel; setAskCancel(null); api.cancelReader(r.root).catch(fail); }}
+            onNo={() => setAskCancel(null)} />
+        );
+      })()}
+      {actions.dialogs}
     </div>
   );
 }

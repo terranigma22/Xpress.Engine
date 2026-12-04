@@ -106,7 +106,7 @@ export interface TargetView {
   queued: number;
 }
 
-export type ReaderState = 'reading' | 'waitingFreeRam' | 'waitingWriters' | 'waitingPaused' | 'finished' | 'idle';
+export type ReaderState = 'reading' | 'waitingFreeRam' | 'waitingWriters' | 'waitingPaused' | 'finished' | 'idle' | 'paused';
 
 /** Un lector: el compartido de un volumen de origen, o el propio de un destino aislado. */
 export interface ReaderView {
@@ -118,6 +118,8 @@ export interface ReaderView {
   parallel: number;
   /** Discos que le ayudan: leen parte de lo pendiente. */
   helpers: ReaderHelperView[];
+  /** Lo pausaron: no empieza ningún fichero nuevo hasta continuarlo. */
+  paused: boolean;
   root: string;
   name: string;
   isIsolated: boolean;
@@ -314,6 +316,10 @@ export const api = {
     call<ReaderHelperResult>('/readers/help', { method: 'POST', body: JSON.stringify({ root, folder }) }),
   unhelpReader: (root: string, folder: string) =>
     call<void>('/readers/unhelp', { method: 'POST', body: JSON.stringify({ root, folder }) }),
+  pauseReader: (root: string) => call<void>('/readers/pause', { method: 'POST', body: JSON.stringify({ root }) }),
+  resumeReader: (root: string) => call<void>('/readers/resume', { method: 'POST', body: JSON.stringify({ root }) }),
+  cancelReader: (root: string) =>
+    call<{ cancelled: number }>('/readers/cancel', { method: 'POST', body: JSON.stringify({ root }) }),
   exportToday: () => call<{ path: string }>('/today/export', { method: 'POST' }),
   /** «folder»: soltado en una carpeta del explorador (un solo destino). */
   copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy', folder?: string) =>
