@@ -101,13 +101,15 @@ export function WorkList({ target, canDelete, onBack, fail }: {
     return () => window.removeEventListener('click', close);
   }, []);
 
-  const keyOf = (w: WorkItem, i: number) => (w.id > 0 ? `#${w.id}` : `${w.state}|${w.path}|${i}`);
+  // Clave estable entre refrescos (la lista se relee cada segundo mientras se copia): la transferencia o,
+  // lo ya entregado (que no tiene), su ruta. Con una clave que cambiase, la selección se perdería.
+  const keyOf = (w: WorkItem) => (w.id > 0 ? `#${w.id}` : `done|${w.path}`);
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: items?.length ?? 0 };
     for (const w of items ?? []) c[w.state] = (c[w.state] ?? 0) + 1;
     return c;
   }, [items]);
-  const shown = useMemo(() => (items ?? []).map((w, i) => ({ w, key: keyOf(w, i) }))
+  const shown = useMemo(() => (items ?? []).map(w => ({ w, key: keyOf(w) }))
     .filter(x => filter === 'all' || x.w.state === filter), [items, filter]);
   const chosen = shown.filter(x => selection.includes(x.key)).map(x => x.w);
   const canFirst = chosen.filter(w => w.state === 'queued' && w.id > 0);
