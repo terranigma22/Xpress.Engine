@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Xpress.Engine.Copy;
@@ -52,6 +53,24 @@ builder.Services.AddSingleton<AutoAttach>();
 var app = builder.Build();
 app.UseCors();
 var engine = app.Services.GetRequiredService<CopyEngine>();
+
+// Modo demo (para pruebas, nunca se activa solo): XPRESS_DEMO_MBPS=15 limita la escritura de cada destino a 15 MB/s para
+// poder ver con calma lo que pasa (cambiar lector, pausas…). Usa el gancho interno de los tests.
+if (double.TryParse(Environment.GetEnvironmentVariable("XPRESS_DEMO_MBPS"),
+        System.Globalization.CultureInfo.InvariantCulture, out var demoMbps) && demoMbps > 0)
+{
+    typeof(CopyEngine).GetProperty("TestBeforeWrite", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+        .SetValue(engine, (Func<Target, int, Task>)((_, bytes) => Task.Delay(TimeSpan.FromSeconds(bytes / (demoMbps * 1024 * 1024)))));
+    Console.WriteLine($"Modo demo: escritura limitada a {demoMbps} MB/s por destino");
+}
+// XPRESS_DEMO_READ_MBPS=20: cada lectura del origen va a 20 MB/s (un disco lento), para ver ayudantes y trabajadores.
+if (double.TryParse(Environment.GetEnvironmentVariable("XPRESS_DEMO_READ_MBPS"),
+        System.Globalization.CultureInfo.InvariantCulture, out var demoRead) && demoRead > 0)
+{
+    typeof(CopyEngine).GetProperty("TestBeforeRead", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+        .SetValue(engine, (Func<string, int, Task>)((_, bytes) => Task.Delay(TimeSpan.FromSeconds(bytes / (demoRead * 1024 * 1024)))));
+    Console.WriteLine($"Modo demo: cada lectura limitada a {demoRead} MB/s");
+}
 var feed = app.Services.GetRequiredService<EventFeed>();
 await feed.StartAsync(engine);
 var settings = app.Services.GetRequiredService<Settings>();
@@ -74,6 +93,8 @@ IReadOnlyList<Device> Devices()
     }
     return cachedDevices;
 }
+
+string ReaderName(string root) => DeviceOf(root) is { IsSystem: false } d ? d.Name : root is "/" or "" ? "Disco del sistema" : DisplayName(root);
 
 Device? DeviceOf(string root) => Devices()
     .Where(d => (Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar)
@@ -189,18 +210,66 @@ app.MapPost("/api/targets/{id:int}/{action}", (int id, string action, PriorityRe
 
 // Explorador interno: la carpeta con el estado de cada fichero, y carpeta nueva, renombrar y borrar.
 // El engine se niega a tocar lo que se está copiando, la raíz del dispositivo o algo fuera de él.
+// Carpetas que el explorador está mirando: se vigilan con el sistema para volver a leerlas solo si
+// cambian. Se dejan de vigilar cuando nadie las pide en 30 s.
+var watches = new Dictionary<string, (FolderWatch Watch, DateTime Seen)>();
+var watchesSync = new Lock();
+FolderWatch? WatchOf(Target t, string path, bool create)
+{
+    var key = $"{t.Id}|{path}";
+    lock (watchesSync)
+    {
+        foreach (var old in watches.Where(w => DateTime.UtcNow - w.Value.Seen > TimeSpan.FromSeconds(30)).ToList())
+        {
+            old.Value.Watch.Dispose();
+            watches.Remove(old.Key);
+        }
+        if (watches.TryGetValue(key, out var found))
+        {
+            watches[key] = (found.Watch, DateTime.UtcNow);
+            return found.Watch;
+        }
+        if (!create) return null;
+        try
+        {
+            var watch = t.Watch(path);
+            watches[key] = (watch, DateTime.UtcNow);
+            return watch;
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+}
+
 app.MapGet("/api/targets/{id:int}/browse", (int id, string? path) =>
     Explore(id, t =>
     {
+        // La versión se lee antes de leer la carpeta: lo que cambie mientras tanto se verá en la siguiente.
+        var watch = WatchOf(t, path ?? "", create: true);
+        var version = watch?.Version ?? -1;
         var listing = t.Browse(path ?? "");
         return Results.Ok(new
         {
+            Version = version,
+            Watching = watch?.IsWatching == true,
+            listing.FromCache,
             listing.Folder,
             listing.Free,
             listing.Total,
             Entries = listing.Entries.Select(EntryJson),
         });
     }));
+// ¿Cambió la carpeta desde la versión que tiene la interfaz? No toca el disco.
+app.MapGet("/api/targets/{id:int}/changed", (int id, string? path, long? since) =>
+{
+    var target = FindTarget(id);
+    if (target is null) return Results.NotFound();
+    var watch = WatchOf(target, path ?? "", create: false);
+    if (watch is null || !watch.IsWatching) return Results.Ok(new { version = -1L, changed = true, watching = false });
+    return Results.Ok(new { version = watch.Version, changed = watch.Version != since, watching = true });
+});
 // Buscar por nombre en la carpeta y todo lo de dentro. Recorre el dispositivo fuera del hilo de
 // peticiones y se corta si la interfaz deja de esperar (escribió otra cosa o cerró la búsqueda).
 app.MapGet("/api/targets/{id:int}/search", (int id, string? q, string? path, int? limit, CancellationToken ct) =>
@@ -238,7 +307,7 @@ static object EntryJson(BrowseEntry e) => new
     e.Name, e.Path, e.IsFolder, e.Length,
     Modified = e.LastWriteUtc == default ? (DateTime?)null : e.LastWriteUtc,
     State = e.State.ToString().ToLowerInvariant(),
-    e.Progress, e.Pending, e.Failed,
+    e.Progress, e.Pending, e.Failed, e.Items, e.Size,
 };
 
 IResult Explore(int id, Func<Target, IResult> action)
@@ -255,6 +324,45 @@ IResult Explore(int id, Func<Target, IResult> action)
 // Pausa general: todo el trabajo de la app. Cada destino pausado a mano sigue así al continuar.
 app.MapPost("/api/pause", () => { engine.Pause(); feed.Note("Todo en pausa", "warn"); return Results.Ok(); });
 app.MapPost("/api/resume", () => { engine.Resume(); feed.Note("Todo continúa", "ok"); return Results.Ok(); });
+
+// Cambiar lector: lo pendiente que se lee de un disco pasa a leerse de otro con la misma información.
+app.MapPost("/api/readers/switch", (SwitchReaderRequest request) =>
+{
+    var result = engine.SwitchSource(request.Root, request.To);
+    string NameOf(string root) => ReaderName(root);
+    if (result.Switched)
+        feed.Note($"Lector {NameOf(request.Root)} → {NameOf(request.To)}: {result.Files} fichero{(result.Files == 1 ? "" : "s")} pendiente{(result.Files == 1 ? "" : "s")} se leen ahora de {result.ToFolder}", "acc");
+    return Results.Ok(new
+    {
+        result.Switched,
+        result.Error,
+        result.FromFolder,
+        result.ToFolder,
+        result.Files,
+        result.Bytes,
+        Missing = result.Missing.Take(500).ToList(),
+        MissingCount = result.Missing.Count,
+    });
+});
+
+// Cuántos ficheros lee a la vez un lector (como la prioridad: se sube y se baja).
+app.MapPost("/api/readers/parallel", (ReaderParallelRequest request) =>
+    Results.Ok(new { parallel = engine.SetReaderParallel(request.Root, request.Value) }));
+
+// Ayudar a lector: otro disco con la misma información lee parte de lo pendiente.
+app.MapPost("/api/readers/help", (ReaderHelperRequest request) =>
+{
+    var result = engine.AddReaderHelper(request.Root, request.Folder);
+    if (result.Added)
+        feed.Note($"{ReaderName(request.Folder)} ayuda a {ReaderName(request.Root)}: tiene {result.Files} de los ficheros pendientes", "acc");
+    return Results.Ok(result);
+});
+app.MapPost("/api/readers/unhelp", (ReaderHelperRequest request) =>
+{
+    if (engine.RemoveReaderHelper(request.Root, request.Folder))
+        feed.Note($"{ReaderName(request.Folder)} ya no ayuda a {ReaderName(request.Root)}", "mute");
+    return Results.Ok();
+});
 
 // Clonar lista: los destinos reciben lo que tiene «fromId», en la misma ruta, leído de los originales.
 app.MapPost("/api/clone", (CloneRequest request) =>
@@ -392,6 +500,9 @@ app.MapGet("/api/snapshot", () =>
         ElapsedSeconds = (int)t.Elapsed.TotalSeconds,
         Device = DeviceOf(t.Root) is { } d ? new { d.Id, d.Format, d.FreeBytes, d.TotalBytes, d.Kind, d.DetectedKind, d.Bus } : null,
         Speed = Math.Round(t.BytesPerSecond),
+        // Lo leído que espera en RAM a escribirse en este destino, y su tope.
+        t.RamInUse,
+        t.RamLimit,
         EtaSeconds = t.Eta is { } eta ? (int?)Math.Round(eta.TotalSeconds) : null,
         // El fichero que se escribe ahora (uno) y cuántos esperan turno ya leídos.
         Current = t.Running.FirstOrDefault(r => r.IsWriting) is { } w
@@ -405,8 +516,23 @@ app.MapGet("/api/snapshot", () =>
         // Lectores activos: volúmenes de origen que se están leyendo; si uno es también destino, su id.
         readers = snapshot.Readers.Select(r => new
         {
+            r.Id,
             Root = r.Volume,
             Name = DeviceOf(r.Volume) is { IsSystem: false } d ? d.Name : r.Volume is "/" or "" ? "Disco del sistema" : DisplayName(r.Volume),
+            // De qué disco leía antes de cambiar de lector.
+            Previous = r.Previous is null ? null : DeviceOf(r.Previous) is { IsSystem: false } p ? p.Name : DisplayName(r.Previous),
+            r.Reading,
+            r.Parallel,
+            Helpers = (r.Helpers ?? []).Select(h => new
+            {
+                Name = ReaderName(h.Volume),
+                h.Folder,
+                h.Volume,
+                h.Reading,
+                h.FilesRead,
+                h.BytesRead,
+                Speed = Math.Round(h.BytesPerSecond),
+            }).ToList(),
             r.IsIsolated,
             r.TargetId,
             File = r.File is null ? null : Path.GetFileName(r.File),
@@ -456,9 +582,9 @@ app.MapPost("/api/log/export", () =>
     const int Days = 7;
     var now = DateTime.Now;
     var text = new System.Text.StringBuilder();
-    text.AppendLine($"Xpress Copy — {now:yyyy-MM-dd HH:mm:ss}");
+    text.AppendLine($"Xpress Copy — {now.ToString("yyyy-MM-dd h:mm:ss tt", CultureInfo.InvariantCulture)}");
     text.AppendLine($"Sistema: {System.Runtime.InteropServices.RuntimeInformation.OSDescription} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})");
-    text.AppendLine($".NET: {Environment.Version} · Engine: {typeof(CopyEngine).Assembly.GetName().Version} · Abierta desde: {startedAt:yyyy-MM-dd HH:mm:ss}");
+    text.AppendLine($".NET: {Environment.Version} · Engine: {typeof(CopyEngine).Assembly.GetName().Version} · Abierta desde: {startedAt.ToString("yyyy-MM-dd h:mm:ss tt", CultureInfo.InvariantCulture)}");
     text.AppendLine($"RAM: {FormatSize(MemoryProbe.Default?.AvailableBytes() ?? 0)} libres de {FormatSize(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes)}");
     text.AppendLine();
     text.AppendLine("== Dispositivos ==");
@@ -477,7 +603,7 @@ app.MapPost("/api/log/export", () =>
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var folder = Directory.Exists(Path.Combine(home, "Downloads")) ? Path.Combine(home, "Downloads") : home;
-        var path = Path.Combine(folder, $"Registro Xpress Copy {now:yyyy-MM-dd HH.mm}.zip");
+        var path = Path.Combine(folder, $"Registro Xpress Copy {now.ToString("yyyy-MM-dd h.mm tt", CultureInfo.InvariantCulture)}.zip");
         using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
         {
             var summary = zip.CreateEntry("resumen.txt");
@@ -519,6 +645,26 @@ app.MapPost("/api/log/export", () =>
 
 // Lo copiado hoy: totales y cada dispositivo con sus ficheros.
 app.MapGet("/api/today", () => Today.Of(historyDir));
+
+// El día en un HTML para guardar o enviar: se deja en Descargas y se muestra en el Finder / Explorador.
+app.MapPost("/api/today/export", () =>
+{
+    var now = DateTime.Now;
+    var day = Today.Of(historyDir);
+    try
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var folder = Directory.Exists(Path.Combine(home, "Downloads")) ? Path.Combine(home, "Downloads") : home;
+        var path = Path.Combine(folder, $"Xpress Copy {day.Date}.html");
+        File.WriteAllText(path, TodayReport.Html(day, now));
+        Reveal(path);
+        return Results.Ok(new { path });
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+        return Results.BadRequest(new { error = $"No se pudo guardar el día: {e.Message}" });
+    }
+});
 
 // ── Copia sin terminar (apagón, cierre) y sesiones guardadas ──
 
@@ -755,6 +901,9 @@ internal sealed record DeviceVisibleRequest(string[]? Ids, bool Visible);
 internal sealed record DeviceDeleteRequest(string[]? Ids, bool Allowed);
 internal sealed record CloneRequest(int FromId, int[]? ToIds);
 internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles, string? Mode = null, string? Folder = null);
+internal sealed record SwitchReaderRequest(string Root, string To);
+internal sealed record ReaderParallelRequest(string Root, int Value);
+internal sealed record ReaderHelperRequest(string Root, string Folder);
 internal sealed record PriorityRequest(int? Delta, string? Path = null);
 internal sealed record ExplorerRequest(string? Path, string? Name, string[]? Paths);
 internal sealed record SaveSessionRequest(string? Name, bool? Replace);

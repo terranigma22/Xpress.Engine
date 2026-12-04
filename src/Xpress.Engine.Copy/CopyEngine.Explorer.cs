@@ -39,39 +39,48 @@ public sealed partial class CopyEngine
                 .Select(t => t.DestinationPath).ToHashSet(Planner.PathComparer);
             delivered = target.Delivered.Keys.ToHashSet(Planner.PathComparer);
         }
-        // Una carpeta que aún no existe se puede abrir si tiene copias en cola dentro.
-        var exists = Directory.Exists(dir);
-        if (!exists && live.Count == 0) throw new DirectoryNotFoundException("La carpeta ya no existe.");
+        // Lo que hay en el disco: de la memoria del explorador si se tiene, o leído ahora. Una carpeta
+        // que aún no existe se puede abrir si tiene copias en cola dentro.
+        var rel = Path.GetRelativePath(root, dir) is "." ? "" : Path.GetRelativePath(root, dir);
+        var index = IndexFor(target);
+        List<DiskEntry> disk;
+        var fromCache = false;
+        try
+        {
+            disk = index is not null ? index.Get(rel, out fromCache)
+                : Directory.Exists(dir) ? DeviceIndex.ReadDisk(dir)
+                : throw new DirectoryNotFoundException("La carpeta ya no existe.");
+        }
+        catch (DirectoryNotFoundException) when (live.Count > 0) { disk = []; }
         var liveByPath = new Dictionary<string, (EntryState State, double Progress, long Length)>(Planner.PathComparer);
         foreach (var l in live) liveByPath[l.Path] = (l.State, l.Progress, l.Length);
 
         string Rel(string full) => Path.GetRelativePath(root, full);
         var entries = new Dictionary<string, BrowseEntry>(Planner.PathComparer);
 
-        foreach (var sub in exists ? Directory.EnumerateDirectories(dir, "*", ExplorerEnumeration) : [])
+        var memo = new Dictionary<string, long?>(Planner.PathComparer);
+        foreach (var e in disk)
         {
-            var name = Path.GetFileName(sub);
-            entries[name] = new BrowseEntry(name, Rel(sub), true, 0, Directory.GetLastWriteTimeUtc(sub), EntryState.None, 0, 0, 0);
-        }
-        foreach (var file in exists ? Directory.EnumerateFiles(dir, "*", ExplorerEnumeration) : [])
-        {
-            var name = Path.GetFileName(file);
-            if (Planner.PathComparer.Equals(name, SessionMarker.FileName)) continue;
-            FileInfo info;
-            try { info = new FileInfo(file); _ = info.Length; }
-            catch (IOException) { continue; }
+            var name = e.Name;
+            var file = Path.Combine(dir, name);
+            if (e.IsFolder)
+            {
+                var (items, size) = index?.Info(Path.Combine(rel, name), memo) ?? (null, null);
+                entries[name] = new BrowseEntry(name, Rel(file), true, 0, e.LastWriteUtc, EntryState.None, 0, 0, 0, items, size);
+                continue;
+            }
             if (file.EndsWith(FileWriter.PartialExtension, PathCase))
             {
                 // El .xpart de una copia viva se ve como su fichero; el que quedó huérfano, aparte.
                 if (live.Any(l => file.StartsWith(l.Path + ".", PathCase))) continue;
-                entries[name] = new BrowseEntry(name, Rel(file), false, info.Length, info.LastWriteTimeUtc, EntryState.Partial, 0, 0, 0);
+                entries[name] = new BrowseEntry(name, Rel(file), false, e.Length, e.LastWriteUtc, EntryState.Partial, 0, 0, 0);
                 continue;
             }
             var (state, progress) = liveByPath.TryGetValue(file, out var l2) ? (l2.State, l2.Progress)
                 : failed.Contains(file) ? (EntryState.Failed, 0d)
                 : delivered.Contains(Rel(file)) ? (EntryState.Delivered, 0d)
                 : (EntryState.None, 0d);
-            entries[name] = new BrowseEntry(name, Rel(file), false, info.Length, info.LastWriteTimeUtc, state, progress, 0, 0);
+            entries[name] = new BrowseEntry(name, Rel(file), false, e.Length, e.LastWriteUtc, state, progress, 0, 0);
         }
 
         // Lo que aún no está en el disco: ficheros en cola aquí, y carpetas que van a aparecer.
@@ -102,7 +111,135 @@ public sealed partial class CopyEngine
             .OrderByDescending(e => e.IsFolder)
             .ThenBy(e => e.Name, NaturalComparer.Instance)
             .ToList();
-        return new FolderListing(Path.GetRelativePath(root, dir) is "." ? "" : Path.GetRelativePath(root, dir), ordered, free, total);
+        return new FolderListing(rel, ordered, free, total) { FromCache = fromCache };
+    }
+
+    internal FolderWatch Watch(Target target, string folder)
+    {
+        EnsureConnected(target);
+        var dir = ExplorerPath(target, folder, allowRoot: true);
+        if (!Directory.Exists(dir)) throw new DirectoryNotFoundException("La carpeta ya no existe.");
+        var root = Path.GetFullPath(target.Root);
+        var rel = Path.GetRelativePath(root, dir) is "." ? "" : Path.GetRelativePath(root, dir);
+        var index = IndexFor(target);
+        var watch = new FolderWatch(rel, dir, Options.WatchFolders,
+            onChange: name => index?.OutsideChange(rel, name),
+            onDispose: w => { lock (target.Watches) target.Watches.Remove(w); });
+        lock (target.Watches) target.Watches.Add(watch);
+        return watch;
+    }
+
+    /// <summary>
+    /// La memoria del explorador de ese destino (se crea al explorarlo). Null si está desactivada.
+    /// Si el dispositivo volvió en otra ruta, se empieza de cero.
+    /// </summary>
+    /// <summary>
+    /// Con <see cref="EngineOptions.RecordOutsideDeletes"/>: cada destino conectado se conoce de fondo
+    /// y se vigila entero, así se sabe qué fichero desaparece aunque nadie lo esté explorando. Al
+    /// desconectarse se deja de vigilar. Lo llama el bucle de reconexión cada segundo.
+    /// </summary>
+    private void WatchDevices()
+    {
+        if (!Options.ExplorerCache || !(Options.RecordOutsideDeletes || Options.RecordOutsideCopies)) return;
+        List<Target> all;
+        lock (Sync) all = [.. _targets];
+        foreach (var target in all)
+        {
+            if (!target.IsConnected || !target.RootExists) { StopDeviceWatch(target); continue; }
+            if (IndexFor(target) is not { } index) continue;
+            if (target.DeviceWatcher is { } current && Planner.PathComparer.Equals(Path.TrimEndingDirectorySeparator(current.Path), index.Root)) continue;
+            StopDeviceWatch(target);
+            try
+            {
+                var watcher = new FileSystemWatcher(index.Root)
+                {
+                    IncludeSubdirectories = true,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName,
+                    InternalBufferSize = 64 * 1024,
+                };
+                watcher.Deleted += (_, e) => NotifyDevice(index, e.FullPath);
+                watcher.Created += (_, e) => NotifyDevice(index, e.FullPath);
+                watcher.Renamed += (_, e) => { NotifyDevice(index, e.OldFullPath); NotifyDevice(index, e.FullPath); };
+                watcher.EnableRaisingEvents = true;
+                target.DeviceWatcher = watcher;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or PlatformNotSupportedException)
+            {
+                // Sin aviso del sistema: lo borrado se nota igual al releer las carpetas.
+            }
+            index.Prime();
+        }
+    }
+
+    private static void NotifyDevice(DeviceIndex index, string full)
+    {
+        var rel = Path.GetRelativePath(index.Root, full);
+        if (rel.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(rel)) return;
+        index.OutsideChange(Path.GetDirectoryName(rel) ?? "", Path.GetFileName(rel));
+    }
+
+    private static void StopDeviceWatch(Target target)
+    {
+        if (target.DeviceWatcher is not { } watcher) return;
+        target.DeviceWatcher = null;
+        watcher.Dispose();
+    }
+
+    /// <summary>Motivo en el historial de lo que se borró sin el engine.</summary>
+    public const string OutsideDeleteReason = "Borrado fuera de la app";
+
+    /// <summary>Motivo en el historial de lo que se copió al destino sin el engine.</summary>
+    public const string OutsideCopyReason = "Copiado fuera de la app";
+
+    private DeviceIndex? IndexFor(Target target)
+    {
+        if (!Options.ExplorerCache) return null;
+        lock (Sync)
+        {
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(target.Root));
+            if (target.Index is { } current && Planner.PathComparer.Equals(current.Root, root)) return current;
+            var index = new DeviceIndex(root, Options.ExplorerBackgroundIndex,
+                connected: () => target.IsConnected && target.RootExists,
+                busy: () => { lock (Sync) return _transfers.Values.Any(t => t.Target == target && t.Writing); },
+                ownLive: full =>
+                {
+                    var inside = WithSeparator(full);
+                    lock (Sync)
+                        return _transfers.Values.Any(t => t.Target == target && !t.IsTerminal
+                            && (Planner.PathComparer.Equals(t.DestinationPath, full) || t.DestinationPath.StartsWith(inside, PathCase)));
+                },
+                _shutdown.Token);
+            // Lo que cambia en una carpeta se avisa a quien la mira (y a las que la contienen, por su tamaño).
+            index.FolderChanged += folder =>
+            {
+                lock (target.Watches)
+                    foreach (var w in target.Watches)
+                        if (Planner.PathComparer.Equals(w.Folder, folder)) w.Bump();
+            };
+            if (Options.RecordOutsideDeletes)
+                index.DeletedOutside += gone =>
+                {
+                    lock (Sync)
+                        foreach (var (rel, length) in gone)
+                        {
+                            // Ya no está: una tirada nueva lo vuelve a copiar.
+                            target.Delivered.Remove(rel);
+                            LogSync(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
+                            _hub.Publish(new FileDeleted(0, target.Id, rel, length));
+                        }
+                };
+            if (Options.RecordOutsideCopies)
+            {
+                index.MinOutsideCopy = Options.OutsideCopyMinBytes;
+                index.CopiedOutside += arrived =>
+                {
+                    lock (Sync)
+                        foreach (var (rel, length) in arrived)
+                            LogSync(target, HistoryEvent.Copied, rel, "", length, OutsideCopyReason);
+                };
+            }
+            return target.Index = index;
+        }
     }
 
     internal string CreateFolder(Target target, string folder, string name)
@@ -112,7 +249,9 @@ public sealed partial class CopyEngine
         var full = Path.Combine(dir, ValidName(name));
         if (Directory.Exists(full) || File.Exists(full)) throw new IOException($"Ya existe «{name.Trim()}».");
         Directory.CreateDirectory(full);
-        return Path.GetRelativePath(Path.GetFullPath(target.Root), full);
+        var created = Path.GetRelativePath(Path.GetFullPath(target.Root), full);
+        IndexFor(target)?.FolderCreated(created);
+        return created;
     }
 
     internal string Rename(Target target, string path, string newName)
@@ -126,13 +265,21 @@ public sealed partial class CopyEngine
         var onlyCase = Planner.PathComparer.Equals(full, to);
         if (!onlyCase && (Directory.Exists(to) || File.Exists(to))) throw new IOException($"Ya existe «{newName.Trim()}».");
 
-        if (isFolder) Directory.Move(full, to);
-        else File.Move(full, to);
-
-        // Lo entregado sigue siendo lo entregado, con su ruta nueva.
         var root = Path.GetFullPath(target.Root);
         var oldRel = Path.GetRelativePath(root, full);
         var newRel = Path.GetRelativePath(root, to);
+        var index = IndexFor(target);
+        index?.Expect(oldRel);
+        index?.Expect(newRel);
+        try
+        {
+            if (isFolder) Directory.Move(full, to);
+            else File.Move(full, to);
+            index?.Renamed(oldRel, newRel);
+        }
+        finally { index?.Done(oldRel); index?.Done(newRel); }
+
+        // Lo entregado sigue siendo lo entregado, con su ruta nueva.
         lock (Sync)
         {
             foreach (var key in target.Delivered.Keys.ToList())
@@ -153,6 +300,9 @@ public sealed partial class CopyEngine
         var root = Path.GetFullPath(target.Root);
         var items = paths.Select(p => ExplorerPath(target, p, allowRoot: false)).Distinct(Planner.PathComparer).ToList();
         lock (Sync) foreach (var full in items) ThrowIfBusy(target, full);
+        // Lo que se va a borrar no es «borrado fuera de la app» aunque se note antes de terminar.
+        var expecting = IndexFor(target);
+        foreach (var full in items) expecting?.Expect(Path.GetRelativePath(root, full));
 
         var deleted = new List<(string Full, long Length)>();
         var failed = new List<(string Path, string Reason)>();
@@ -189,6 +339,16 @@ public sealed partial class CopyEngine
             else if (File.Exists(full)) DeleteFile(full);
             else failed.Add((Path.GetRelativePath(root, full), "Ya no existe."));
         }
+
+        // La memoria del explorador olvida lo borrado (lo que no se pudo borrar se relee al visitarlo).
+        if (IndexFor(target) is { } index)
+            foreach (var full in items)
+            {
+                var rel = Path.GetRelativePath(root, full);
+                if (!Directory.Exists(full) && !File.Exists(full)) index.Removed(rel);
+                else index.MarkStale(Path.GetDirectoryName(rel) ?? "");
+                index.Done(rel);
+            }
 
         lock (Sync)
         {

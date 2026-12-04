@@ -217,4 +217,262 @@ public sealed class ExplorerTests
         target.Resume();
         await job.Completion.WaitAsync(Timeout, Ct);
     }
+
+    [Fact]
+    public async Task Watching_a_folder_counts_outside_changes_but_not_partials()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("Show/a.bin", 1_000, seed: 1);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        using var watch = target.Watch("Show");
+        Assert.Equal("Show", watch.Folder);
+        Assert.True(watch.IsWatching);
+
+        async Task<long> Changes(Action change)
+        {
+            var before = watch.Version;
+            change();
+            var until = DateTime.UtcNow.AddSeconds(10);
+            while (watch.Version == before && DateTime.UtcNow < until) await Task.Delay(50, Ct);
+            return watch.Version - before;
+        }
+        var show = Path.Combine(dst.Path, "Show");
+        Assert.True(await Changes(() => File.WriteAllText(Path.Combine(show, "b.bin"), "x")) > 0);
+        Assert.True(await Changes(() => File.Move(Path.Combine(show, "b.bin"), Path.Combine(show, "c.bin"))) > 0);
+        Assert.True(await Changes(() => File.Delete(Path.Combine(show, "a.bin"))) > 0);
+        Assert.True(await Changes(() => Directory.CreateDirectory(Path.Combine(show, "Sub"))) > 0);
+
+        // Un .xpart (el progreso lo da el engine) no cuenta. Se espera a que se calme antes.
+        await Task.Delay(1500, Ct);
+        var quiet = watch.Version;
+        File.WriteAllText(Path.Combine(show, "d.mkv.xpart"), "x");
+        await Task.Delay(1500, Ct);
+        Assert.Equal(quiet, watch.Version);
+
+        Assert.Throws<DirectoryNotFoundException>(() => target.Watch("NoExiste"));
+        Assert.Throws<ArgumentException>(() => target.Watch(".."));
+        watch.Dispose();
+        Assert.False(watch.IsWatching);
+    }
+
+    [Fact]
+    public async Task Watching_can_be_turned_off_for_the_whole_engine()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("Show/a.bin", 1_000, seed: 1);
+        await using var engine = CopyEngine.Create(new EngineOptions { WatchFolders = false });
+        var target = engine.AddTarget(dst.Path);
+        using var watch = target.Watch("Show");
+        Assert.False(watch.IsWatching);
+        File.WriteAllText(Path.Combine(dst.Path, "Show", "b.bin"), "x");
+        await Task.Delay(500, Ct);
+        Assert.Equal(0, watch.Version);
+    }
+
+    private static async Task Until(Func<bool> condition, string what)
+    {
+        var until = DateTime.UtcNow.AddSeconds(20);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > until) throw new TimeoutException(what);
+            await Task.Delay(30, Ct);
+        }
+    }
+
+    [Fact]
+    public async Task The_explorer_remembers_folders_and_knows_their_size_before_entering()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("Series/Show/e1.bin", 1_000, seed: 1);
+        dst.File("Series/Show/e2.bin", 2_000, seed: 2);
+        dst.File("Series/Otra/x.bin", 500, seed: 3);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+
+        var first = target.Browse("Series");
+        Assert.False(first.FromCache);
+        // De fondo se leen las subcarpetas: antes de entrar ya se sabe cuántos elementos tienen y cuánto ocupan.
+        await Until(() => target.Browse("Series").Entries.First(e => e.Name == "Show").Size == 3_000, "tamaño de Show");
+        var show = target.Browse("Series").Entries.First(e => e.Name == "Show");
+        Assert.Equal(2, show.Items);
+        await Until(() => target.Browse().Entries.Single().Size == 3_500, "tamaño de Series desde la raíz");
+
+        // Entrar en lo ya leído no lee el disco.
+        var reads = target.Index!.DiskReads;
+        var again = target.Browse(Path.Combine("Series", "Show"));
+        Assert.True(again.FromCache);
+        Assert.Equal(["e1.bin", "e2.bin"], again.Entries.Select(e => e.Name));
+        Assert.Equal(reads, target.Index.DiskReads);
+
+        // Lo que hace el explorador actualiza la memoria sin releer.
+        target.Rename(Path.Combine("Series", "Show", "e2.bin"), "e3.bin");
+        target.Delete([Path.Combine("Series", "Otra")]);
+        target.CreateFolder("Series", "Nueva");
+        Assert.Equal(["Nueva", "Show"], target.Browse("Series").Entries.Select(e => e.Name));
+        Assert.Equal(["e1.bin", "e3.bin"], target.Browse(Path.Combine("Series", "Show")).Entries.Select(e => e.Name));
+        Assert.Equal(reads, target.Index.DiskReads);
+    }
+
+    [Fact]
+    public async Task Delivered_files_and_outside_changes_reach_the_remembered_folder()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = Show(src);
+        dst.File("Show/viejo.bin", 1_000, seed: 9);
+        // Sin el recorrido de fondo: aquí se cuentan las lecturas de la carpeta y no deben colarse las suyas.
+        await using var engine = CopyEngine.Create(new EngineOptions { ExplorerBackgroundIndex = false });
+        var target = engine.AddTarget(dst.Path);
+        using var watch = target.Watch("Show");
+        Assert.Equal(["viejo.bin"], target.Browse("Show").Entries.Select(e => e.Name));
+
+        // Lo entregado aparece sin leer el disco, y quien mira la carpeta se entera.
+        var before = watch.Version;
+        var reads = target.Index!.DiskReads;
+        await engine.Copy([show], [target], new CopyOptions { Structure = Structure.KeepFolder }).Completion.WaitAsync(Timeout, Ct);
+        Assert.True(watch.Version > before);
+        var listing = target.Browse("Show");
+        Assert.Equal(["e1.bin", "e2.bin", "e10.bin", "viejo.bin"], listing.Entries.Select(e => e.Name));
+        Assert.All(listing.Entries.Take(3), e => Assert.Equal(EntryState.Delivered, e.State));
+        Assert.Equal(reads, target.Index.DiskReads);
+
+        // Un cambio de fuera (lo avisa el sistema): la siguiente visita lee el disco.
+        File.WriteAllText(Path.Combine(dst.Path, "Show", "fuera.bin"), "x");
+        await Until(() => target.Browse("Show").Entries.Any(e => e.Name == "fuera.bin"), "fuera.bin");
+    }
+
+    [Fact]
+    public async Task Without_the_explorer_cache_every_browse_reads_the_disk()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("Show/a.bin", 1_000, seed: 1);
+        await using var engine = CopyEngine.Create(new EngineOptions { ExplorerCache = false });
+        var target = engine.AddTarget(dst.Path);
+        var listing = target.Browse();
+        Assert.False(listing.FromCache);
+        Assert.Null(listing.Entries.Single().Items);
+        Assert.Null(target.Index);
+        File.WriteAllText(Path.Combine(dst.Path, "b.bin"), "x");
+        Assert.Contains(target.Browse().Entries, e => e.Name == "b.bin");
+    }
+
+    [Fact]
+    public async Task Files_deleted_outside_the_app_go_to_the_history_but_renames_and_own_deletes_do_not()
+    {
+        using var dst = new TempDir("dst");
+        using var data = new TempDir("data");
+        dst.File("Show/a.bin", 1_000, seed: 1);
+        dst.File("Show/b.bin", 2_000, seed: 2);
+        dst.File("Show/c.bin", 3_000, seed: 3);
+        dst.File("Show/mia.bin", 4_000, seed: 4);
+        dst.File("Show/T1/x.bin", 500, seed: 5);
+        dst.File("Show/T1/y.bin", 600, seed: 6);
+        dst.File("Show/T2/z.bin", 700, seed: 7);
+        var history = Path.Combine(data.Path, "historial");
+        await using (var engine = CopyEngine.Create(new EngineOptions { HistoryDir = history }))
+        {
+            var target = engine.AddTarget(dst.Path);
+            target.Browse("Show");
+            target.Browse("Show/T1");
+            target.Browse("Show/T2");
+
+            // Desde la app: no es «de fuera».
+            target.Delete(["Show/mia.bin"]);
+            // Desde fuera: un fichero borrado, uno renombrado, una carpeta borrada y otra renombrada.
+            File.Delete(Path.Combine(dst.Path, "Show", "a.bin"));
+            File.Move(Path.Combine(dst.Path, "Show", "b.bin"), Path.Combine(dst.Path, "Show", "b2.bin"));
+            Directory.Delete(Path.Combine(dst.Path, "Show", "T1"), recursive: true);
+            Directory.Move(Path.Combine(dst.Path, "Show", "T2"), Path.Combine(dst.Path, "Show", "T3"));
+            await Until(() => target.Browse("Show").Entries.Select(e => e.Name).SequenceEqual(["T3", "b2.bin", "c.bin"]), "Show releída");
+        }
+
+        var deleted = DayHistory.Read(history, DateOnly.FromDateTime(DateTime.Now)).Where(e => e.Event == HistoryEvent.Deleted).ToList();
+        Assert.Equal([Path.Combine("Show", "mia.bin")], deleted.Where(e => e.Reason is null).Select(e => e.Path));
+        Assert.Equal(
+            new[] { Path.Combine("Show", "T1", "x.bin"), Path.Combine("Show", "T1", "y.bin"), Path.Combine("Show", "a.bin") },
+            deleted.Where(e => e.Reason == CopyEngine.OutsideDeleteReason).Select(e => e.Path).Order(StringComparer.Ordinal));
+        Assert.Equal(1_000, deleted.Single(e => e.Path == Path.Combine("Show", "a.bin")).Size);
+    }
+
+    [Fact]
+    public async Task Outside_deletes_are_not_recorded_when_the_option_is_off()
+    {
+        using var dst = new TempDir("dst");
+        using var data = new TempDir("data");
+        dst.File("Show/a.bin", 1_000, seed: 1);
+        var history = Path.Combine(data.Path, "historial");
+        await using (var engine = CopyEngine.Create(new EngineOptions { HistoryDir = history, RecordOutsideDeletes = false }))
+        {
+            var target = engine.AddTarget(dst.Path);
+            target.Browse("Show");
+            File.Delete(Path.Combine(dst.Path, "Show", "a.bin"));
+            await Until(() => target.Browse("Show").Entries.Count == 0, "Show vacía");
+        }
+        Assert.Empty(DayHistory.Read(history, DateOnly.FromDateTime(DateTime.Now)));
+    }
+
+    [Fact]
+    public async Task Any_file_deleted_from_a_connected_device_is_recorded_even_if_nobody_explores_it()
+    {
+        using var dst = new TempDir("dst");
+        using var data = new TempDir("data");
+        dst.File("Fotos/2024/viaje.jpg", 1_500, seed: 1);
+        dst.File("Fotos/2024/playa.jpg", 2_500, seed: 2);
+        dst.File("Musica/tema.mp3", 800, seed: 3);
+        var history = Path.Combine(data.Path, "historial");
+        await using (var engine = CopyEngine.Create(new EngineOptions { HistoryDir = history }))
+        {
+            var target = engine.AddTarget(dst.Path);
+            // Nadie lo explora: el engine lo conoce solo, de fondo.
+            await Until(() => target.Index?.Info(Path.Combine("Fotos", "2024"), []).Items == 2
+                && target.Index.Info("Musica", []).Items == 1, "dispositivo conocido");
+            File.Delete(Path.Combine(dst.Path, "Fotos", "2024", "viaje.jpg"));
+            Directory.Delete(Path.Combine(dst.Path, "Musica"), recursive: true);
+            await Until(() => DayHistory.Read(history, DateOnly.FromDateTime(DateTime.Now)).Count(e => e.Event == HistoryEvent.Deleted) == 2, "borrados anotados");
+        }
+        var deleted = DayHistory.Read(history, DateOnly.FromDateTime(DateTime.Now));
+        Assert.Equal(
+            new[] { Path.Combine("Fotos", "2024", "viaje.jpg"), Path.Combine("Musica", "tema.mp3") },
+            deleted.Select(e => e.Path).Order(StringComparer.Ordinal));
+        Assert.All(deleted, e => Assert.Equal(CopyEngine.OutsideDeleteReason, e.Reason));
+    }
+
+    [Fact]
+    public async Task Files_copied_from_outside_the_app_are_recorded_when_they_stop_growing()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        using var data = new TempDir("data");
+        var show = Show(src);
+        dst.File("Fotos/vieja.jpg", 3_000_000, seed: 1);
+        var history = Path.Combine(data.Path, "historial");
+        await using (var engine = CopyEngine.Create(new EngineOptions { HistoryDir = history }))
+        {
+            var target = engine.AddTarget(dst.Path);
+            await Until(() => target.Index?.Info("Fotos", []).Items == 1, "dispositivo conocido");
+
+            // Lo que copia la app no es «de fuera».
+            await engine.Copy([show], [target], new CopyOptions { Structure = Structure.KeepFolder }).Completion.WaitAsync(Timeout, Ct);
+            // Desde fuera: uno que va creciendo, uno pequeño (no cuenta), un renombrado y una carpeta nueva con algo dentro.
+            var growing = Path.Combine(dst.Path, "Fotos", "video.mp4");
+            await using (var stream = File.Create(growing))
+            {
+                for (var i = 0; i < 4; i++) { stream.Write(new byte[1_000_000]); stream.Flush(); await Task.Delay(400, Ct); }
+            }
+            File.WriteAllText(Path.Combine(dst.Path, "Fotos", "mini.txt"), "x");
+            File.Move(Path.Combine(dst.Path, "Fotos", "vieja.jpg"), Path.Combine(dst.Path, "Fotos", "renombrada.jpg"));
+            dst.File("Pelis/Nueva/peli.mkv", 2_000_000, seed: 2);
+            await Until(() => DayHistory.Read(history, DateOnly.FromDateTime(DateTime.Now))
+                .Count(e => e.Reason == CopyEngine.OutsideCopyReason) == 2, "copias de fuera anotadas");
+            await Task.Delay(4000, Ct);   // nada más llega tarde
+        }
+        var outside = DayHistory.Read(history, DateOnly.FromDateTime(DateTime.Now)).Where(e => e.Reason == CopyEngine.OutsideCopyReason).ToList();
+        Assert.All(outside, e => Assert.Equal(HistoryEvent.Copied, e.Event));
+        Assert.Equal(
+            new[] { Path.Combine("Fotos", "video.mp4"), Path.Combine("Pelis", "Nueva", "peli.mkv") },
+            outside.Select(e => e.Path).Order(StringComparer.Ordinal));
+        Assert.Equal(4_000_000, outside.Single(e => e.Path.EndsWith("video.mp4")).Size);
+        Assert.DoesNotContain(DayHistory.Read(history, DateOnly.FromDateTime(DateTime.Now)), e => e.Event == HistoryEvent.Deleted);
+    }
 }

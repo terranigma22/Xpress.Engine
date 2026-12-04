@@ -33,3 +33,14 @@ export function NowFile({ current, queued = 0, color }: {
     </span>
   );
 }
+
+/**
+ * La RAM de un destino: un aro que se llena con lo leído que espera a escribirse en él. Lleno quiere
+ * decir que el lector ya no le puede dar más hasta que escriba (el destino es el lento).
+ */
+export function RamRing({ used, limit }: { used: number; limit: number }) {
+  // Relleno, como el del fichero actual; el color dice cuánto le queda: verde, ámbar, rojo (lleno).
+  const p = limit > 0 ? Math.max(0, Math.min(100, (100 * used) / limit)) : 0;
+  const color = p >= 95 ? 'var(--bad)' : p >= 70 ? 'var(--warn)' : 'var(--ok)';
+  return <FileRing percent={p} color={color} label="RAM del destino" />;
+}

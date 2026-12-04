@@ -42,7 +42,7 @@ public sealed class Sessions
             if (JournalSession.Read(RecoveryPath) is { } older)
             {
                 Directory.CreateDirectory(SavedDir);
-                var name = Unique($"Sin terminar {older.SavedUtc.ToLocalTime():yyyy-MM-dd HH.mm}");
+                var name = Unique($"Sin terminar {older.SavedUtc.ToLocalTime().ToString("yyyy-MM-dd h.mm tt", System.Globalization.CultureInfo.InvariantCulture)}");
                 File.Move(RecoveryPath, PathOf(name));
             }
             File.Move(JournalPath, RecoveryPath, overwrite: true);

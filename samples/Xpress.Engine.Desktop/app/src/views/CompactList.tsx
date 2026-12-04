@@ -1,15 +1,17 @@
-import { NowFile } from '../FileRing';
-import { formatEta, formatSpeed } from '../api';
+import { NowFile, RamRing } from '../FileRing';
+import { formatBytes, formatEta, formatSpeed } from '../api';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
-import { deliveredTip, deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, type ViewProps } from '../model';
+import { Icon } from '../icons';
+import { revealTip } from '../platform';
+import { deliveredTip, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, type ViewProps } from '../model';
 
 /** Una línea por dispositivo: caben más, con lo justo a la vista. */
 export function CompactList(p: ViewProps) {
   return (
     <table className="clist" aria-label="Destinos" aria-multiselectable="true">
-      <colgroup><col /><col className="c-now" /><col className="c-prog" /><col className="c-speed" /><col className="c-eta" /><col className="c-files" /></colgroup>
-      <thead><tr><th>Destino</th><th className="cnow">Actual</th><th className="c">Progreso</th><th className="r">Media</th><th className="r">Quedan</th><th className="r">Ficheros</th></tr></thead>
+      <colgroup><col /><col className="c-now" /><col className="c-prog" /><col className="c-ram" /><col className="c-speed" /><col className="c-eta" /><col className="c-files" /></colgroup>
+      <thead><tr><th>Destino</th><th className="cnow">Actual</th><th className="c">Progreso</th><th className="c" data-tip="RAM del destino: lo leído que espera a escribirse aquí">RAM</th><th className="r">Media</th><th className="r">Quedan</th><th className="r">Ficheros</th></tr></thead>
       <tbody>
         {p.targets.map(t => {
           const dropping = p.dropIds?.includes(t.id);
@@ -18,7 +20,10 @@ export function CompactList(p: ViewProps) {
               <tr key={t.id} className={itemClass(t, p, '')} {...itemProps(t, p)}>
                 <td>
                   <div className="cname">
-                    <span className="dot" style={{ background: stateColor[t.state] }} />
+                    <button className="sicon" style={{ color: stateColor[t.state] }} data-tip={revealTip} aria-label={revealTip}
+                    onClick={e => { e.stopPropagation(); p.onReveal(t.id); }} onDoubleClick={e => e.stopPropagation()}>
+                    <Icon name={deviceIcon(t)} size={15} />
+                  </button>
                     <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
                     <PriorityTag t={t} />
                     <StructureTag t={t} p={p} />
@@ -33,6 +38,7 @@ export function CompactList(p: ViewProps) {
                     <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b>
                   </div>
                 </td>
+                <td className="cram" data-tip={`RAM: ${formatBytes(t.ramInUse)} de ${formatBytes(t.ramLimit)} leídos esperando a escribirse aquí`}><RamRing used={t.ramInUse} limit={t.ramLimit} /></td>
                 <td className="r">{formatSpeed(t.speed)}</td>
                 <td className="r">{t.state === 'copy' ? formatEta(t.etaSeconds) : '—'}</td>
                 <td className="r" data-tip={deliveredTip(t)}>{t.filesTotal ? `${shownFiles(t).done}/${shownFiles(t).total}` : '—'}</td>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, type FeedItem, type SessionView } from '../api';
+import { api, formatTime, type FeedItem, type SessionView } from '../api';
 import { systemExplorer } from '../platform';
 import { Icon } from '../icons';
 import { SavedSessions } from '../Recovery';
@@ -55,7 +55,7 @@ export function LogView({ feed, sessions, onSessionsChange, fail }: {
       <div className="loglist">
         {shown.map(f => (
           <div key={f.seq} className="logrow">
-            <time>{new Date(f.at).toLocaleTimeString('es-ES', { hour12: false })}</time>
+            <time>{formatTime(f.at, true)}</time>
             <span className={f.level}>{f.text}</span>
           </div>
         ))}

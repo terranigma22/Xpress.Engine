@@ -1,6 +1,6 @@
 import { formatBytes, formatClock, formatEta, formatSpeed } from '../api';
 import { Icon } from '../icons';
-import { NowFile } from '../FileRing';
+import { NowFile, RamRing } from '../FileRing';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
 import { revealTip } from '../platform';
@@ -46,6 +46,9 @@ export function DetailedList(p: ViewProps) {
                 <span data-tip="Velocidad media">{formatSpeed(t.speed)}</span>
                 <span data-tip="Tiempo que queda">{t.state === 'copy' ? formatEta(t.etaSeconds) : '—'}</span>
                 <b>{Math.floor(t.percent)}%</b>
+                <span className="spd" data-tip={`RAM: ${formatBytes(t.ramInUse)} de ${formatBytes(t.ramLimit)} leídos esperando a escribirse aquí${t.ramLimit > 0 && t.ramInUse >= 0.95 * t.ramLimit ? '\nLleno: el destino es el lento' : ''}`}>
+                  <RamRing used={t.ramInUse} limit={t.ramLimit} />
+                </span>
               </div>
               <div className="tline">
                 <NowFile current={t.state === 'copy' ? t.current : null} queued={t.queued} color={color} />

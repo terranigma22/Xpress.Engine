@@ -33,7 +33,7 @@ public sealed class Settings
     public string DiskStructure { get; set; } = "preserve";
     public string MemoryStructure { get; set; } = "keepFolder";
     public string CellStructure { get; set; } = "customFolder";
-    public string CustomFolder { get; set; } = "Xpress_Suite";
+    public string CustomFolder { get; set; } = "Xpress_Copy";
     public bool AddDateToCustomFolder { get; set; }
 
     // Escritura sin búfer por tipo de dispositivo. Por defecto, como el Copier: sin búfer en los
@@ -121,7 +121,12 @@ public sealed class Settings
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings();
+            {
+                var loaded = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings();
+                // La carpeta por defecto era «Xpress_Suite»: quien la tenía sin cambiar pasa a la nueva.
+                if (loaded.CustomFolder == "Xpress_Suite") loaded.CustomFolder = "Xpress_Copy";
+                return loaded;
+            }
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {

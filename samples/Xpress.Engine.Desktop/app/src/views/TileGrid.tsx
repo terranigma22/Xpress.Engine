@@ -2,7 +2,9 @@ import { NowFile } from '../FileRing';
 import { formatEta, formatSpeed } from '../api';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
-import { deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, stateLabel, type ViewProps } from '../model';
+import { Icon } from '../icons';
+import { revealTip } from '../platform';
+import { deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, stateLabel, type ViewProps } from '../model';
 
 /** Casilleros: una ficha por dispositivo, para ver muchos a la vez. */
 export function TileGrid(p: ViewProps) {
@@ -14,7 +16,10 @@ export function TileGrid(p: ViewProps) {
         return (
           <div key={t.id} role="option" className={itemClass(t, p, 'tile')} {...itemProps(t, p)}>
             <div className="thead">
-              <span className="dot" style={{ background: color }} />
+              <button className="sicon" style={{ color: color }} data-tip={revealTip} aria-label={revealTip}
+                    onClick={e => { e.stopPropagation(); p.onReveal(t.id); }} onDoubleClick={e => e.stopPropagation()}>
+                    <Icon name={deviceIcon(t)} size={15} />
+                  </button>
               <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
               <PriorityTag t={t} />
               <StructureTag t={t} p={p} />

@@ -35,6 +35,52 @@ public sealed record EngineOptions
     /// <summary>Cómo saber la RAM libre del sistema. <c>null</c> desactiva la reserva.</summary>
     public IMemoryProbe? MemoryProbe { get; init; } = Xpress.Engine.Copy.MemoryProbe.Default;
 
+    /// <summary>
+    /// Vigilar con el sistema las carpetas que se miran con <see cref="Target.Watch"/> (FileSystemWatcher
+    /// en Windows, macOS y Linux), para leerlas solo cuando cambian. Por defecto sí. Desactivado,
+    /// <see cref="FolderWatch.IsWatching"/> es siempre false y quien las muestra las vuelve a leer de vez en cuando.
+    /// </summary>
+    public bool WatchFolders { get; init; } = true;
+
+    /// <summary>
+    /// Memoria del explorador: lo leído de cada carpeta de un destino se guarda, y lo ya visitado se
+    /// muestra al instante (y se relee detrás). También lee por adelantado las subcarpetas de lo que se
+    /// mira, para saber cuántos elementos tienen antes de entrar. Por defecto sí. Desactivado, cada
+    /// <see cref="Target.Browse"/> lee el disco.
+    /// </summary>
+    public bool ExplorerCache { get; init; } = true;
+
+    /// <summary>
+    /// Con <see cref="ExplorerCache"/>: recorrer de fondo todo el dispositivo, poco a poco, para saber
+    /// el tamaño de cada carpeta antes de entrar. Mientras el destino escribe va despacio para no
+    /// quitarle velocidad a la copia. Por defecto sí. Desactivado, solo se conoce lo visitado y su primer nivel.
+    /// </summary>
+    public bool ExplorerBackgroundIndex { get; init; } = true;
+
+    /// <summary>
+    /// Con <see cref="ExplorerCache"/>: anotar en el historial (<see cref="HistoryEvent.Deleted"/>, con
+    /// motivo «Borrado fuera de la app») los ficheros que desaparecen del dispositivo sin que los borre
+    /// el engine: desde el Finder, el Explorador o el propio teléfono. Se notan al releer las carpetas
+    /// del dispositivo: cada destino conectado se recorre de fondo y se vigila entero, así cualquier
+    /// fichero que estaba y desaparece se anota, aunque nadie lo explore. Lo que pasa con el
+    /// dispositivo desconectado o el engine cerrado no se puede saber. Por defecto sí.
+    /// </summary>
+    public bool RecordOutsideDeletes { get; init; } = true;
+
+    /// <summary>
+    /// Con <see cref="ExplorerCache"/>: anotar en el historial (<see cref="HistoryEvent.Copied"/>, con
+    /// motivo «Copiado fuera de la app») los ficheros que aparecen en un destino conectado sin que los
+    /// copie el engine: desde el Finder, el Explorador o el propio teléfono. Se anotan cuando dejan de
+    /// crecer, con su tamaño final; un renombrado no cuenta. Por defecto sí.
+    /// </summary>
+    public bool RecordOutsideCopies { get; init; } = true;
+
+    /// <summary>
+    /// Con <see cref="RecordOutsideCopies"/>: lo copiado desde fuera más pequeño que esto no se anota,
+    /// para no llenar el día de miniaturas y cachés que crean los teléfonos. Por defecto 1 MB.
+    /// </summary>
+    public long OutsideCopyMinBytes { get; init; } = 1024 * 1024;
+
     /// <summary>Cada cuánto se recalculan velocidad y ETA.</summary>
     public TimeSpan TelemetryInterval { get; init; } = TimeSpan.FromMilliseconds(250);
 

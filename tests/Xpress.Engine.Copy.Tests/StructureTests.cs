@@ -33,10 +33,10 @@ public sealed class StructureTests
         { "OnlyFiles",    RootFolder, "", false, "x.mkv" },
         { "OnlyFiles",    RootFile,   "", false, "x.mkv" },
 
-        { "CustomFolder", Folder,     "Xpress_Suite", false, "Xpress_Suite/Saga/2001/x.mkv" },
-        { "CustomFolder", File,       "Xpress_Suite", false, "Xpress_Suite/Accion/x.mkv" },
-        { "CustomFolder", RootFolder, "Xpress_Suite", false, "Xpress_Suite/Saga/2001/x.mkv" },
-        { "CustomFolder", RootFile,   "Xpress_Suite", false, "Xpress_Suite/x.mkv" },
+        { "CustomFolder", Folder,     "Xpress_Copy", false, "Xpress_Copy/Saga/2001/x.mkv" },
+        { "CustomFolder", File,       "Xpress_Copy", false, "Xpress_Copy/Accion/x.mkv" },
+        { "CustomFolder", RootFolder, "Xpress_Copy", false, "Xpress_Copy/Saga/2001/x.mkv" },
+        { "CustomFolder", RootFile,   "Xpress_Copy", false, "Xpress_Copy/x.mkv" },
 
         { "NoStructure",  Folder,     "", false, "Saga/2001/x.mkv" },
         { "NoStructure",  File,       "", false, "x.mkv" },
@@ -54,8 +54,8 @@ public sealed class StructureTests
         { "TopFolder",    Folder,     "", true, "x.mkv" },
         { "NoStructure",  RootFolder, "", true, "x.mkv" },
         // ...pero respeta la Carpeta personalizada.
-        { "CustomFolder", Folder,     "Xpress_Suite", true, "Xpress_Suite/x.mkv" },
-        { "CustomFolder", File,       "Xpress_Suite", true, "Xpress_Suite/x.mkv" },
+        { "CustomFolder", Folder,     "Xpress_Copy", true, "Xpress_Copy/x.mkv" },
+        { "CustomFolder", File,       "Xpress_Copy", true, "Xpress_Copy/x.mkv" },
     };
 
     [Theory]
@@ -102,14 +102,14 @@ public sealed class StructureTests
         // Como el Copier: discos con Estructura, memorias con Carpetas, celulares con Carpeta personalizada.
         var options = new CopyOptions
         {
-            StructureOf = t => t == tHdd ? Structure.Preserve : t == tMemory ? Structure.KeepFolder : Structure.Custom("Xpress_Suite"),
+            StructureOf = t => t == tHdd ? Structure.Preserve : t == tMemory ? Structure.KeepFolder : Structure.Custom("Xpress_Copy"),
         };
 
         await engine.Copy([Path.Combine(disk.Path, Folder)], [tHdd, tMemory, tCell], options).Completion.WaitAsync(Timeout, Ct);
 
         Assert.True(System.IO.File.Exists(Path.Combine(hdd.Path, "Peliculas", "Accion", "Saga", "2001", "x.mkv")));
         Assert.True(System.IO.File.Exists(Path.Combine(memory.Path, "Saga", "2001", "x.mkv")));
-        Assert.True(System.IO.File.Exists(Path.Combine(cell.Path, "Xpress_Suite", "Saga", "2001", "x.mkv")));
+        Assert.True(System.IO.File.Exists(Path.Combine(cell.Path, "Xpress_Copy", "Saga", "2001", "x.mkv")));
     }
 
     [Fact]
@@ -158,5 +158,5 @@ public sealed class StructureTests
 
     [Fact]
     public void A_custom_folder_can_have_subfolders() =>
-        Assert.Equal(Path.Combine("Xpress_Suite", "Cliente"), Structure.Custom("Xpress_Suite\\Cliente").Folder);
+        Assert.Equal(Path.Combine("Xpress_Copy", "Cliente"), Structure.Custom("Xpress_Copy\\Cliente").Folder);
 }

@@ -96,6 +96,9 @@ export interface TargetView {
   elapsedSeconds: number;
   device?: { id: string; format: string; freeBytes: number; totalBytes: number; kind: DeviceKind; detectedKind: DeviceKind; bus: string };
   speed: number;
+  /** Lo leído que espera en RAM a escribirse aquí, y su tope. */
+  ramInUse: number;
+  ramLimit: number;
   etaSeconds?: number;
   /** El fichero que se escribe ahora. */
   current?: { name: string; percent: number } | null;
@@ -107,6 +110,14 @@ export type ReaderState = 'reading' | 'waitingFreeRam' | 'waitingWriters' | 'wai
 
 /** Un lector: el compartido de un volumen de origen, o el propio de un destino aislado. */
 export interface ReaderView {
+  /** Identidad del lector: la misma aunque cambie el disco del que lee. */
+  id: string;
+  /** Ficheros que lee ahora. */
+  reading: number;
+  /** Trabajadores: cuántos ficheros lee a la vez como mucho (de su disco y de cada ayudante). */
+  parallel: number;
+  /** Discos que le ayudan: leen parte de lo pendiente. */
+  helpers: ReaderHelperView[];
   root: string;
   name: string;
   isIsolated: boolean;
@@ -125,6 +136,39 @@ export interface ReaderView {
   targetIds: number[];
   /** Destinos que están en el volumen que lee (origen y destino a la vez). */
   sourceOfTargetIds: number[];
+}
+
+export interface ReaderHelperView {
+  name: string;
+  folder: string;
+  volume: string;
+  reading: number;
+  filesRead: number;
+  bytesRead: number;
+  speed: number;
+}
+
+export interface ReaderHelperResult {
+  added: boolean;
+  error?: string;
+  folder?: string;
+  files: number;
+  bytes: number;
+}
+
+/** Trabajadores de un lector, como mucho. */
+export const maxReaderWorkers = 5;
+
+/** Cambiar lector: si no se cambió, por qué y qué falta en el nuevo. */
+export interface SwitchReaderResult {
+  switched: boolean;
+  error?: string;
+  fromFolder?: string;
+  toFolder: string;
+  files: number;
+  bytes: number;
+  missing: string[];
+  missingCount: number;
 }
 
 export interface Snapshot {
@@ -183,20 +227,27 @@ export type EntryState = 'none' | 'delivered' | 'copying' | 'queued' | 'failed' 
 export interface BrowseEntry {
   name: string; path: string; isFolder: boolean; length: number; modified: string | null;
   state: EntryState; progress: number; pending: number; failed: number;
+  /** En carpetas, si ya se leyeron (memoria del explorador): elementos y tamaño de todo lo de dentro. */
+  items?: number | null; size?: number | null;
 }
-export interface FolderListing { folder: string; free: number; total: number; entries: BrowseEntry[] }
+export interface FolderListing {
+  folder: string; free: number; total: number; entries: BrowseEntry[];
+  /** Versión de la carpeta vigilada (-1 si no se vigila) y si el sistema avisa de sus cambios. */
+  version: number; watching: boolean;
+}
 export interface SearchResult { truncated: boolean; entries: BrowseEntry[] }
 
 /** Lo hecho hoy (GET /api/today). Fechas en UTC. */
 export interface DayView {
   date: string;
-  totals: { devices: number; files: number; bytes: number; recopies: number; errors: number };
+  totals: { devices: number; files: number; bytes: number; recopies: number; errors: number; deleted: number; deletedBytes: number };
   devices: DayDevice[];
 }
 export interface DayDevice {
   session: string; name: string; kind: string; root: string; start: string; end: string;
-  files: number; bytes: number; recopies: number; errors: number; speed: number;
-  items: { path: string; size: number; at: string; repeat: boolean; failed: boolean; reason?: string }[];
+  files: number; bytes: number; recopies: number; errors: number; speed: number; deleted: number; deletedBytes: number;
+  /** deleted: borrado del dispositivo (no copiado). */
+  items: { path: string; size: number; at: string; repeat: boolean; failed: boolean; deleted: boolean; reason?: string }[];
 }
 
 export const api = {
@@ -226,6 +277,9 @@ export const api = {
   launch: (id: number, path: string) => call<void>(`/targets/${id}/launch`, { method: 'POST', body: JSON.stringify({ path }) }),
   /** Explorador interno: una carpeta del destino con el estado de cada fichero. */
   browse: (id: number, path: string) => call<FolderListing>(`/targets/${id}/browse?path=${encodeURIComponent(path)}`),
+  /** ¿Cambió la carpeta desde esa versión? No lee el disco. */
+  changed: (id: number, path: string, since: number) =>
+    call<{ version: number; changed: boolean; watching: boolean }>(`/targets/${id}/changed?path=${encodeURIComponent(path)}&since=${since}`),
   /** Busca por nombre en la carpeta y todo lo de dentro (sin mayúsculas ni tildes). */
   search: (id: number, path: string, q: string, signal?: AbortSignal) =>
     call<SearchResult>(`/targets/${id}/search?path=${encodeURIComponent(path)}&q=${encodeURIComponent(q)}`, { signal }),
@@ -251,6 +305,16 @@ export const api = {
   deleteSession: (name: string) => call<void>(`/sessions/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   /** Lo hecho hoy, del historial del engine. */
   today: () => call<DayView>('/today'),
+  /** Guarda el día en un HTML en Descargas y lo muestra en el Finder / Explorador. */
+  switchReader: (root: string, to: string) =>
+    call<SwitchReaderResult>('/readers/switch', { method: 'POST', body: JSON.stringify({ root, to }) }),
+  setReaderWorkers: (root: string, value: number) =>
+    call<{ parallel: number }>('/readers/parallel', { method: 'POST', body: JSON.stringify({ root, value }) }),
+  helpReader: (root: string, folder: string) =>
+    call<ReaderHelperResult>('/readers/help', { method: 'POST', body: JSON.stringify({ root, folder }) }),
+  unhelpReader: (root: string, folder: string) =>
+    call<void>('/readers/unhelp', { method: 'POST', body: JSON.stringify({ root, folder }) }),
+  exportToday: () => call<{ path: string }>('/today/export', { method: 'POST' }),
   /** «folder»: soltado en una carpeta del explorador (un solo destino). */
   copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy', folder?: string) =>
     call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode, folder }) }),
@@ -291,7 +355,15 @@ export function formatClock(seconds?: number): string {
   return [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
 }
 
-/** Fecha corta y legible: «3 dic, 14:05». */
+/** Hora en 12 h: «2:05 PM» (con segundos: «2:05:09 PM»). */
+export function formatTime(value: string | Date, seconds = false): string {
+  const d = typeof value === 'string' ? new Date(value) : value;
+  const h = d.getHours(), pad = (n: number) => String(n).padStart(2, '0');
+  return `${h % 12 || 12}:${pad(d.getMinutes())}${seconds ? `:${pad(d.getSeconds())}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/** Fecha corta y legible: «3 dic, 2:05 PM». */
 export function formatWhen(iso: string): string {
-  return new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const d = new Date(iso);
+  return `${d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}, ${formatTime(d)}`;
 }

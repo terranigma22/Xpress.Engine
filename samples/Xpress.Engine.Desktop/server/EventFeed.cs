@@ -78,7 +78,7 @@ public sealed class EventFeed
                 _file = new StreamWriter(FileOf(day)!, append: true) { AutoFlush = true };
                 _fileDay = day;
             }
-            _file.WriteLine($"{item.At:HH:mm:ss} {LevelName(item.Level),-7} {item.Text}");
+            _file.WriteLine($"{item.At.ToString("hh:mm:ss tt", System.Globalization.CultureInfo.InvariantCulture)} {LevelName(item.Level),-7} {item.Text}");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

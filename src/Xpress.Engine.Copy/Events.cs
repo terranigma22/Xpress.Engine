@@ -66,6 +66,12 @@ public sealed record FileRequeued(TransferInfo Transfer, string Reason) : CopyEv
 /// <summary>Un destino se desconectó. Su sesión sigue viva y espera a que vuelva o se cancele.</summary>
 public sealed record TargetDisconnected(int TargetId, string Root) : CopyEvent;
 
+/// <summary>
+/// Se cambió de lector: lo pendiente que se leía de <c>FromFolder</c> (en <c>FromVolume</c>) se lee
+/// ahora de <c>ToFolder</c>. <c>ReaderId</c> es el mismo lector antes y después.
+/// </summary>
+public sealed record SourceSwitched(Guid ReaderId, string FromVolume, string ToVolume, string FromFolder, string ToFolder, int Files, long Bytes) : CopyEvent;
+
 /// <summary>Un destino desconectado volvió y continúa. <c>How</c>: marca, identidad, ruta o manual.</summary>
 public sealed record TargetReconnected(int TargetId, string OldRoot, string NewRoot, string How) : CopyEvent;
 

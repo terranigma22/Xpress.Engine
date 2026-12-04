@@ -106,7 +106,7 @@ internal sealed class IsolatedWorker
             _engine.OnStarted(t);
 
             writeTask = WriteAsync(t, writer, channel.Reader, cts);
-            Stats.StartFile(t.Volume, file.FullPath, file.Length, [t.Target.Id]);
+            Stats.StartFile(file.FullPath, file.Length, [t.Target.Id]);
 
             long offset = 0;
             while (offset < file.Length)
@@ -135,7 +135,7 @@ internal sealed class IsolatedWorker
         }
         catch (Exception e)
         {
-            if (Stats.Snapshot().File is not null) Stats.EndFile(read: false);
+            if (Stats.IsReading) Stats.EndFile(read: false);
             channel.Writer.TryComplete();
             await cts.CancelAsync().ConfigureAwait(false);
             Exception? writeFailure = null;

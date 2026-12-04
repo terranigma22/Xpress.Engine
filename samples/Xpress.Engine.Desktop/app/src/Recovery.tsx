@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, ApiError, formatBytes, formatWhen, type SessionView } from './api';
+import { api, ApiError, formatBytes, formatTime, formatWhen, type SessionView } from './api';
 import { Confirm } from './Confirm';
 import { Icon } from './icons';
 
@@ -14,7 +14,7 @@ function sessionSummary(s: SessionView) {
 function defaultName(s: SessionView) {
   const d = new Date(s.savedAt);
   const pad = (n: number) => String(n).padStart(2, '0');
-  const date = `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()} ${pad(d.getHours())}.${pad(d.getMinutes())}`;
+  const date = `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()} ${formatTime(d).replace(':', '.')}`;
   return `${date} ${s.devices.map(x => x.name).join(', ')}`.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 

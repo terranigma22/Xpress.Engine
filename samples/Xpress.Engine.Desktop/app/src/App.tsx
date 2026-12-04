@@ -15,6 +15,7 @@ import { DetailedList } from './views/DetailedList';
 import { LogView } from './views/LogView';
 import { SettingsView } from './views/SettingsView';
 import { KindMenuItems } from './KindMenu';
+import { ReaderButtons } from './ReaderButtons';
 import { ReaderList } from './ReaderList';
 import { RecoveryBar } from './Recovery';
 import { TileGrid } from './views/TileGrid';
@@ -54,6 +55,8 @@ export default function App() {
   });
   const [view, setView] = useState<ViewKind>(() => (localStorage.getItem('view') as ViewKind) || 'detailed');
   const [selection, setSelection] = useState<number[]>([]);
+  // Lector elegido: uno a la vez. Los botones de lector actúan sobre él.
+  const [pickedReader, setReaderSel] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<number>();
   const [filter, setFilter] = useState<DeviceFilter>(() => {
     try { return { ...noFilter, ...JSON.parse(localStorage.getItem('filter') ?? '{}') }; } catch { return noFilter; }
@@ -141,6 +144,9 @@ export default function App() {
 
   const targets = useMemo(() => snapshot?.targets ?? [], [snapshot]);
   const readers = useMemo(() => snapshot?.readers ?? [], [snapshot]);
+  // Siempre hay un lector seleccionado (si hay alguno): el elegido o, si no, el primero. Va aparte de los destinos.
+  const shared = readers.filter(r => !r.isIsolated);
+  const readerSel = shared.find(r => r.id === pickedReader)?.id ?? shared[0]?.id ?? null;
   // Destinos que además son origen de una lectura: los marca el filtro «Lectores».
   const reading = useMemo(() => new Set(readers.filter(r => !r.isIsolated).flatMap(r => r.sourceOfTargetIds)), [readers]);
   const visible = targets.filter(t =>
@@ -328,7 +334,9 @@ export default function App() {
             {searching || query
               ? <div className="search open"><Icon name="search" size={13} />
                   <input autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} autoFocus placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
-                    onBlur={() => setSearching(false)} onKeyDown={e => e.key === 'Escape' && (setQuery(''), setSearching(false))} aria-label="Buscar destino" /></div>
+                    onBlur={() => setSearching(false)} onKeyDown={e => e.key === 'Escape' && (setQuery(''), setSearching(false))} aria-label="Buscar destino" />
+                  {query && <button className="clear" aria-label="Borrar la búsqueda" data-tip="Borrar la búsqueda" onMouseDown={e => e.preventDefault()}
+                    onClick={() => { setQuery(''); setSearching(false); }}><Icon name="x" size={13} /></button>}</div>
               : <button className="ib" data-tip="Buscar" aria-label="Buscar" onClick={() => setSearching(true)}><Icon name="search" size={15} /></button>}
             <ModeButton value={mode} onChange={setMode} />
             <button className={`ib only${onlyNext ? ' on' : ''}`} aria-pressed={onlyNext} aria-label="Solo ficheros en la próxima tirada"
@@ -339,7 +347,10 @@ export default function App() {
 
           <main className="list" ref={listRef} onMouseDown={marquee.onMouseDown} onClick={e => e.target === e.currentTarget && setSelection([])}>
             <Marquee box={marquee.box} />
-            {(isEmptyFilter(filter) || filter.readers) && <ReaderList readers={readers} targets={targets} />}
+            {(isEmptyFilter(filter) || filter.readers) && <ReaderList readers={readers} targets={targets} selected={readerSel} onSelect={setReaderSel} fail={fail} />}
+            {(isEmptyFilter(filter) || filter.readers) && readers.some(r => !r.isIsolated) && visible.length > 0 && (
+              <div className="lhead"><Icon name="devices" size={12} />Destinos<span>{visible.length}</span></div>
+            )}
             {view === 'detailed' && <DetailedList {...viewProps} />}
             {view === 'compact' && <CompactList {...viewProps} />}
             {view === 'tiles' && <TileGrid {...viewProps} />}
@@ -376,6 +387,8 @@ export default function App() {
               aria-label="Cancelar" onClick={() => act(footSelection, 'cancel')}><Icon name="x" size={15} /></button>
             <CloneButton targets={targets} selection={footSelection} open={cloneOpen} onOpen={setCloneOpen}
               onClone={from => api.clone(from, footSelection).catch(fail)} />
+            <span className="asep" />
+            <ReaderButtons reader={readers.find(r => r.id === readerSel && !r.isIsolated)} devices={devices ?? []} fail={fail} />
             <span className="grow" />
             <StructureButtons settings={settings} onChange={(key, mode) => saveSettings({ [key]: mode })} />
           </div>

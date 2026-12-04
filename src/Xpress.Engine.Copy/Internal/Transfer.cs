@@ -20,8 +20,8 @@ internal sealed class Transfer
     public long Id { get; }
     public CopyJob Job { get; }
     public Target Target { get; }
-    /// <summary>Volumen del origen: decide qué lector compartido la atiende.</summary>
-    public string Volume { get; }
+    /// <summary>Volumen del origen: decide qué lector compartido la atiende. Cambia si se cambia el lector. Bajo <see cref="CopyEngine.Sync"/>.</summary>
+    public string Volume { get; set; }
     /// <summary>Ruta final. Cambia si el dispositivo vuelve con otra raíz. Bajo <see cref="CopyEngine.Sync"/>.</summary>
     public string DestinationPath { get; set; }
 

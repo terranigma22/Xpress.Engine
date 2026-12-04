@@ -165,6 +165,12 @@ public sealed class Target
     public SearchResult Search(string query, string folder = "", int limit = 500, CancellationToken cancellationToken = default) =>
         _engine.Search(this, query, folder, limit, cancellationToken);
 
+    /// <summary>
+    /// Empieza a vigilar una carpeta del dispositivo (sin sus subcarpetas): su <see cref="FolderWatch.Version"/>
+    /// sube con cada cambio, también los hechos fuera de la app. Hay que liberarla al dejar de mirarla.
+    /// </summary>
+    public FolderWatch Watch(string folder = "") => _engine.Watch(this, folder);
+
     /// <summary>Crea la carpeta <paramref name="name"/> dentro de <paramref name="folder"/>. Devuelve su ruta dentro del destino.</summary>
     public string CreateFolder(string folder, string name) => _engine.CreateFolder(this, folder, name);
 
@@ -193,6 +199,15 @@ public sealed class Target
 
     // Marca de sesión: un candado propio para escribirla o borrarla (E/S fuera del candado del engine).
     internal Lock MarkerLock { get; } = new();
+
+    /// <summary>Memoria del explorador (null hasta que se explora, o si está desactivada). Bajo <see cref="CopyEngine.Sync"/>.</summary>
+    internal DeviceIndex? Index { get; set; }
+
+    /// <summary>Vigila todo el dispositivo para notar lo que se borra fuera de la app (<see cref="EngineOptions.RecordOutsideDeletes"/>).</summary>
+    internal FileSystemWatcher? DeviceWatcher { get; set; }
+
+    /// <summary>Carpetas que se están vigilando. Bajo su propio candado.</summary>
+    internal List<FolderWatch> Watches { get; } = [];
     internal bool MarkerOnDisk { get; set; }
     internal bool MarkerFailed { get; set; }
 

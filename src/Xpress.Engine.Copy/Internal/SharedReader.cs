@@ -57,50 +57,52 @@ internal sealed class SharedReader
 
     public void Kick()
     {
-        if (_signal.CurrentCount == 0) _signal.Release();
+        // Puede haber varios obreros esperando: se despierta a unos cuantos.
+        if (_signal.CurrentCount < 4) _signal.Release();
     }
 
+    /// <summary>
+    /// Destinos con una lectura en curso de este lector. Un destino nunca recibe dos lecturas a la
+    /// vez: escribe sus ficheros de uno en uno, y la segunda retendría RAM esperando su turno mientras
+    /// la primera necesita RAM para seguir leyendo. Bajo <see cref="CopyEngine.Sync"/>.
+    /// </summary>
+    private readonly HashSet<Target> _readingFor = [];
+    private int _nextSlot;
+
+    /// <summary>
+    /// Mantiene los obreros: <see cref="ReaderStats.Parallel"/> lecturas a la vez del disco del lector
+    /// y otras tantas de cada ayudante. Termina cuando no queda nada en cola ni nadie leyendo.
+    /// </summary>
     private async Task RunAsync(CancellationToken ct)
     {
         await Task.Yield();
+        var workers = new Dictionary<(ReaderHelper? Helper, int Index), Task>();
         while (true)
         {
-            List<Transfer> batch;
+            List<(ReaderHelper? Helper, int Index)> missing = [];
+            foreach (var done in workers.Where(w => w.Value.IsCompleted).Select(w => w.Key).ToList()) workers.Remove(done);
             lock (_engine.Sync)
             {
                 // Sin trabajo (o cerrando): el lector desaparece. Se decide bajo el candado, así lo
                 // que llegue después de este volumen crea un lector nuevo y nunca hay dos.
-                if (ct.IsCancellationRequested || Pending.Count == 0)
+                if (ct.IsCancellationRequested || (Pending.Count == 0 && workers.Count == 0))
                 {
                     _engine.ReaderFinished(this);
                     break;
                 }
-                batch = PickNextFile(out var waitingForRoom);
-                if (batch.Count == 0 && waitingForRoom)
+                if (Pending.Count > 0)
                 {
-                    _step = "esperando a que un destino escriba lo que tiene";
-                    Stats.State = ReaderState.WaitingWriters;
-                }
-                else if (batch.Count == 0)
-                {
-                    _step = "esperando a destinos pausados";
-                    Stats.State = ReaderState.WaitingPaused;
+                    var parallel = Stats.Parallel;
+                    foreach (var helper in new ReaderHelper?[] { null }.Concat(Stats.Helpers))
+                        for (var i = 0; i < parallel; i++)
+                            if (!workers.ContainsKey((helper, i))) missing.Add((helper, i));
                 }
             }
+            foreach (var key in missing) workers[key] = WorkAsync(key.Helper, key.Index, ct);
 
-            if (batch.Count == 0)
-            {
-                // Hay trabajo, pero sus destinos están pausados o ya tienen ocupada su RAM: se espera
-                // a que alguien continúe o escriba (con un tope, por si nadie avisa).
-                try { await _signal.WaitAsync(TimeSpan.FromMilliseconds(50), ct).ConfigureAwait(false); }
-                catch (OperationCanceledException) { continue; }
-                // Quien nos despertó puede tener un candado: seguimos en otro hilo.
-                await Task.Yield();
-                continue;
-            }
-
-            _step = $"leyendo {Path.GetFileName(batch[0].File.FullPath)}";
-            await CopyFileAsync(batch, ct).ConfigureAwait(false);
+            // Hasta que un obrero acabe o pase un momento (por si cambian los ajustes o llega trabajo).
+            try { await Task.WhenAny(Task.WhenAny(workers.Values), Task.Delay(100, ct)).ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
         }
 
         // El lector ya no tiene nada que leer; sus escritores pueden seguir escribiendo. El cierre
@@ -121,13 +123,97 @@ internal sealed class SharedReader
     }
 
     /// <summary>
+    /// Un obrero: lee fichero tras fichero, del disco del lector (<paramref name="helper"/> null) o de
+    /// un ayudante. Se va cuando no hay cola, sobra (se bajó cuántos lee a la vez) o quitan su ayudante.
+    /// </summary>
+    private async Task WorkAsync(ReaderHelper? helper, int index, CancellationToken ct)
+    {
+        await Task.Yield();
+        var slot = Interlocked.Increment(ref _nextSlot);
+        while (true)
+        {
+            if (helper is not null) LearnHelper(helper);
+            List<Transfer> batch;
+            lock (_engine.Sync)
+            {
+                if (ct.IsCancellationRequested || Pending.Count == 0 || index >= Stats.Parallel
+                    || (helper is not null && !Stats.Helpers.Contains(helper)))
+                    return;
+                batch = PickNextFile(helper, extra: helper is not null || index > 0, out var waitingForRoom);
+                foreach (var t in batch) _readingFor.Add(t.Target);
+                // Si otro obrero lee, el lector está leyendo: no se dice que espera.
+                if (batch.Count == 0 && helper is null && index == 0 && !Stats.IsReading)
+                {
+                    _step = waitingForRoom ? "esperando a que un destino escriba lo que tiene" : "esperando a destinos pausados";
+                    Stats.State = waitingForRoom ? ReaderState.WaitingWriters
+                        : Pending.Any(t => t.Target.CanWork) ? ReaderState.WaitingWriters : ReaderState.WaitingPaused;
+                }
+            }
+
+            if (batch.Count == 0)
+            {
+                // Hay trabajo, pero sus destinos están pausados, ya tienen ocupada su RAM o ya los
+                // atiende otro obrero: se espera a que alguien avise (con un tope, por si nadie avisa).
+                try { await _signal.WaitAsync(TimeSpan.FromMilliseconds(50), ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { continue; }
+                // Quien nos despertó puede tener un candado: seguimos en otro hilo.
+                await Task.Yield();
+                continue;
+            }
+
+            _step = $"leyendo {Path.GetFileName(batch[0].File.FullPath)}";
+            try { await CopyFileAsync(batch, helper, slot, ct).ConfigureAwait(false); }
+            finally
+            {
+                lock (_engine.Sync) foreach (var t in batch) _readingFor.Remove(t.Target);
+                Kick();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Mira (fuera del candado) si el ayudante tiene los ficheros en cola que aún no se sabe: misma
+    /// ruta bajo su carpeta y mismo tamaño. Solo lee los que tiene.
+    /// </summary>
+    private void LearnHelper(ReaderHelper helper)
+    {
+        List<(string Path, long Length)> unknown;
+        lock (_engine.Sync)
+            unknown = [.. Pending.Where(t => !helper.Has.ContainsKey(t.File.FullPath))
+                .Select(t => (t.File.FullPath, t.File.Length)).Distinct().Take(64)];
+        if (unknown.Count == 0) return;
+        var found = new List<(string, FileInfo?)>(unknown.Count);
+        foreach (var (path, length) in unknown)
+        {
+            FileInfo? info = null;
+            try
+            {
+                if (helper.Map(path) is { } mapped && new FileInfo(mapped) is { Exists: true } f && f.Length == length) info = f;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            found.Add((path, info));
+        }
+        lock (_engine.Sync) foreach (var (path, info) in found) helper.Has[path] = info;
+    }
+
+    /// <summary>
     /// Elige el próximo fichero: el del destino con más prioridad, luego el que va a más destinos,
     /// luego el más antiguo. Solo cuenta para destinos no pausados y que tienen sitio en su RAM
     /// compartida; los demás lo recibirán después (el fichero se vuelve a leer para ellos).
     /// </summary>
-    private List<Transfer> PickNextFile(out bool waitingForRoom)
+    /// <param name="helper">El ayudante que va a leer, o null si lee el disco del lector.</param>
+    /// <param name="extra">
+    /// Es una lectura de más (un ayudante o la segunda, tercera… a la vez): solo entra para destinos
+    /// desatendidos, que no tienen nada en RAM esperando a escribirse. Si todos están atendidos, leer
+    /// doble no sirve de nada.
+    /// </param>
+    /// <param name="waitingForRoom">No hay nada porque los destinos ya tienen ocupada su RAM.</param>
+    private List<Transfer> PickNextFile(ReaderHelper? helper, bool extra, out bool waitingForRoom)
     {
-        var ready = Pending.Where(t => t.Target.CanWork).ToList();
+        // Un ayudante solo lee lo que tiene; nadie lee para un destino que ya recibe otra lectura.
+        var ready = Pending.Where(t => t.Target.CanWork && !_readingFor.Contains(t.Target)
+            && (!extra || t.Target.SharedQueued == 0)
+            && (helper is null || helper.Has.GetValueOrDefault(t.File.FullPath) is not null)).ToList();
         // Como GetFileToRead del Copier: abre una lectura quien está por debajo de su RAM por proceso;
         // se suman a ella los demás destinos del fichero que estén dentro del margen extra.
         var hasRoom = ready.Where(t => t.Target.SharedQueued < _engine.SharedRamOf(t.Target)).ToList();
@@ -155,28 +241,46 @@ internal sealed class SharedReader
         return batch;
     }
 
-    private async Task CopyFileAsync(List<Transfer> batch, CancellationToken ct)
+    private async Task CopyFileAsync(List<Transfer> batch, ReaderHelper? helper, int slot, CancellationToken ct)
     {
-        _engine.ReadStarted(Volume);
-        try { await CopyFileCoreAsync(batch, ct).ConfigureAwait(false); }
-        finally { _engine.ReadEnded(Volume); }
+        var volume = helper?.Volume ?? Volume;
+        _engine.ReadStarted(volume);
+        try { await CopyFileCoreAsync(batch, helper, slot, ct).ConfigureAwait(false); }
+        finally { _engine.ReadEnded(volume); }
     }
 
-    private async Task CopyFileCoreAsync(List<Transfer> batch, CancellationToken ct)
+    private async Task CopyFileCoreAsync(List<Transfer> batch, ReaderHelper? helper, int slot, CancellationToken ct)
     {
         SourceFile file;
         Microsoft.Win32.SafeHandles.SafeFileHandle source;
         try
         {
-            // Se relee tamaño y fecha: copiamos el fichero tal como está ahora, no como se planificó.
-            file = _engine.RefreshSource(batch[0]);
+            if (helper is null)
+            {
+                // Se relee tamaño y fecha: copiamos el fichero tal como está ahora, no como se planificó.
+                file = _engine.RefreshSource(batch[0]);
+                foreach (var t in batch.Skip(1)) _engine.RefreshSource(t);
+            }
+            else
+            {
+                // Del ayudante: su copia del fichero, que debe medir lo mismo. El disco del lector no se toca.
+                var original = batch[0].File;
+                file = Planner.Refresh(original with { FullPath = helper.Map(original.FullPath) ?? throw new FileNotFoundException(original.FullPath) });
+                if (file.Length != original.Length) throw new IOException(Errors.SourceChanged);
+            }
             _engine.TestOnRead?.Invoke(file.FullPath);
-            foreach (var t in batch.Skip(1)) _engine.RefreshSource(t);
             source = File.OpenHandle(file.FullPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            if (helper is not null)
+            {
+                // El ayudante ya no lo tiene (o es distinto): lo lee el lector, sin gastar un intento.
+                lock (_engine.Sync) helper.Has[batch[0].File.FullPath] = null;
+                foreach (var t in batch) _engine.Requeue(t, "El ayudante no lo tiene igual: lo lee el lector.");
+                return;
+            }
             foreach (var t in batch) _engine.OnAttemptFailed(t, e);
             return;
         }
@@ -199,11 +303,11 @@ internal sealed class SharedReader
             lanes.Add(lane);
         }
 
-        Stats.StartFile(Volume, file.FullPath, file.Length, batch.Select(t => t.Target.Id));
+        Stats.StartFile(file.FullPath, file.Length, batch.Select(t => t.Target.Id), slot, helper);
         var fullyRead = false;
         try
         {
-            fullyRead = await ReadAndPublishAsync(source, file, lanes, ct).ConfigureAwait(false);
+            fullyRead = await ReadAndPublishAsync(source, file, lanes, slot, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -219,14 +323,14 @@ internal sealed class SharedReader
             // Leído (o fallido): el origen se suelta ya y el lector pasa al siguiente fichero, sin
             // esperar a que los destinos terminen de escribir este: cada uno va a su ritmo.
             source.Dispose();
-            Stats.EndFile(fullyRead);
+            Stats.EndFile(fullyRead, slot);
             foreach (var lane in lanes) lane.Channel.Writer.TryComplete();
         }
     }
 
     /// <summary>Lee el fichero y lo reparte. Devuelve si se leyó entero.</summary>
     private async Task<bool> ReadAndPublishAsync(
-        Microsoft.Win32.SafeHandles.SafeFileHandle source, SourceFile file, List<Lane> lanes, CancellationToken ct)
+        Microsoft.Win32.SafeHandles.SafeFileHandle source, SourceFile file, List<Lane> lanes, int slot, CancellationToken ct)
     {
         long offset = 0;
         while (offset < file.Length)
@@ -254,8 +358,9 @@ internal sealed class SharedReader
             _step = $"reservando RAM offset={offset}";
             if (!await RentAsync(size, live, ct).ConfigureAwait(false)) continue;
 
+            if (_engine.TestBeforeRead is { } slowRead) await slowRead(file.FullPath, size).ConfigureAwait(false);
             var block = await Block.ReadAsync(source, offset, size, _engine.SharedBudget, ct).ConfigureAwait(false);
-            Stats.Read(block.Length);
+            Stats.Read(block.Length, slot);
 
             live = lanes.Where(l => l.IsAlive).ToList();
             if (live.Count == 0)

@@ -1,55 +1,136 @@
 namespace Xpress.Engine.Copy.Internal;
 
 /// <summary>
-/// Lo que hace un lector, para la interfaz (<see cref="ReaderSnapshot"/>): fichero actual, lo leído,
-/// velocidad y por qué espera. Uno por lector compartido (volumen) o aislado (destino); el engine lo
-/// guarda entre lectores para que los totales sean de la sesión.
+/// Lo que hace un lector, para la interfaz (<see cref="ReaderSnapshot"/>): ficheros que lee ahora, lo
+/// leído, velocidad y por qué espera. Uno por lector compartido (volumen) o aislado (destino); el
+/// engine lo guarda entre lectores para que los totales y los ajustes (lecturas a la vez, ayudantes)
+/// sean de la sesión.
 /// </summary>
 internal sealed class ReaderStats(string volume, int? targetId)
 {
     private readonly Lock _sync = new();
-    private string _volume = volume;
-    private string? _file;
-    private long _fileLength, _fileRead, _bytesRead, _lastRead;
+    private readonly string _volume = volume;
+    private readonly SortedDictionary<int, Current> _current = [];
+    private long _bytesRead, _lastRead;
     private int _filesRead;
-    private int[] _targets = [];
     private ReaderState _state = ReaderState.Idle;
     private double _speed;
+    private int _parallel = 1;
+    private List<ReaderHelper> _helpers = [];
+
+    private sealed class Current(string path, long length, int[] targets, ReaderHelper? helper)
+    {
+        public string Path { get; } = path;
+        public long Length { get; } = length;
+        public long Read { get; set; }
+        public int[] Targets { get; } = targets;
+        public ReaderHelper? Helper { get; } = helper;
+    }
 
     public int? TargetId { get; } = targetId;
 
-    public void StartFile(string volume, string path, long length, IEnumerable<int> targets)
+    /// <summary>
+    /// Identidad del lector: no cambia aunque cambie el disco del que lee. Al cambiar de lector, el
+    /// nuevo hereda la identidad, los totales y los ajustes del viejo (<see cref="TakeOver"/>).
+    /// </summary>
+    public Guid Id { get; private set; } = Guid.NewGuid();
+
+    /// <summary>El volumen del que leía antes de cambiar de lector, si cambió.</summary>
+    public string? Previous { get; private set; }
+
+    /// <summary>Cuántos ficheros lee a la vez (de su disco y de cada ayudante).</summary>
+    public int Parallel
+    {
+        get { lock (_sync) return _parallel; }
+        set { lock (_sync) _parallel = Math.Clamp(value, 1, MaxParallel); }
+    }
+
+    public const int MaxParallel = 5;
+
+    /// <summary>Discos que ayudan a este lector: leen parte de lo pendiente.</summary>
+    public IReadOnlyList<ReaderHelper> Helpers { get { lock (_sync) return _helpers; } }
+
+    public void AddHelper(ReaderHelper helper) { lock (_sync) _helpers = [.. _helpers, helper]; }
+
+    public bool RemoveHelper(ReaderHelper helper)
     {
         lock (_sync)
         {
-            _volume = volume;
-            _file = path;
-            _fileLength = length;
-            _fileRead = 0;
-            _targets = [.. targets];
+            if (!_helpers.Contains(helper)) return false;
+            _helpers = [.. _helpers.Where(h => h != helper)];
+            return true;
+        }
+    }
+
+    /// <summary>Este lector sigue el trabajo de <paramref name="old"/>: hereda identidad, lo leído y cuántos lee a la vez.</summary>
+    public void TakeOver(ReaderStats old)
+    {
+        if (ReferenceEquals(old, this)) return;
+        Guid id; long bytes; int files, parallel; string volume;
+        lock (old._sync)
+        {
+            id = old.Id; bytes = old._bytesRead; files = old._filesRead; volume = old._volume; parallel = old._parallel;
+            // El viejo sigue con lo que tuviera a medias, pero ya es otro lector. Sus ayudantes
+            // ayudaban a leer de ese disco: no valen para el nuevo.
+            old.Id = Guid.NewGuid();
+            old._bytesRead = old._lastRead = 0;
+            old._filesRead = 0;
+            old._helpers = [];
+        }
+        lock (_sync)
+        {
+            Id = id;
+            Previous = volume;
+            _bytesRead += bytes;
+            _lastRead += bytes;
+            _filesRead += files;
+            _parallel = parallel;
+            _helpers = [];
+        }
+    }
+
+    /// <summary>Empieza a leer un fichero.</summary>
+    /// <param name="path">El fichero que se lee (en el ayudante, si lo lee él).</param>
+    /// <param name="length">Su tamaño.</param>
+    /// <param name="targets">Destinos a los que va.</param>
+    /// <param name="slot">Qué lectura del lector es (lee varias a la vez).</param>
+    /// <param name="helper">El ayudante que lo lee, o null si lo lee el disco del lector.</param>
+    public void StartFile(string path, long length, IEnumerable<int> targets, int slot = 0, ReaderHelper? helper = null)
+    {
+        lock (_sync)
+        {
+            _current[slot] = new Current(path, length, [.. targets], helper);
             _state = ReaderState.Reading;
         }
     }
 
-    public void Read(int bytes)
+    public void Read(int bytes, int slot = 0)
     {
         lock (_sync)
         {
-            _fileRead += bytes;
+            if (_current.TryGetValue(slot, out var c))
+            {
+                c.Read += bytes;
+                c.Helper?.AddRead(bytes);
+            }
             _bytesRead += bytes;
         }
     }
 
-    public void EndFile(bool read)
+    public void EndFile(bool read, int slot = 0)
     {
         lock (_sync)
         {
-            if (read) _filesRead++;
-            _file = null;
-            _fileLength = _fileRead = 0;
-            _targets = [];
+            if (read)
+            {
+                _filesRead++;
+                if (_current.TryGetValue(slot, out var c)) c.Helper?.AddFile();
+            }
+            _current.Remove(slot);
         }
     }
+
+    public bool IsReading { get { lock (_sync) return _current.Count > 0; } }
 
     public ReaderState State
     {
@@ -81,20 +162,70 @@ internal sealed class ReaderStats(string volume, int? targetId)
             // Si no está leyendo, su velocidad es 0 (no se queda bajando poco a poco).
             _speed = delta == 0 && _state != ReaderState.Reading ? 0 : _speed == 0 ? instant : 0.3 * instant + 0.7 * _speed;
             if (_speed < 1) _speed = 0;
+            foreach (var h in _helpers) h.UpdateSpeed(interval);
         }
     }
 
-    /// <param name="pendingBytes">Lo que le queda en cola (sin el fichero actual).</param>
+    /// <param name="pendingBytes">Lo que le queda en cola (sin los ficheros que lee ahora).</param>
     /// <param name="pendingFiles">Ficheros que le quedan en cola.</param>
     public ReaderSnapshot Snapshot(long pendingBytes = 0, int pendingFiles = 0)
     {
         lock (_sync)
         {
-            var current = _file is null ? 0 : 1;
-            return new ReaderSnapshot(_volume, TargetId is not null, TargetId, _file, _fileLength, _fileRead,
-                _bytesRead, _filesRead, _speed, _state, _targets,
-                BytesTotal: _bytesRead + (_fileLength - _fileRead) + pendingBytes,
-                FilesTotal: _filesRead + current + pendingFiles);
+            // El círculo muestra el primero que lee; el resto cuenta en los totales.
+            var first = _current.Values.FirstOrDefault();
+            return new ReaderSnapshot(_volume, TargetId is not null, TargetId, first?.Path, first?.Length ?? 0, first?.Read ?? 0,
+                _bytesRead, _filesRead, _speed, _state, [.. _current.Values.SelectMany(c => c.Targets).Distinct()],
+                BytesTotal: _bytesRead + _current.Values.Sum(c => c.Length - c.Read) + pendingBytes,
+                FilesTotal: _filesRead + _current.Count + pendingFiles,
+                Id: Id, Previous: Previous,
+                Reading: _current.Count,
+                Parallel: _parallel,
+                Helpers: [.. _helpers.Select(h => h.Info(_current.Values.Count(c => c.Helper == h)))]);
         }
     }
+}
+
+/// <summary>
+/// Un disco que ayuda a un lector: tiene la misma información en otra carpeta y lee parte de lo
+/// pendiente. Solo lee lo que de verdad tiene (mismo tamaño); lo demás sigue leyéndolo el lector.
+/// </summary>
+internal sealed class ReaderHelper(string fromFolder, string toFolder, string volume)
+{
+    private long _bytesRead, _lastRead;
+    private int _filesRead;
+    private double _speed;
+
+    /// <summary>Carpeta del lector que corresponde a <see cref="ToFolder"/>.</summary>
+    public string FromFolder { get; } = fromFolder;
+    public string ToFolder { get; } = toFolder;
+    public string Volume { get; } = volume;
+
+    /// <summary>
+    /// Si tiene cada fichero (ruta del lector → su FileInfo en el ayudante, o null si no lo tiene).
+    /// Bajo <see cref="CopyEngine.Sync"/>.
+    /// </summary>
+    public Dictionary<string, FileInfo?> Has { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public string? Map(string path)
+    {
+        var from = Path.TrimEndingDirectorySeparator(FromFolder);
+        if (!path.StartsWith(from + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;
+        return Path.Combine(ToFolder, Path.GetRelativePath(from, path));
+    }
+
+    public void AddRead(long bytes) => Interlocked.Add(ref _bytesRead, bytes);
+    public void AddFile() => Interlocked.Increment(ref _filesRead);
+
+    public void UpdateSpeed(TimeSpan interval)
+    {
+        var now = Interlocked.Read(ref _bytesRead);
+        var instant = (now - _lastRead) / interval.TotalSeconds;
+        _lastRead = now;
+        _speed = instant == 0 ? 0 : _speed == 0 ? instant : 0.3 * instant + 0.7 * _speed;
+        if (_speed < 1) _speed = 0;
+    }
+
+    public ReaderHelperInfo Info(int reading) =>
+        new(ToFolder, Volume, Volatile.Read(ref _filesRead), Interlocked.Read(ref _bytesRead), _speed, reading);
 }

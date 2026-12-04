@@ -4,12 +4,14 @@ import { useEffect, useRef } from 'react';
  * Confirmación dentro de la ventana. La vista web de Tauri en macOS no muestra el confirm() del
  * navegador (devuelve «no» sin enseñar nada), así que se pregunta aquí.
  */
-export function Confirm({ text, detail, list, yes, onYes, onNo }: {
+export function Confirm({ text, detail, list, yes, info, onYes, onNo }: {
   text: string;
   detail?: string;
   /** Lista larga (p. ej. lo que se borrará), con su propia barra de desplazamiento. */
   list?: string[];
   yes: string;
+  /** Solo informa: un único botón, sin color de peligro. */
+  info?: boolean;
   onYes: () => void;
   onNo: () => void;
 }) {
@@ -28,8 +30,8 @@ export function Confirm({ text, detail, list, yes, onYes, onNo }: {
         {detail && <p>{detail}</p>}
         {list && list.length > 0 && <ul className="flist">{list.map((l, i) => <li key={i}>{l}</li>)}</ul>}
         <div className="dbtns">
-          <button className="dbtn" onClick={onNo}>Volver</button>
-          <button className="dbtn danger-fill" ref={yesButton} onClick={onYes}>{yes}</button>
+          {!info && <button className="dbtn" onClick={onNo}>Volver</button>}
+          <button className={`dbtn ${info ? 'primary' : 'danger-fill'}`} ref={yesButton} onClick={onYes}>{yes}</button>
         </div>
       </div>
     </div>

@@ -262,7 +262,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     t.AverageSpeed, t.CurrentSpeed, eta,
                     [.. t.Running.OrderBy(r => r.Id).Select(r => new RunningFile(r.Id, RelativeOf(r), r.BytesWritten, r.File.Length, r.Writing))],
                     t.FilesRecopied, t.WorkingTime, progressDone, progressTotal, t.RepeatsOpen,
-                    t.FilesCancelled, t.CancelledRecentFiles, t.FilesDeleted, t.FilesMoved);
+                    t.FilesCancelled, t.CancelledRecentFiles, t.FilesDeleted, t.FilesMoved,
+                    RamInUse: t.IsolatedBudget?.InUse ?? t.SharedQueued,
+                    RamLimit: t.IsolatedBudget?.Capacity ?? SharedRamWithExtraOf(t));
             }).ToList();
             // Lo que le queda a cada lector: cada fichero de origen una vez, aunque vaya a varios destinos.
             static ReaderSnapshot WithPending(ReaderStats stats, List<Transfer> pending)
@@ -284,6 +286,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         SaveJournal(closing: true);
         await _shutdown.CancelAsync().ConfigureAwait(false);
         _plans.Writer.TryComplete();
+        lock (Sync) foreach (var target in _targets) StopDeviceWatch(target);
 
         try { await _planner.ConfigureAwait(false); }
         catch (OperationCanceledException) { /* cierre normal */ }
@@ -372,6 +375,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
     public long KeepFreeRam { get; set; }
 
     internal Action<string>? TestOnRead { get; set; }
+
+    /// <summary>Para pruebas: se llama antes de leer cada trozo del origen (ruta, tamaño), p. ej. para simular un disco lento.</summary>
+    internal Func<string, int, Task>? TestBeforeRead { get; set; }
 
     /// <summary>
     /// RAM compartida por defecto, como el Copier: la mitad de la RAM libre menos la reserva, entre
@@ -542,7 +548,22 @@ public sealed partial class CopyEngine : IAsyncDisposable
     {
         var work = ComputeSync(target, paths, files, options, volumeOf);
         if (work.Refused is not null) return (work, default);
+        // La memoria del explorador sabe que esto lo borra o mueve el engine, no alguien de fuera.
+        var index = target.Index;
+        string Rel(string path) => Path.GetRelativePath(work.Root, path);
+        var touched = work.Delete.Select(d => Rel(d.Path)).Concat(work.Move.SelectMany(m => new[] { Rel(m.From), Rel(m.To) })).ToList();
+        foreach (var rel in touched) index?.Expect(rel);
         var (moved, deleted, failed) = SyncPlanner.Apply(work);
+        if (index is not null)
+        {
+            foreach (var (path, _) in deleted ?? []) index.Removed(Rel(path));
+            foreach (var (from, to, _) in moved ?? [])
+            {
+                index.Removed(Rel(from));
+                index.MarkStale(Path.GetDirectoryName(Rel(to)) ?? "");
+            }
+            foreach (var rel in touched) index.Done(rel);
+        }
         return (work, new SyncDone(moved, deleted, failed));
     }
 
@@ -679,6 +700,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
         var fresh = Planner.Refresh(t.File);
         lock (Sync)
         {
+            // Se cambió de lector mientras se leía: este intento lee lo que ya abrió, pero el fichero
+            // queda apuntando al nuevo origen para los siguientes.
+            if (!Planner.PathComparer.Equals(t.File.FullPath, fresh.FullPath)) return fresh;
             Count(t, -1);
             t.File = fresh;
             // Si el origen cambió, ya no es el mismo fichero entregado: es contenido nuevo y cuenta.
@@ -1079,6 +1103,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {
+                try { WatchDevices(); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* se reintenta en el próximo tick */ }
+
                 // Un dispositivo con ficheros fallidos que ya no está: se da por desconectado, así esos
                 // ficheros esperan a que vuelva (nadie más lo notaría si no le queda nada en curso).
                 List<Target> failed;
@@ -1387,6 +1414,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
         t.Target.Delivered[relative] = t.Target.Delivered.TryGetValue(relative, out var d)
             ? d with { SourcePath = f.FullPath, Length = f.Length, SourceLastWriteUtc = f.LastWriteUtc, LastCopiedUtc = now, Copies = d.Copies + 1 }
             : new DeliveredFile(relative, f.FullPath, f.Length, f.LastWriteUtc, now, now, 1);
+        // La memoria del explorador lo ve sin leer el disco.
+        t.Target.Index?.FileWritten(t.DestinationPath, f.Length);
     }
 
     private void Skip(Transfer t, string reason)

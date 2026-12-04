@@ -41,6 +41,11 @@ public enum ReaderState
 /// <param name="TargetIds">Destinos a los que va el fichero actual.</param>
 /// <param name="BytesTotal">Lo leído en la sesión más lo que le queda (el fichero actual y su cola).</param>
 /// <param name="FilesTotal">Ficheros leídos más los que le quedan, contando el actual.</param>
+/// <param name="Id">Identidad del lector: la misma aunque cambie el disco del que lee.</param>
+/// <param name="Previous">Volumen del que leía antes de cambiar de lector, o null.</param>
+/// <param name="Reading">Ficheros que lee ahora (puede leer varios a la vez).</param>
+/// <param name="Parallel">Cuántos ficheros lee a la vez, como mucho (de su disco y de cada ayudante).</param>
+/// <param name="Helpers">Discos que le ayudan.</param>
 public sealed record ReaderSnapshot(
     string Volume,
     bool IsIsolated,
@@ -54,7 +59,21 @@ public sealed record ReaderSnapshot(
     ReaderState State,
     IReadOnlyList<int> TargetIds,
     long BytesTotal = 0,
-    int FilesTotal = 0);
+    int FilesTotal = 0,
+    Guid Id = default,
+    string? Previous = null,
+    int Reading = 0,
+    int Parallel = 1,
+    IReadOnlyList<ReaderHelperInfo>? Helpers = null);
+
+/// <summary>Un disco que ayuda a un lector.</summary>
+/// <param name="Folder">Carpeta del ayudante que corresponde a lo que lee el lector.</param>
+/// <param name="Volume">Volumen del ayudante.</param>
+/// <param name="FilesRead">Ficheros que leyó él en la sesión.</param>
+/// <param name="BytesRead">Lo que leyó él en la sesión.</param>
+/// <param name="BytesPerSecond">Su velocidad de lectura.</param>
+/// <param name="Reading">Ficheros que lee ahora.</param>
+public sealed record ReaderHelperInfo(string Folder, string Volume, int FilesRead, long BytesRead, double BytesPerSecond, int Reading);
 
 public sealed record TargetSnapshot(
     int Id,
@@ -81,8 +100,11 @@ public sealed record TargetSnapshot(
     int FilesCancelled = 0,
     int FilesCancelledRecent = 0,
     int FilesDeleted = 0,
-    int FilesMoved = 0)
+    int FilesMoved = 0,
+    long RamInUse = 0,
+    long RamLimit = 0)
 {
+    // RamInUse/RamLimit: lo leído que espera en RAM a escribirse en este destino, y su tope.
     // FilesDeleted/FilesMoved: borrados y movidos en la sesión por Diferencias, Espejo o Sincronización.
     // BytesPerSecond: velocidad media real (la que conviene mostrar; la ETA sale de ella).
     // Elapsed: tiempo trabajando en la sesión, sin pausas ni ratos ociosos (como el Copier).

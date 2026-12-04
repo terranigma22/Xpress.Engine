@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, formatBytes, type BrowseEntry, type FolderListing, type SearchResult, type TargetView } from '../api';
+import { api, formatBytes, formatTime, type BrowseEntry, type FolderListing, type SearchResult, type TargetView } from '../api';
 import { Icon } from '../icons';
 import { Confirm } from '../Confirm';
 import { FileRing } from '../FileRing';
@@ -16,7 +16,7 @@ const backKey = isWindows ? 'Retroceso' : '⌫';
 const split = (path: string) => path.split(/[\\/]/).filter(Boolean);
 const sep = (path: string) => (path.includes('\\') ? '\\' : '/');
 const parentOf = (path: string) => { const parts = split(path); parts.pop(); return parts.join(sep(path)); };
-const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '');
+const dateText = (iso: string | null) => (iso ? `${new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' })} ${formatTime(iso)}` : '');
 
 type SortKey = 'name' | 'state' | 'size' | 'date';
 interface Sort { key: SortKey; desc: boolean }
@@ -37,7 +37,7 @@ const stateRank = (e: BrowseEntry) => e.isFolder
 function sortEntries(list: BrowseEntry[], { key, desc }: Sort) {
   const by = (a: BrowseEntry, b: BrowseEntry) =>
     key === 'state' ? stateRank(a) - stateRank(b)
-    : key === 'size' ? a.length - b.length
+    : key === 'size' ? (a.isFolder ? (a.size ?? -1) - (b.size ?? -1) : a.length - b.length)
     : key === 'date' ? (a.modified ?? '').localeCompare(b.modified ?? '')
     : 0;
   return [...list].sort((a, b) => {
@@ -45,6 +45,14 @@ function sortEntries(list: BrowseEntry[], { key, desc }: Sort) {
     const c = by(a, b) || collator.compare(a.name, b.name) || collator.compare(a.path, b.path);
     return desc ? -c : c;
   });
+}
+
+/** Lo que se sabe de una carpeta sin entrar: elementos y, cuando todo lo de dentro está leído, su tamaño. */
+function FolderInfo({ e }: { e: BrowseEntry }) {
+  if (e.items == null) return null;
+  const items = `${e.items} elemento${e.items === 1 ? '' : 's'}`;
+  if (e.size == null) return <span className="mute" data-tip={items}>{e.items} elem.</span>;
+  return <span data-tip={`${items} · ${formatBytes(e.size)}`}>{formatBytes(e.size)}</span>;
 }
 
 /** El estado de una fila: lo que el engine sabe de ese fichero en esta sesión. */
@@ -137,15 +145,25 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
 
   useEffect(() => { load(); box.current?.focus(); }, [load]);
   // Mientras se mira, se refresca sin recorrer el dispositivo a lo tonto (una memoria lenta lo nota):
-  // cada segundo solo si aquí dentro se está copiando algo (para el %); si no, cuando el destino
-  // entrega, falla o cancela un fichero, y cada 5 s por lo que cambie fuera de la app. Buscando, no:
-  // los resultados se quedan quietos hasta que cambie lo buscado.
+  // cada segundo si aquí dentro se está copiando algo (para el %); si no, solo cuando el sistema avisa
+  // de un cambio en la carpeta (también los de fuera de la app) o el destino entrega, falla o cancela
+  // un fichero. Si el sistema no la puede vigilar, cada 5 s. Buscando, no: los resultados se quedan
+  // quietos hasta que cambie lo buscado.
   const copyingHere = !!listing?.entries.some(e => e.state === 'copying');
+  const watched = useRef({ version: -1, watching: false });
+  useEffect(() => { if (listing) watched.current = { version: listing.version, watching: listing.watching }; }, [listing]);
   useEffect(() => {
     if (inSearch) return;
-    const id = setInterval(load, copyingHere ? 1000 : 5000);
+    let tick = 0;
+    const id = setInterval(() => {
+      tick++;
+      if (copyingHere) { load(); return; }
+      const w = watched.current;
+      if (!w.watching) { if (tick % 5 === 0) load(); return; }
+      api.changed(target.id, path, w.version).then(r => { if (r.changed) load(); }).catch(() => { /* la siguiente vez */ });
+    }, 1000);
     return () => clearInterval(id);
-  }, [load, inSearch, copyingHere]);
+  }, [load, inSearch, copyingHere, target.id, path]);
   const activity = `${target.filesDone}|${target.filesFailed}|${target.filesCancelled}|${target.filesSkipped}|${target.filesTotal}|${target.current?.name ?? ''}`;
   const lastActivity = useRef(activity);
   useEffect(() => {
@@ -369,7 +387,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
                     </div>
                   </td>
                   <td><EntryStateTag e={e} /></td>
-                  <td className="r">{e.isFolder ? '' : formatBytes(e.length)}</td>
+                  <td className="r">{e.isFolder ? <FolderInfo e={e} /> : formatBytes(e.length)}</td>
                   <td className="r mute">{dateText(e.modified)}</td>
                 </tr>
               ))}

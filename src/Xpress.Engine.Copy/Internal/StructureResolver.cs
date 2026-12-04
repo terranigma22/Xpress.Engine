@@ -5,7 +5,7 @@ namespace Xpress.Engine.Copy.Internal;
 /// suite (<c>FileMetadata._GetPathToWrite</c>): lo tirado se trata igual sea fichero o carpeta.
 /// Ejemplo, tirando <c>E:\Peliculas\Accion\Saga</c> (con <c>2001\x.mkv</c>):
 ///   Estructura → Peliculas\Accion\Saga\2001\x.mkv · Carpetas → Saga\2001\x.mkv · Ficheros → x.mkv
-///   Personalizada → Xpress_Suite\Saga\2001\x.mkv · Sin estructura → Saga\2001\x.mkv
+///   Personalizada → Xpress_Copy\Saga\2001\x.mkv · Sin estructura → Saga\2001\x.mkv
 ///   Carpeta superior → Accion\Saga\2001\x.mkv
 /// </summary>
 internal static class StructureResolver
