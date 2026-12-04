@@ -51,33 +51,29 @@ jobs:
             rid: win-x64
             triple: x86_64-pc-windows-msvc
             exe: .exe
-            artifact: Xpress-Copy-Windows
             bundles: |
-              nsis/*.exe
-              msi/*.msi
+              Xpress-Copy-Windows-exe|nsis/*.exe
+              Xpress-Copy-Windows-msi|msi/*.msi
           - name: macOS Apple Silicon
             os: macos-latest
             rid: osx-arm64
             triple: aarch64-apple-darwin
-            artifact: Xpress-Copy-macOS-AppleSilicon
-            bundles: dmg/*.dmg
+            bundles: Xpress-Copy-macOS-AppleSilicon-dmg|dmg/*.dmg
           # Intel se compila en el mismo Mac (Apple Silicon) para x86_64: .NET y Rust lo hacen sin un Mac Intel.
           - name: macOS Intel
             os: macos-latest
             rid: osx-x64
             triple: x86_64-apple-darwin
-            artifact: Xpress-Copy-macOS-Intel
-            bundles: dmg/*.dmg
+            bundles: Xpress-Copy-macOS-Intel-dmg|dmg/*.dmg
           # 22.04: el AppImage y el .deb funcionan también en distribuciones algo más viejas.
           - name: Linux
             os: ubuntu-22.04
             rid: linux-x64
             triple: x86_64-unknown-linux-gnu
-            artifact: Xpress-Copy-Linux
             bundles: |
-              deb/*.deb
-              rpm/*.rpm
-              appimage/*.AppImage
+              Xpress-Copy-Linux-deb|deb/*.deb
+              Xpress-Copy-Linux-rpm|rpm/*.rpm
+              Xpress-Copy-Linux-AppImage|appimage/*.AppImage
     defaults:
       run:
         shell: bash
@@ -118,20 +114,35 @@ jobs:
           npm ci
           npx tauri build --target ${{ matrix.triple }} --config '{"bundle":{"externalBin":["binaries/xpress-engine-server"]}}'
 
+      # Cada instalador en su propia descarga («Nombre|ruta» en bundles): quien baja el .msi no se lleva el .exe.
       - name: Rutas de lo generado
         id: out
         run: |
-          {
-            echo "paths<<EOF"
-            while IFS= read -r b; do
-              [ -n "$b" ] && echo "samples/Xpress.Engine.Desktop/app/src-tauri/target/${{ matrix.triple }}/release/bundle/$b"
-            done <<< "${{ matrix.bundles }}"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          i=0
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            i=$((i+1))
+            echo "name$i=${line%%|*}" >> "$GITHUB_OUTPUT"
+            echo "path$i=samples/Xpress.Engine.Desktop/app/src-tauri/target/${{ matrix.triple }}/release/bundle/${line#*|}" >> "$GITHUB_OUTPUT"
+          done <<< "${{ matrix.bundles }}"
 
-      - name: Subir el instalador
+      - name: Subir ${{ steps.out.outputs.name1 }}
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ steps.out.outputs.paths }}
+          name: ${{ steps.out.outputs.name1 }}
+          path: ${{ steps.out.outputs.path1 }}
+          if-no-files-found: error
+      - name: Subir ${{ steps.out.outputs.name2 }}
+        if: steps.out.outputs.name2 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.out.outputs.name2 }}
+          path: ${{ steps.out.outputs.path2 }}
+          if-no-files-found: error
+      - name: Subir ${{ steps.out.outputs.name3 }}
+        if: steps.out.outputs.name3 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.out.outputs.name3 }}
+          path: ${{ steps.out.outputs.path3 }}
           if-no-files-found: error

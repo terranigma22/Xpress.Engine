@@ -270,8 +270,11 @@ export default function App() {
   const allPaused = chosen.length > 0 && chosen.every(t => t.isPaused);
   const paused = snapshot?.paused ?? false;
   const maxPriority = 5;   // el servidor no deja pasar de aquí
-  const canRaise = chosen.some(t => t.priority < maxPriority);
-  const scope = chosen.length === 0 ? 'todo' : chosen.length === 1 ? deviceName(chosen[0]) : `${chosen.length} seleccionados`;
+  // Los botones del pie actúan sobre lo seleccionado; dentro del explorador, sobre ese dispositivo.
+  const footSelection = page === 'targets' && explored ? [explored.id] : selection;
+  const footChosen = targets.filter(t => footSelection.includes(t.id));
+  const canRaise = footChosen.some(t => t.priority < maxPriority);
+  const scope = footChosen.length === 0 ? 'todo' : footChosen.length === 1 ? deviceName(footChosen[0]) : `${footChosen.length} seleccionados`;
 
   const viewProps: ViewProps = {
     targets: visible, selection, dropIds,
@@ -367,12 +370,12 @@ export default function App() {
             <button className={`ib${paused ? ' paused' : ''}`} aria-pressed={paused} aria-label={paused ? 'Continuar todo' : 'Pausar todo'}
               data-tip={paused ? 'Continuar todo\n(los pausados a mano siguen en pausa)' : 'Pausar todo el trabajo'} data-tip-up=""
               onClick={() => (paused ? api.resume() : api.pause()).catch(fail)}><Icon name={paused ? 'play' : 'pause'} size={15} /></button>
-            <button className="ib" disabled={!canRaise} data-tip={!chosen.length ? 'Subir prioridad (selecciona antes)' : !canRaise ? `Prioridad al máximo (${maxPriority})` : `Subir prioridad: ${scope}\nSu lector lo atiende antes (clic derecho para bajarla o quitarla)`} data-tip-up=""
-              aria-label="Subir prioridad" onClick={() => act(chosen.filter(t => t.priority < maxPriority).map(t => t.id), 'priority')}><Icon name="up" size={15} /></button>
-            <button className="ib danger" disabled={!chosen.length} data-tip={chosen.length ? `Cancelar lo pendiente: ${scope}` : 'Cancelar (selecciona antes)'} data-tip-up=""
-              aria-label="Cancelar" onClick={() => act(selection, 'cancel')}><Icon name="x" size={15} /></button>
-            <CloneButton targets={targets} selection={selection} open={cloneOpen} onOpen={setCloneOpen}
-              onClone={from => api.clone(from, selection).catch(fail)} />
+            <button className="ib" disabled={!canRaise} data-tip={!footChosen.length ? 'Subir prioridad (selecciona antes)' : !canRaise ? `Prioridad al máximo (${maxPriority})` : `Subir prioridad: ${scope}\nSu lector lo atiende antes (clic derecho para bajarla o quitarla)`} data-tip-up=""
+              aria-label="Subir prioridad" onClick={() => act(footChosen.filter(t => t.priority < maxPriority).map(t => t.id), 'priority')}><Icon name="up" size={15} /></button>
+            <button className="ib danger" disabled={!footChosen.length} data-tip={footChosen.length ? `Cancelar lo pendiente: ${scope}` : 'Cancelar (selecciona antes)'} data-tip-up=""
+              aria-label="Cancelar" onClick={() => act(footSelection, 'cancel')}><Icon name="x" size={15} /></button>
+            <CloneButton targets={targets} selection={footSelection} open={cloneOpen} onOpen={setCloneOpen}
+              onClone={from => api.clone(from, footSelection).catch(fail)} />
             <span className="grow" />
             <StructureButtons settings={settings} onChange={(key, mode) => saveSettings({ [key]: mode })} />
           </div>
@@ -382,7 +385,7 @@ export default function App() {
       {menu && chosen.length > 0 && (
         <div className="menu" style={{ left: menu.x, top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
           <button role="menuitem" onClick={() => act(selection, allPaused ? 'resume' : 'pause')}><Icon name={allPaused ? 'play' : 'pause'} size={13} />{allPaused ? 'Continuar' : 'Pausar'}</button>
-          {canRaise && <button role="menuitem" onClick={() => act(chosen.filter(t => t.priority < maxPriority).map(t => t.id), 'priority')}><Icon name="up" size={13} />Subir prioridad</button>}
+          {chosen.some(t => t.priority < maxPriority) && <button role="menuitem" onClick={() => act(chosen.filter(t => t.priority < maxPriority).map(t => t.id), 'priority')}><Icon name="up" size={13} />Subir prioridad</button>}
           {chosen.some(t => t.priority > 0) && <>
             <button role="menuitem" onClick={() => act(chosen.filter(t => t.priority > 0).map(t => t.id), 'priorityDown')}><Icon name="down" size={13} />Bajar prioridad</button>
             <button role="menuitem" onClick={() => act(chosen.filter(t => t.priority > 0).map(t => t.id), 'unpriority')}><Icon name="x" size={13} />Quitar prioridad</button>

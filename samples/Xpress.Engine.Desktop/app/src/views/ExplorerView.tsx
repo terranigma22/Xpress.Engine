@@ -136,13 +136,23 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
   }, [target.id, target.isConnected, path, go, fail]);
 
   useEffect(() => { load(); box.current?.focus(); }, [load]);
-  // Mientras se mira, se refresca: el estado de cada fichero cambia con la copia. Buscando, no:
+  // Mientras se mira, se refresca sin recorrer el dispositivo a lo tonto (una memoria lenta lo nota):
+  // cada segundo solo si aquí dentro se está copiando algo (para el %); si no, cuando el destino
+  // entrega, falla o cancela un fichero, y cada 5 s por lo que cambie fuera de la app. Buscando, no:
   // los resultados se quedan quietos hasta que cambie lo buscado.
+  const copyingHere = !!listing?.entries.some(e => e.state === 'copying');
   useEffect(() => {
     if (inSearch) return;
-    const id = setInterval(load, 1000);
+    const id = setInterval(load, copyingHere ? 1000 : 5000);
     return () => clearInterval(id);
-  }, [load, inSearch]);
+  }, [load, inSearch, copyingHere]);
+  const activity = `${target.filesDone}|${target.filesFailed}|${target.filesCancelled}|${target.filesSkipped}|${target.filesTotal}|${target.current?.name ?? ''}`;
+  const lastActivity = useRef(activity);
+  useEffect(() => {
+    if (lastActivity.current === activity) return;
+    lastActivity.current = activity;
+    if (!inSearch) load();
+  }, [activity, inSearch, load]);
 
   // Se busca 300 ms después de dejar de escribir; lo que ya no hace falta se corta en el servidor.
   useEffect(() => {
