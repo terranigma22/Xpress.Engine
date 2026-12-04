@@ -137,7 +137,6 @@ button.chip:hover{border-color:var(--accent)}
 [data-id]{cursor:default}
 [data-id]:hover{background:color-mix(in srgb,var(--ink) 3%,transparent)}
 [data-id].sel{background:var(--sel)}
-[data-id].drop{box-shadow:inset 0 0 0 2px var(--accent)}
 .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .now{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .now.acc{color:var(--accent);font-weight:600}
@@ -394,9 +393,8 @@ button.folder:hover{border-color:var(--accent)}
 .efoot .deleting{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--bad)}
 .efoot .deleting .track{display:block;width:120px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--bad) 18%,transparent);overflow:hidden}
 .efoot .deleting .track i{display:block;height:100%;background:var(--bad)}
-.list.dropin{box-shadow:inset 0 0 0 2px var(--accent)}
-.etable tr.dropon{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent)}
-.etable tr.dropon .ename .ic,.etable tr.dropon .ename svg{color:var(--accent)}
+.ename > .eicon{flex:none;display:inline-flex;color:var(--mute);border-radius:4px}
+.etable tr.dropon .eicon,.etable tr.dropon .ename > span[data-folder]{background:var(--accent-soft);color:var(--accent);border-radius:4px;box-shadow:0 0 0 3px var(--accent-soft)}
 .dicon{border-radius:7px;width:30px;height:30px}
 .dicon:hover{background:var(--side)}
 

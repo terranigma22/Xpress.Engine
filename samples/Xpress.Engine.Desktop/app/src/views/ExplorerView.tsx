@@ -394,7 +394,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
         <main className="list"><div className="blank"><Icon name="unplug" size={22} /><b>Dispositivo desconectado</b>
           <button className="link" style={{ pointerEvents: 'auto' }} onClick={onBack}>Volver a los destinos</button></div></main>
       ) : (
-        <main ref={listRef} onMouseDown={marquee.onMouseDown} className={`list${dropping && !dropFolder ? ' dropin' : ''}`} onClick={e => e.target === e.currentTarget && setSelection([])} onContextMenu={e => menuAt(e, false)}>
+        <main ref={listRef} onMouseDown={marquee.onMouseDown} className="list" onClick={e => e.target === e.currentTarget && setSelection([])} onContextMenu={e => menuAt(e, false)}>
           <Marquee box={marquee.box} />
           <table className="etable" aria-label={`Contenido de ${crumbs[crumbs.length - 1] ?? deviceName(target)}`} aria-multiselectable="true">
             <colgroup><col /><col className="c-state" /><col className="c-size" /><col className="c-date" /></colgroup>
@@ -409,20 +409,24 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
             </tr></thead>
             <tbody>
               {entries.map(e => (
-                <tr key={e.path} data-path={e.path} data-folder={e.isFolder ? e.path : undefined} aria-selected={selection.includes(e.path)}
+                <tr key={e.path} data-path={e.path} aria-selected={selection.includes(e.path)}
                   className={`${selection.includes(e.path) ? 'sel' : ''}${dropping && dropFolder === e.path ? ' dropon' : ''}`}
                   onClick={ev => select(e, ev)} onDoubleClick={() => open(e)}
                   onContextMenu={ev => { if (!selection.includes(e.path)) { setSelection([e.path]); setAnchor(e.path); } menuAt(ev, true); }}>
                   <td>
                     <div className="ename">
-                      <Icon name={e.isFolder ? 'folder' : 'file'} size={16} />
+                      {/* Soltar dentro de una carpeta: solo encima de su icono o su nombre (como el Finder);
+                          en el resto de la fila se suelta en la carpeta abierta. */}
+                      {e.isFolder
+                        ? <span className="eicon" data-folder={e.path}><Icon name="folder" size={16} /></span>
+                        : <Icon name="file" size={16} />}
                       {renaming === e.path
                         ? <input autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} autoFocus defaultValue={e.name} aria-label="Nombre nuevo"
                             onFocus={ev => { const dot = e.isFolder ? -1 : e.name.lastIndexOf('.'); ev.currentTarget.setSelectionRange(0, dot > 0 ? dot : e.name.length); }}
                             onClick={ev => ev.stopPropagation()} onDoubleClick={ev => ev.stopPropagation()}
                             onKeyDown={ev => { ev.stopPropagation(); if (ev.key === 'Enter') rename(e, ev.currentTarget.value); if (ev.key === 'Escape') { editing.current = null; setRenaming(null); box.current?.focus(); } }}
                             onBlur={ev => rename(e, ev.currentTarget.value)} />
-                        : <span className={e.state === 'queued' ? 'mute' : ''}>{e.name}</span>}
+                        : <span className={e.state === 'queued' ? 'mute' : ''} data-folder={e.isFolder ? e.path : undefined}>{e.name}</span>}
                       {inSearch && renaming !== e.path && (
                         <button className="eparent" data-tip={`Ir a su carpeta (${isWindows ? 'Ctrl+R' : '⌘R'})`} aria-label={`Ir a la carpeta de ${e.name}`}
                           onClick={ev => { ev.stopPropagation(); showInFolder(e); }} onDoubleClick={ev => ev.stopPropagation()}>
