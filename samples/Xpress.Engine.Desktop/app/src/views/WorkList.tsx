@@ -1,0 +1,162 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { api, formatBytes, type TargetView, type WorkItem, type WorkState } from '../api';
+import { Confirm } from '../Confirm';
+import { FileRing } from '../FileRing';
+import { Icon } from '../icons';
+import { deviceName } from '../model';
+
+const filters: { key: WorkState | 'all'; label: string }[] = [
+  { key: 'all', label: 'Todo' },
+  { key: 'queued', label: 'Por copiar' },
+  { key: 'copying', label: 'Copiando' },
+  { key: 'done', label: 'Copiado' },
+  { key: 'failed', label: 'Con error' },
+  { key: 'cancelled', label: 'Cancelado' },
+];
+
+/** Cuántas filas se pintan como mucho (una sesión larga entrega miles). */
+const maxRows = 3000;
+
+function StateCell({ w }: { w: WorkItem }) {
+  switch (w.state) {
+    case 'copying': {
+      const pct = w.length > 0 ? (100 * w.written) / w.length : 0;
+      return <span className="estate acc"><FileRing percent={pct} label={`Copiando ${w.path}`} /><b>{Math.floor(pct)}%</b></span>;
+    }
+    case 'queued': return w.first
+      ? <span className="estate acc" data-tip="Se copia antes que lo demás"><Icon name="up" size={13} />Primero</span>
+      : <span className="estate mute">Por copiar</span>;
+    case 'done': return <span className="estate ok"><Icon name="check" size={13} />Copiado</span>;
+    case 'failed': return <span className="estate bad" data-tip={w.reason ?? undefined}><Icon name="alert" size={13} />Error</span>;
+    default: return <span className="estate mute"><Icon name="x" size={13} />Cancelado</span>;
+  }
+}
+
+/**
+ * La lista de trabajo del destino, en el explorador: lo que copia, lo que espera (en el orden en que se
+ * copiará), lo fallido, lo cancelado y lo entregado. Se cancela un fichero o se pide copiarlo primero.
+ */
+export function WorkList({ target, tabs, onBack, fail }: {
+  target: TargetView;
+  /** Las pestañas del explorador (Explorar | Lista de trabajo). */
+  tabs: ReactNode;
+  onBack: () => void;
+  fail: (e: unknown) => void;
+}) {
+  const [items, setItems] = useState<WorkItem[]>();
+  const [filter, setFilter] = useState<WorkState | 'all'>('all');
+  const [selection, setSelection] = useState<string[]>([]);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [askCancel, setAskCancel] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  // Cada segundo mientras se mira (el orden y el % cambian); para lo que ya acabó basta.
+  useEffect(() => {
+    let alive = true;
+    api.work(target.id).then(w => { if (alive) setItems(w); }).catch(() => { /* la siguiente vez */ });
+    const id = setTimeout(() => setTick(t => t + 1), 1000);
+    return () => { alive = false; clearTimeout(id); };
+  }, [target.id, tick]);
+  useEffect(() => {
+    const close = () => setMenu(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, []);
+
+  const keyOf = (w: WorkItem, i: number) => (w.id > 0 ? `#${w.id}` : `${w.state}|${w.path}|${i}`);
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: items?.length ?? 0 };
+    for (const w of items ?? []) c[w.state] = (c[w.state] ?? 0) + 1;
+    return c;
+  }, [items]);
+  const shown = useMemo(() => (items ?? []).map((w, i) => ({ w, key: keyOf(w, i) }))
+    .filter(x => filter === 'all' || x.w.state === filter), [items, filter]);
+  const chosen = shown.filter(x => selection.includes(x.key)).map(x => x.w);
+  const canFirst = chosen.filter(w => w.state === 'queued' && w.id > 0);
+  const canCancel = chosen.filter(w => (w.state === 'queued' || w.state === 'copying') && w.id > 0);
+  const pendingBytes = (items ?? []).filter(w => w.state === 'queued' || w.state === 'copying').reduce((n, w) => n + w.length - w.written, 0);
+
+  const select = (key: string, ev: React.MouseEvent) => {
+    if (ev.metaKey || ev.ctrlKey) setSelection(s => (s.includes(key) ? s.filter(k => k !== key) : [...s, key]));
+    else if (ev.shiftKey && selection.length) {
+      const keys = shown.map(x => x.key);
+      const a = keys.indexOf(selection[selection.length - 1]);
+      const b = keys.indexOf(key);
+      setSelection(keys.slice(Math.min(a, b), Math.max(a, b) + 1));
+    } else setSelection([key]);
+  };
+  const first = () => {
+    setMenu(null);
+    api.firstWork(target.id, canFirst.map(w => w.id)).then(() => setTick(t => t + 1)).catch(fail);
+  };
+  const cancel = () => {
+    setAskCancel(false);
+    api.cancelWork(target.id, canCancel.map(w => w.id)).then(() => { setSelection([]); setTick(t => t + 1); }).catch(fail);
+  };
+
+  return <>
+    <header className="counters ehead">
+      <button className="ib" data-tip="Volver a los destinos" aria-label="Volver" onClick={onBack}><Icon name="back" size={15} /></button>
+      {tabs}
+      <div className="seg wfilter" role="radiogroup" aria-label="Qué mostrar">
+        {filters.map(f => (
+          <button key={f.key} role="radio" aria-checked={filter === f.key} className={filter === f.key ? 'on' : ''}
+            onClick={() => { setFilter(f.key); setSelection([]); }}>
+            {f.label}<small>{(counts[f.key] ?? 0).toLocaleString('es')}</small>
+          </button>
+        ))}
+      </div>
+      <span className="grow" />
+      <button className="ib" data-tip="Copiar primero lo seleccionado" aria-label="Copiar primero" disabled={!canFirst.length} onClick={first}><Icon name="up" size={15} /></button>
+      <button className="ib danger" data-tip="Cancelar lo seleccionado" aria-label="Cancelar" disabled={!canCancel.length} onClick={() => setAskCancel(true)}><Icon name="x" size={15} /></button>
+    </header>
+
+    <main className="list" onClick={e => e.target === e.currentTarget && setSelection([])}>
+      {items && (
+        <table className="etable wtable" aria-label={`Lista de trabajo de ${deviceName(target)}`} aria-multiselectable="true">
+          <colgroup><col /><col className="c-state" /><col className="c-size" /></colgroup>
+          <thead><tr><th>Fichero</th><th>Estado</th><th className="r">Tamaño</th></tr></thead>
+          <tbody>
+            {shown.slice(0, maxRows).map(({ w, key }) => (
+              <tr key={key} aria-selected={selection.includes(key)} className={selection.includes(key) ? 'sel' : ''}
+                onClick={ev => select(key, ev)}
+                onContextMenu={ev => {
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  if (!selection.includes(key)) setSelection([key]);
+                  setMenu({ x: Math.min(ev.clientX, window.innerWidth - 220), y: Math.min(ev.clientY, window.innerHeight - 120) });
+                }}>
+                <td><div className="ename"><Icon name="file" size={16} /><span className={w.state === 'queued' ? 'mute' : ''} data-tip={w.path}>{w.path}</span></div></td>
+                <td><StateCell w={w} /></td>
+                <td className="r">{formatBytes(w.length)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {items && shown.length === 0 && (
+        <div className="blank"><Icon name="list" size={22} /><b>Nada aquí</b><span>{filter === 'all' ? 'A este dispositivo no se le ha tirado nada en esta sesión.' : 'Ningún fichero en este estado.'}</span></div>
+      )}
+    </main>
+
+    <div className="efoot">
+      <span>{shown.length.toLocaleString('es')} fichero{shown.length === 1 ? '' : 's'}{shown.length > maxRows ? ` (se muestran ${maxRows.toLocaleString('es')})` : ''}</span>
+      {pendingBytes > 0 && <span>Queda {formatBytes(pendingBytes)}</span>}
+      {chosen.length > 0 && <span>{chosen.length} seleccionado{chosen.length === 1 ? '' : 's'}</span>}
+    </div>
+
+    {menu && (
+      <div className="menu" style={{ left: menu.x, top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
+        <button role="menuitem" disabled={!canFirst.length} onClick={first}><Icon name="up" size={13} />Copiar primero{canFirst.length > 1 ? ` (${canFirst.length})` : ''}</button>
+        <hr />
+        <button role="menuitem" className="danger" disabled={!canCancel.length} onClick={() => { setMenu(null); setAskCancel(true); }}>
+          <Icon name="x" size={13} />Cancelar{canCancel.length > 1 ? ` (${canCancel.length})` : ''}</button>
+      </div>
+    )}
+    {askCancel && (
+      <Confirm text={`Se cancela${canCancel.length === 1 ? '' : 'n'} ${canCancel.length} fichero${canCancel.length === 1 ? '' : 's'} de ${deviceName(target)}`}
+        detail="No se copiarán a este dispositivo. Lo ya copiado se queda."
+        yes="Cancelar" onYes={cancel} onNo={() => setAskCancel(false)} />
+    )}
+  </>;
+}

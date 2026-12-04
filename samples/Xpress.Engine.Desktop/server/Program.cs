@@ -292,6 +292,41 @@ app.MapPost("/api/targets/{id:int}/rename", (int id, ExplorerRequest request) =>
         feed.Note($"{NameOf(t.Root)}: renombrado {request.Path} → {Path.GetFileName(to)}", "acc");
         return Results.Ok(new { path = to });
     }));
+// Lista de trabajo de un destino: lo que copia, lo que espera (en orden), lo fallido, lo cancelado y lo entregado.
+app.MapGet("/api/targets/{id:int}/work", (int id) =>
+    Explore(id, t => Results.Ok(t.GetWork().Select(w => new
+    {
+        w.Id,
+        w.Path,
+        w.Length,
+        State = w.State switch
+        {
+            WorkState.Queued => "queued",
+            WorkState.Copying => "copying",
+            WorkState.Done => "done",
+            WorkState.Failed => "failed",
+            _ => "cancelled",
+        },
+        w.Written,
+        w.First,
+        w.Reason,
+    }))));
+app.MapPost("/api/targets/{id:int}/work/cancel", (int id, WorkRequest request) =>
+    Explore(id, t =>
+    {
+        var n = request.Ids.Count(t.CancelFile);
+        if (n > 0) feed.Note($"{NameOf(t.Root)}: {n} fichero{(n == 1 ? "" : "s")} cancelado{(n == 1 ? "" : "s")} desde la lista", "warn");
+        return Results.Ok(new { cancelled = n });
+    }));
+app.MapPost("/api/targets/{id:int}/work/first", (int id, WorkRequest request) =>
+    Explore(id, t =>
+    {
+        // En el orden en que se eligieron: el primero de la selección se copia primero.
+        var n = request.Ids.Count(t.CopyFirst);
+        if (n > 0) feed.Note($"{NameOf(t.Root)}: {n} fichero{(n == 1 ? "" : "s")} se copia{(n == 1 ? "" : "n")} primero", "acc");
+        return Results.Ok(new { first = n });
+    }));
+
 // Borrar. En un dispositivo lento tarda: si no acaba enseguida, sigue en segundo plano con su progreso
 // en la foto del destino («deleting») y el resultado llega al feed.
 app.MapPost("/api/targets/{id:int}/delete", async (int id, ExplorerRequest request) =>
@@ -986,6 +1021,7 @@ internal sealed record SwitchReaderRequest(string Root, string To);
 internal sealed record ReaderParallelRequest(string Root, int Value);
 internal sealed record ReaderHelperRequest(string Root, string Folder);
 internal sealed record ReaderRequest(string Root);
+internal sealed record WorkRequest(long[] Ids);
 
 /// <summary>Un borrado en curso: lo último que contó el engine.</summary>
 internal sealed class DeleteJob : IProgress<DeleteProgress>

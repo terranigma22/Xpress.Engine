@@ -241,6 +241,20 @@ export interface FolderListing {
 }
 export interface SearchResult { truncated: boolean; entries: BrowseEntry[] }
 
+/** Un fichero de la lista de trabajo de un destino (GET /api/targets/{id}/work). */
+export type WorkState = 'queued' | 'copying' | 'done' | 'failed' | 'cancelled';
+export interface WorkItem {
+  /** La transferencia (para cancelarla o adelantarla); 0 si ya terminó. */
+  id: number;
+  path: string;
+  length: number;
+  state: WorkState;
+  written: number;
+  /** Se pidió copiarlo primero. */
+  first: boolean;
+  reason?: string | null;
+}
+
 /** Lo hecho hoy (GET /api/today). Fechas en UTC. */
 export interface DayView {
   date: string;
@@ -291,6 +305,11 @@ export const api = {
     call<{ path: string }>(`/targets/${id}/folder`, { method: 'POST', body: JSON.stringify({ path, name }) }),
   rename: (id: number, path: string, name: string) =>
     call<{ path: string }>(`/targets/${id}/rename`, { method: 'POST', body: JSON.stringify({ path, name }) }),
+  work: (id: number) => call<WorkItem[]>(`/targets/${id}/work`),
+  cancelWork: (id: number, ids: number[]) =>
+    call<{ cancelled: number }>(`/targets/${id}/work/cancel`, { method: 'POST', body: JSON.stringify({ ids }) }),
+  firstWork: (id: number, ids: number[]) =>
+    call<{ first: number }>(`/targets/${id}/work/first`, { method: 'POST', body: JSON.stringify({ ids }) }),
   deleteEntries: (id: number, paths: string[]) =>
     call<{ files: number; bytes: number; running: boolean; failed: { path: string; reason: string }[] }>(`/targets/${id}/delete`, { method: 'POST', body: JSON.stringify({ paths }) }),
   pause: () => call<void>('/pause', { method: 'POST' }),

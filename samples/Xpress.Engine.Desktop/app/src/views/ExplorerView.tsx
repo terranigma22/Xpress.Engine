@@ -7,6 +7,7 @@ import { useMarquee } from '../useMarquee';
 import { Marquee } from '../Marquee';
 import { deviceIcon, deviceName } from '../model';
 import { isWindows, revealTip, systemExplorer } from '../platform';
+import { WorkList } from './WorkList';
 
 const newFolderKeys = isWindows ? 'F7 o Ctrl+Mayús+N' : '⇧⌘N';
 const deleteKeys = isWindows ? 'Supr' : '⌘⌫';
@@ -103,6 +104,8 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
   /** El dispositivo deja borrar (se elige en Dispositivos). */
   canDelete: boolean;
 }) {
+  // Pestañas: explorar el dispositivo o su lista de trabajo (lo que el copiador tiene para él).
+  const [tab, setTab] = useState<'explore' | 'work'>('explore');
   const [listing, setListing] = useState<FolderListing | undefined>(() => seen.get(seenKey(target.id, target.root, path)));
   const [selection, setSelection] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string>();
@@ -287,6 +290,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
   // Teclado del explorador, como el Copier y el Finder. Va en la ventana, no en el foco: al cerrarse
   // un menú o una confirmación el foco se pierde, y las teclas tienen que seguir funcionando.
   const onKey = (ev: KeyboardEvent) => {
+    if (tab !== 'explore') return;   // la lista de trabajo no usa las teclas del explorador
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes((ev.target as HTMLElement).tagName)) return;
     if (askDelete || document.querySelector('.modal')) return;   // la confirmación tiene sus teclas
     const at = entries.findIndex(e => e.path === (selection[selection.length - 1] ?? ''));
@@ -333,11 +337,25 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
     setMenu({ x: Math.min(ev.clientX, window.innerWidth - 220), y: Math.max(4, Math.min(ev.clientY, window.innerHeight - 220)), row });
   };
 
+  const tabs = (
+    <div className="seg etabs" role="tablist" aria-label="Vista del dispositivo">
+      <button role="tab" aria-selected={tab === 'explore'} className={tab === 'explore' ? 'on' : ''} onClick={() => setTab('explore')}><Icon name="folder" size={13} />Explorar</button>
+      <button role="tab" aria-selected={tab === 'work'} className={tab === 'work' ? 'on' : ''} onClick={() => setTab('work')}><Icon name="list" size={13} />Lista de trabajo</button>
+    </div>
+  );
+  if (tab === 'work') return (
+    <div className="explorer" ref={box} tabIndex={-1}>
+      <div className="edevice">{device}</div>
+      <WorkList target={target} tabs={tabs} onBack={onBack} fail={fail} />
+    </div>
+  );
+
   return (
     <div className="explorer" ref={box} tabIndex={-1}>
       <div className="edevice">{device}</div>
       <header className="counters ehead">
         <button className="ib" data-tip={`${searchOpen || query ? 'Cerrar la búsqueda' : path ? 'Subir un nivel' : 'Volver a los destinos'} (${backKey})`} aria-label="Volver" onClick={up}><Icon name="back" size={15} /></button>
+        {tabs}
         {/* Abierta, la búsqueda ocupa el sitio de la ruta. */}
         {searchOpen || query ? (
           <div className="search open"><Icon name="search" size={13} />
