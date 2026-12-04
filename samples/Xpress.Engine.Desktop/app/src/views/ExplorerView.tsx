@@ -341,7 +341,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
   const tabs = (
     <nav className="etabbar" role="tablist" aria-label="Vista del dispositivo">
       <button role="tab" aria-selected={tab === 'explore'} className={tab === 'explore' ? 'on' : ''} onClick={() => setTab('explore')}><Icon name="folder" size={14} />Explorar</button>
-      <button role="tab" aria-selected={tab === 'work'} className={tab === 'work' ? 'on' : ''} onClick={() => setTab('work')}><Icon name="list" size={14} />Lista de trabajo</button>
+      <button role="tab" aria-selected={tab === 'work'} className={tab === 'work' ? 'on' : ''} onClick={() => setTab('work')}><Icon name="list" size={14} />Lista de trabajo<small className="tabcount">{(target.workCount ?? 0).toLocaleString('es')}</small></button>
     </nav>
   );
   if (tab === 'work') return (

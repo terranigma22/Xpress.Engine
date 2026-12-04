@@ -578,6 +578,8 @@ app.MapGet("/api/snapshot", () =>
         State = StateOf(t),
         t.IsPaused,
         t.IsConnected,
+        // Cuántos ficheros tiene su lista de trabajo (la pestaña del explorador lo enseña).
+        WorkCount = FindTarget(t.Id)?.WorkCount ?? 0,
         // Borrando en segundo plano: cuántos ficheros de cuántos.
         Deleting = deletes.TryGetValue(t.Id, out var del) && del.Last is { } dp ? new { dp.Files, dp.Total } : null,
         t.Priority,

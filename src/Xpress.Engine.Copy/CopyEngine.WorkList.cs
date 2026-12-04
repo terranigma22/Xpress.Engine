@@ -37,6 +37,16 @@ public sealed partial class CopyEngine
         }
     }
 
+    /// <summary>Cuántos ficheros tiene la lista de trabajo (lo mismo que <see cref="GetWork"/>, sin armarla).</summary>
+    internal int WorkCount(Target target)
+    {
+        lock (Sync)
+            return _transfers.Values.Count(t => t.Target == target && !t.IsTerminal && !t.IsCancelled)
+                + target.Failed.Count(f => !_transfers.ContainsKey(f.Id))
+                + target.CancelledLog.Count
+                + target.Delivered.Count;
+    }
+
     /// <summary>Su sitio en la cola de su lector (los aislados copian en ese orden).</summary>
     private int QueuePosition(Transfer t)
     {

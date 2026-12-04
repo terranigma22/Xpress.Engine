@@ -38,6 +38,7 @@ public sealed class WorkListTests
         Assert.Equal(2, after.Count(w => w.State == WorkState.Done));
         Assert.Equal(Path.Combine("Show", "e1.bin"), after.Single(w => w.State == WorkState.Cancelled).Path);
         Assert.DoesNotContain(after, w => w.State is WorkState.Queued or WorkState.Copying);
+        Assert.Equal(after.Count, target.WorkCount);
     }
 
     [Theory]

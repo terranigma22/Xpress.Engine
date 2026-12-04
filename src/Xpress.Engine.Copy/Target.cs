@@ -262,6 +262,9 @@ public sealed class Target
     /// </summary>
     public IReadOnlyList<WorkItem> GetWork() => _engine.GetWork(this);
 
+    /// <summary>Cuántos ficheros tiene su lista de trabajo (<see cref="GetWork"/>), sin armarla.</summary>
+    public int WorkCount => _engine.WorkCount(this);
+
     /// <summary>Cancela un fichero de la lista de trabajo. Devuelve si estaba vivo.</summary>
     public bool CancelFile(long transferId) => _engine.CancelFile(this, transferId);
 
