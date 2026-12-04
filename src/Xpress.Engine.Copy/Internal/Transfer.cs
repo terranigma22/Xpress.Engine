@@ -42,6 +42,13 @@ internal sealed class Transfer
     public bool Repeat { get; set; }
     public int Attempts { get; set; }
 
+    /// <summary>Se pidió copiarlo primero, y en qué orden se pidió. Bajo <see cref="CopyEngine.Sync"/>.</summary>
+    public bool First { get; set; }
+    public long FirstOrder { get; set; }
+
+    /// <summary>Por qué falló del todo (para la lista de trabajo). Bajo <see cref="CopyEngine.Sync"/>.</summary>
+    public string? FailReason { get; set; }
+
     /// <summary>Falló por un error que no es definitivo: se recopia solo si su dispositivo se desconecta o vuelve.</summary>
     public bool Transient { get; set; }
 

@@ -242,6 +242,9 @@ public sealed class Target
     /// cancelar no parezca «completado al 100 %») hasta que se le tire algo nuevo. Bajo Sync.
     /// </summary>
     internal int CancelledRecentFiles { get; set; }
+
+    /// <summary>Lo cancelado en la sesión (ruta y tamaño), lo último, para la lista de trabajo. Bajo Sync.</summary>
+    internal List<(string Path, long Length)> CancelledLog { get; } = [];
     internal long CancelledRecentBytes { get; set; }
 
     /// <summary>
@@ -252,6 +255,21 @@ public sealed class Target
     {
         lock (_engine.Sync) return [.. Delivered.Values];
     }
+
+    /// <summary>
+    /// La lista de trabajo de este destino: lo que copia, lo que espera (en el orden en que se copiará),
+    /// lo fallido, lo cancelado (lo último) y lo entregado en la sesión.
+    /// </summary>
+    public IReadOnlyList<WorkItem> GetWork() => _engine.GetWork(this);
+
+    /// <summary>Cancela un fichero de la lista de trabajo. Devuelve si estaba vivo.</summary>
+    public bool CancelFile(long transferId) => _engine.CancelFile(this, transferId);
+
+    /// <summary>
+    /// Copia primero un fichero que espera. Aislado: pasa al principio de su cola. Compartido: su lector
+    /// lo lee antes que lo demás en cuanto este destino tenga sitio. Devuelve si se pudo (no si ya se copia).
+    /// </summary>
+    public bool CopyFirst(long transferId) => _engine.CopyFirst(this, transferId);
 
     /// <summary>
     /// Bytes compartidos que este destino tiene esperando a ser escritos. Con su tope

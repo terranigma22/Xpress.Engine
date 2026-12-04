@@ -768,6 +768,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
             t.Target.FilesCancelled++;
             t.Target.CancelledRecentFiles++;
             t.Target.CancelledRecentBytes += t.File.Length;
+            var log = t.Target.CancelledLog;
+            log.Add((RelativeOf(t), t.File.Length));
+            if (log.Count > CancelledKept) log.RemoveAt(0);
             t.Job.Open--;
             Forget(t);
             _journalDirty = true;
@@ -1428,6 +1431,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     private void FailForGood(Transfer t, string reason, bool countAsOpen)
     {
         t.State = TransferState.Failed;
+        t.FailReason = reason;
         t.Target.FilesFailed++;
         t.Target.Failed.Add(t);
         if (countAsOpen) t.Job.Open--;

@@ -205,7 +205,7 @@ internal sealed class SharedReader
     }
 
     /// <summary>
-    /// Elige el próximo fichero: el del destino con más prioridad, luego el que va a más destinos,
+    /// Elige el próximo fichero: lo pedido primero, luego el del destino con más prioridad, luego el que va a más destinos,
     /// luego el más antiguo. Solo cuenta para destinos no pausados y que tienen sitio en su RAM
     /// compartida; los demás lo recibirán después (el fichero se vuelve a leer para ellos).
     /// </summary>
@@ -230,7 +230,10 @@ internal sealed class SharedReader
         var group = ready
             .Where(t => leaders.Contains(t.File.FullPath) && t.Target.SharedQueued < _engine.SharedRamWithExtraOf(t.Target))
             .GroupBy(t => t.File.FullPath, StringComparer.Ordinal)
-            .OrderByDescending(g => g.Max(t => t.Target.Priority))
+            // Lo que se pidió copiar primero (lista de trabajo), en el orden en que se pidió.
+            .OrderByDescending(g => g.Any(t => t.First))
+            .ThenBy(g => g.Where(t => t.First).Select(t => t.FirstOrder).DefaultIfEmpty(long.MaxValue).Min())
+            .ThenByDescending(g => g.Max(t => t.Target.Priority))
             .ThenByDescending(g => g.Count() == ready.Count(t => t.File.FullPath == g.Key))   // entran todos sus destinos
             .ThenByDescending(g => g.Count())
             .ThenBy(g => g.Min(t => t.Id))
