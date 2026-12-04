@@ -250,8 +250,9 @@ internal sealed class DeviceIndex
         var names = now.Select(e => e.Name).ToHashSet(Planner.PathComparer);
         var appeared = now.Where(e => !e.IsFolder && !before.Any(b => Planner.PathComparer.Equals(b.Name, e.Name))).ToList();
         var foldersIn = now.Where(e => e.IsFolder && !before.Any(b => Planner.PathComparer.Equals(b.Name, e.Name))).ToList();
-        var newFolders = foldersIn.Count;
         var foldersGone = before.Count(e => e.IsFolder && !names.Contains(e.Name));
+        var renamedFolders = RenamedFolders(rel, before.Where(e => e.IsFolder && !names.Contains(e.Name)).Select(e => e.Name).ToList(),
+            foldersIn.Select(e => e.Name).ToList());
         foreach (var e in before)
         {
             if (names.Contains(e.Name)) continue;
@@ -259,9 +260,8 @@ internal sealed class DeviceIndex
             if (Expected(path)) continue;   // lo está borrando o moviendo el engine
             if (e.IsFolder)
             {
-                // Renombrada en la misma carpeta: aparece otra carpeta nueva. Lo de dentro no se borró.
-                if (newFolders > 0) newFolders--;
-                else FilesUnder(path, gone);
+                // Renombrada en la misma carpeta: es otra carpeta nueva. Lo de dentro no se borró.
+                if (!renamedFolders.Contains(e.Name)) FilesUnder(path, gone);
                 foreach (var key in _folders.Keys.Where(k => Planner.PathComparer.Equals(k, path) || k.StartsWith(path + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList())
                     _folders.Remove(key);
                 continue;
@@ -367,6 +367,44 @@ internal sealed class DeviceIndex
             if (e.IsFolder) FilesUnder(path, into, depth + 1);
             else if (!e.Name.EndsWith(FileWriter.PartialExtension, StringComparison.OrdinalIgnoreCase)) into.Add((path, e.Length));
         }
+    }
+
+    /// <summary>
+    /// Bajo el candado. De las carpetas que ya no están en <paramref name="rel"/>, cuáles se renombraron a
+    /// una de las nuevas. Se emparejan por contenido (la nueva tiene algo de lo que se conocía de la
+    /// vieja); si de una no se conocía nada, se empareja con una nueva que sobre. Así, si en la misma
+    /// relectura se borra una carpeta y se renombra otra, no se toma la borrada por la renombrada.
+    /// </summary>
+    private HashSet<string> RenamedFolders(string rel, List<string> goneNames, List<string> newNames)
+    {
+        var renamed = new HashSet<string>(Planner.PathComparer);
+        if (goneNames.Count == 0 || newNames.Count == 0) return renamed;
+        var left = new List<string>(newNames);
+        var unknown = new List<string>();
+        Dictionary<string, HashSet<string>> contents = new(Planner.PathComparer);
+        HashSet<string> ContentOf(string name)
+        {
+            if (contents.TryGetValue(name, out var c)) return c;
+            try { c = ReadDisk(Full(Path.Combine(rel, name))).Select(e => e.Name).ToHashSet(Planner.PathComparer); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { c = []; }
+            return contents[name] = c;
+        }
+        foreach (var name in goneNames)
+        {
+            var known = _folders.TryGetValue(Path.Combine(rel, name), out var f) ? f.Entries.Select(e => e.Name).ToList() : [];
+            if (known.Count == 0) { unknown.Add(name); continue; }
+            var match = left.FirstOrDefault(n => known.Any(ContentOf(n).Contains));
+            if (match is null) continue;   // no está en ninguna nueva: se borró
+            left.Remove(match);
+            renamed.Add(name);
+        }
+        foreach (var name in unknown)
+        {
+            if (left.Count == 0) break;
+            left.RemoveAt(0);
+            renamed.Add(name);
+        }
+        return renamed;
     }
 
     private static bool Same(List<DiskEntry> a, List<DiskEntry> b) =>
