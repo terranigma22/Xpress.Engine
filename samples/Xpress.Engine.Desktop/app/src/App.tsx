@@ -5,6 +5,8 @@ import { Confirm } from './Confirm';
 import { FilterSelect } from './FilterSelect';
 import { StructureButtons } from './StructureButtons';
 import { ModeButton } from './ModeButton';
+import { CloneButton } from './CloneButton';
+import { ViewButton } from './ViewButton';
 import { Tooltip } from './Tooltip';
 import { categoryOf, deviceName, isEmptyFilter, matches, noFilter, structureOf, type DeviceFilter, type ViewKind, type ViewProps } from './model';
 import { CompactList } from './views/CompactList';
@@ -21,11 +23,6 @@ import { TodayView } from './views/TodayView';
 type Action = 'pause' | 'resume' | 'cancel' | 'priority' | 'retry';
 type Page = 'targets' | 'today' | 'log' | 'settings' | 'config';
 
-const views: { kind: ViewKind; icon: 'rows' | 'list' | 'grid'; label: string }[] = [
-  { kind: 'detailed', icon: 'rows', label: 'Detallada' },
-  { kind: 'compact', icon: 'list', label: 'Compacta' },
-  { kind: 'tiles', icon: 'grid', label: 'Casilleros' },
-];
 
 function usePoll<T>(load: () => Promise<T>, ms: number): [T | undefined, boolean] {
   const [value, setValue] = useState<T>();
@@ -60,6 +57,7 @@ export default function App() {
   // «Ficheros» forzado en la próxima tirada (el clic derecho del Copier). También vale tener Alt pulsada.
   const [onlyNext, setOnlyNext] = useState(false);
   const [mode, setMode] = useState<CopyMode>('copy');
+  const [cloneOpen, setCloneOpen] = useState(false);
   const modeRef = useRef<CopyMode>('copy');
   const [syncAsk, setSyncAsk] = useState<{ paths: string[]; ids?: number[]; only: boolean; mode: CopyMode; plans: SyncPreview[] } | null>(null);
   const onlyNextRef = useRef(false);
@@ -230,6 +228,7 @@ export default function App() {
   const newBad = page === 'log' ? 0 : Math.max(0, badCount - seenBad);
   const goTo = (p: Page) => { setPage(p); if (p === 'log') { setSeenBad(badCount); loadSessions(); } };
   const allPaused = chosen.length > 0 && chosen.every(t => t.isPaused);
+  const paused = snapshot?.paused ?? false;
   const scope = chosen.length === 0 ? 'todo' : chosen.length === 1 ? deviceName(chosen[0]) : `${chosen.length} seleccionados`;
 
   const viewProps: ViewProps = {
@@ -276,12 +275,7 @@ export default function App() {
                   <input autoFocus placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
                     onBlur={() => setSearching(false)} onKeyDown={e => e.key === 'Escape' && (setQuery(''), setSearching(false))} aria-label="Buscar destino" /></div>
               : <button className="ib" data-tip="Buscar" aria-label="Buscar" onClick={() => setSearching(true)}><Icon name="search" size={15} /></button>}
-            <div className="views" role="group" aria-label="Vista">
-              {views.map(v => (
-                <button key={v.kind} aria-pressed={view === v.kind} data-tip={v.label} data-tip-end="" aria-label={v.label}
-                  onClick={() => setView(v.kind)}><Icon name={v.icon} size={14} /></button>
-              ))}
-            </div>
+            <ViewButton value={view} onChange={setView} />
           </header>
 
           <main className="list" onClick={e => e.target === e.currentTarget && setSelection([])}>
@@ -312,14 +306,16 @@ export default function App() {
           <RamMeter snapshot={snapshot} />
           <div className="arow">
             {/* Los mismos iconos siempre: con selección actúan solo sobre ella; sin selección, pausar y continuar van a todos. */}
-            <button className="ib" data-tip={`Pausar ${scope}`} data-tip-up="" aria-label={`Pausar ${scope}`}
-              onClick={() => chosen.length ? act(selection, 'pause') : api.pauseAll().catch(fail)}><Icon name="pause" size={15} /></button>
-            <button className="ib" data-tip={`Continuar ${scope}`} data-tip-up="" aria-label={`Continuar ${scope}`}
-              onClick={() => chosen.length ? act(selection, 'resume') : api.resumeAll().catch(fail)}><Icon name="play" size={15} /></button>
+            {/* Pausa general: un solo botón, cambia de icono. Pausar solo lo seleccionado va en el clic derecho. */}
+            <button className={`ib${paused ? ' paused' : ''}`} aria-pressed={paused} aria-label={paused ? 'Continuar todo' : 'Pausar todo'}
+              data-tip={paused ? 'Continuar todo\n(los pausados a mano siguen en pausa)' : 'Pausar todo el trabajo'} data-tip-up=""
+              onClick={() => (paused ? api.resume() : api.pause()).catch(fail)}><Icon name={paused ? 'play' : 'pause'} size={15} /></button>
             <button className="ib" disabled={!chosen.length} data-tip={chosen.length ? `Subir prioridad: ${scope}` : 'Subir prioridad (selecciona antes)'} data-tip-up=""
               aria-label="Subir prioridad" onClick={() => act(selection, 'priority')}><Icon name="up" size={15} /></button>
             <button className="ib danger" disabled={!chosen.length} data-tip={chosen.length ? `Cancelar lo pendiente: ${scope}` : 'Cancelar (selecciona antes)'} data-tip-up=""
               aria-label="Cancelar" onClick={() => act(selection, 'cancel')}><Icon name="x" size={15} /></button>
+            <CloneButton targets={targets} selection={selection} open={cloneOpen} onOpen={setCloneOpen}
+              onClone={from => api.clone(from, selection).catch(fail)} />
             <span className="grow" />
             <ModeButton value={mode} onChange={setMode} />
             <StructureButtons settings={settings} onChange={(key, mode) => saveSettings({ [key]: mode })} />
@@ -336,6 +332,7 @@ export default function App() {
           <button role="menuitem" onClick={() => act(selection, 'priority')}><Icon name="up" size={13} />Subir prioridad</button>
           {chosen.length === 1 && <button role="menuitem" onClick={() => { api.targetAction(chosen[0].id, 'open').catch(fail); setMenu(null); }}><Icon name="folder" size={13} />Abrir carpeta</button>}
           {chosen.length === 1 && chosen[0].device && <><hr /><KindMenuItems device={chosen[0].device} onDone={() => setMenu(null)} fail={fail} /></>}
+          <button role="menuitem" onClick={() => { setMenu(null); setCloneOpen(true); }}><Icon name="clone" size={13} />Clonar lista desde…</button>
           {chosen.some(t => t.filesFailed > 0) && <button role="menuitem" onClick={() => act(chosen.filter(t => t.filesFailed > 0).map(t => t.id), 'retry')}><Icon name="retry" size={13} />Copiar ficheros con errores</button>}
           <hr />
           <button role="menuitem" className="danger" onClick={() => act(selection, 'cancel')}><Icon name="x" size={13} />Cancelar{chosen.length > 1 ? ` (${chosen.length})` : ''}</button>

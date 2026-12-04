@@ -24,6 +24,8 @@ public sealed class Target
         Config = config;
         Identity = identity;
         IsolatedBudget = config.Read is IsolatedRead read ? new RamBudget(read.MaxRam, read.Chunk) : null;
+        // Llega con el engine en pausa general: espera como los demás.
+        if (engine.IsPaused) Gate.Pause();
     }
 
     public int Id { get; }
@@ -71,18 +73,30 @@ public sealed class Target
         set { Volatile.Write(ref _priority, value); _engine.Kick(); }
     }
 
+    /// <summary>No trabaja: pausado él, o el engine entero (<see cref="CopyEngine.Pause"/>).</summary>
     public bool IsPaused => Gate.IsPaused;
+
+    /// <summary>Pausado él (no por la pausa general): sigue pausado al continuar el engine.</summary>
+    public bool IsPausedByItself => Volatile.Read(ref _pausedByItself);
+
+    private bool _pausedByItself;
 
     /// <summary>
     /// Pausa este destino. Si lee aislado, se queda en el mismo byte. Si lee compartido y su cola se
     /// llena mientras está pausado, se suelta del fichero en curso para no frenar a los demás y lo
     /// copiará entero al continuar.
     /// </summary>
-    public void Pause() => Gate.Pause();
+    public void Pause()
+    {
+        Volatile.Write(ref _pausedByItself, true);
+        Gate.Pause();
+    }
 
+    /// <summary>Continúa este destino. Con el engine en pausa general, espera a que continúe.</summary>
     public void Resume()
     {
-        if (Gate.Resume()) _engine.Kick();
+        Volatile.Write(ref _pausedByItself, false);
+        if (!_engine.IsPaused && Gate.Resume()) _engine.Kick();
     }
 
     internal PauseGate Gate { get; } = new();

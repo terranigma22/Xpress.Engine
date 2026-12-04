@@ -26,6 +26,9 @@ button:disabled{opacity:.4;cursor:default}
 .track i{display:block;height:100%;border-radius:3px;background:var(--accent);transition:width .35s linear}
 .track i.used{background:color-mix(in srgb,var(--ink) 28%,transparent);transition:none}
 .ib{width:26px;height:24px;display:grid;place-items:center;border-radius:6px;color:var(--mute);flex:none}
+/* La barra de abajo: botones grandes, fáciles de ver y de pulsar. */
+.arow .ib{width:36px;height:34px;border-radius:8px}
+.arow .ib > .ic{width:20px;height:20px;stroke-width:1.7}
 .ib:disabled{opacity:.35}
 .ib:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
 
@@ -63,9 +66,6 @@ button.chip:hover{border-color:var(--accent)}
 .chip.total{border-color:transparent;background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .search{display:flex;align-items:center;gap:5px;border:1px solid var(--accent);border-radius:6px;padding:0 7px;height:24px;color:var(--mute);width:150px;flex:0 1 150px;min-width:80px}
 .search input{border:0;background:none;outline:none;width:100%;min-width:0;padding:0;user-select:text}
-.views{display:flex;border:1px solid var(--line-2);border-radius:6px;overflow:hidden;flex:none}
-.views button{width:28px;height:22px;display:grid;place-items:center;color:var(--mute)}
-.views button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
 
 /* filtro desplegable */
 .fsel{position:relative;flex:none}
@@ -133,8 +133,8 @@ button.chip:hover{border-color:var(--accent)}
 .clist .r{text-align:right}.clist th.c{text-align:center}
 .cname{display:flex;align-items:center;gap:7px;min-width:0}
 .cname .name{flex:none;max-width:55%}
-.clist td.cnow{text-align:center}
-.cnow .nowslot{display:inline-flex;align-items:center;justify-content:center;gap:3px;vertical-align:middle}
+.clist td.cnow,.clist th.cnow{text-align:right}
+.cnow .nowslot{display:inline-flex;align-items:center;justify-content:flex-end;gap:3px;vertical-align:middle}
 .pbar{position:relative;height:16px;border-radius:4px;background:color-mix(in srgb,var(--ink) 9%,transparent);overflow:hidden}
 .pbar i{position:absolute;inset:0 auto 0 0;border-radius:4px;transition:width .35s linear}
 .pbar b{position:relative;display:block;text-align:center;line-height:16px;font-size:11px;font-weight:600;color:var(--ink);text-shadow:0 0 3px var(--win),0 0 2px var(--win)}
@@ -198,7 +198,11 @@ button.chip:hover{border-color:var(--accent)}
 .actions{border-top:1px solid var(--line);background:var(--side)}
 .overall{height:6px;background:color-mix(in srgb,var(--ink) 8%,transparent)}
 .overall i{display:block;height:100%;background:var(--accent);transition:width .4s linear}
-.arow{display:flex;align-items:center;gap:2px;padding:4px 6px;min-width:0;overflow-x:clip}
+.arow{display:flex;align-items:center;gap:4px;padding:5px 8px;min-width:0;overflow-x:clip}
+.arow .folder{height:34px;padding:0 10px;border-radius:8px}
+.arow .folder .ic{width:19px;height:19px}
+.arow .scat-i .ic{width:13px;height:13px}
+.arow .folder > .ic:last-child{width:14px;height:14px}
 .sep{width:1px;height:16px;background:var(--line-2);margin:0 4px;flex:none}
 .info{display:inline-flex;align-items:center;gap:6px;color:var(--mute);white-space:nowrap;padding:0 6px;font-size:11px;min-width:0;flex:0 1 auto}
 .info .txt{overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -231,6 +235,11 @@ button.folder:hover{border-color:var(--accent)}
 .mmenu button.cur > svg,.mmenu button.cur b{color:var(--accent)}
 .mmenu span{display:flex;flex-direction:column;min-width:0}
 .mmenu b{font-weight:600;font-size:12px}
+.mmenu.left{right:auto;left:0}
+.mmenu.down{bottom:auto;top:calc(100% + 6px);width:220px}
+.mhead{padding:4px 8px 6px;font-size:11px;color:var(--mute);font-weight:500}
+.mempty{padding:4px 8px 8px;font-size:12px;color:var(--mute)}
+.ib.paused{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
 .mmenu small{color:var(--mute);font-size:11px;line-height:1.35}
 .dbtns{display:flex;justify-content:flex-end;gap:8px}
 .dbtn{height:28px;padding:0 12px;border-radius:6px;border:1px solid var(--line-2);background:var(--win)}

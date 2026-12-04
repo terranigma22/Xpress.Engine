@@ -134,6 +134,8 @@ export interface Snapshot {
   sessionBytes: number;
   sessionFiles: number;
   sessionPercent: number;
+  /** Pausa general: todo el trabajo de la app está en pausa. */
+  paused: boolean;
 }
 
 export interface FeedItem {
@@ -199,8 +201,11 @@ export const api = {
   saveSettings: (change: Partial<AppSettings>) => call<AppSettings>('/settings', { method: 'POST', body: JSON.stringify(change) }),
   targetAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'priority' | 'open' | 'retry', delta?: number) =>
     call<void>(`/targets/${id}/${action}`, { method: 'POST', body: JSON.stringify({ delta: delta ?? 1 }) }),
-  pauseAll: () => call<void>('/pause-all', { method: 'POST' }),
-  resumeAll: () => call<void>('/resume-all', { method: 'POST' }),
+  pause: () => call<void>('/pause', { method: 'POST' }),
+  resume: () => call<void>('/resume', { method: 'POST' }),
+  /** Clonar lista: los destinos reciben lo que tiene el origen, en la misma ruta. */
+  clone: (fromId: number, toIds: number[]) =>
+    call<{ jobId: number }>('/clone', { method: 'POST', body: JSON.stringify({ fromId, toIds }) }),
   /** La copia sin terminar de la vez anterior (apagón, cierre), si la hay. */
   recovery: () => call<SessionView | undefined>('/recovery'),
   continueRecovery: () => call<void>('/recovery/continue', { method: 'POST' }),

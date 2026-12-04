@@ -82,6 +82,30 @@ public sealed class CopyEngine : IAsyncDisposable
     /// reenganchado en la nueva ruta y con su sesión intacta. Si ya hay uno conectado en esa ruta,
     /// lo devuelve (la configuración debe coincidir o no indicarse).
     /// </summary>
+    /// <summary>Pausa general: está todo el engine en pausa (<see cref="Pause"/>).</summary>
+    public bool IsPaused => Volatile.Read(ref _paused);
+
+    private bool _paused;
+
+    /// <summary>
+    /// Pausa todo el trabajo: ningún destino escribe ni se lee nada para ellos, y lo que llegue se
+    /// encola y espera. Aparte de la pausa de cada destino: al continuar, el que se pausó él solo
+    /// sigue pausado.
+    /// </summary>
+    public void Pause()
+    {
+        Volatile.Write(ref _paused, true);
+        foreach (var target in Targets) target.Gate.Pause();
+    }
+
+    /// <summary>Continúa tras <see cref="Pause"/>. Cada destino vuelve a su estado.</summary>
+    public void Resume()
+    {
+        Volatile.Write(ref _paused, false);
+        foreach (var target in Targets.Where(t => !t.IsPausedByItself)) target.Gate.Resume();
+        Kick();
+    }
+
     public Target AddTarget(string root, TargetConfig? config = null, DeviceIdentity? identity = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
@@ -164,7 +188,11 @@ public sealed class CopyEngine : IAsyncDisposable
     /// Encola rutas (carpetas o ficheros, de uno o varios orígenes) hacia destinos ya registrados.
     /// Vuelve al instante: el recorrido de carpetas se hace en segundo plano, en orden de llegada.
     /// </summary>
-    public CopyJob Copy(IEnumerable<string> paths, IEnumerable<Target> to, CopyOptions? options = null)
+    public CopyJob Copy(IEnumerable<string> paths, IEnumerable<Target> to, CopyOptions? options = null) =>
+        Copy(paths, to, options, null);
+
+    private CopyJob Copy(IEnumerable<string> paths, IEnumerable<Target> to, CopyOptions? options,
+        IReadOnlyList<(string Source, string Relative)>? fixedItems)
     {
         ArgumentNullException.ThrowIfNull(paths);
         var targets = to.Distinct().ToList();
@@ -180,8 +208,35 @@ public sealed class CopyEngine : IAsyncDisposable
             throw new ArgumentException("RetryDelays no puede tener valores negativos.", nameof(options));
 
         var job = new CopyJob(this, Interlocked.Increment(ref _jobIds), targets, options);
-        Enqueue(job, paths);
+        Enqueue(job, paths, fixedItems);
         return job;
+    }
+
+    /// <summary>
+    /// «Clonar lista»: da a otros destinos lo mismo que tiene <paramref name="from"/> en la sesión (lo
+    /// entregado y lo que tiene en cola), en la misma ruta dentro de cada destino, sin mirar su
+    /// estructura. Se lee siempre del origen original; si ya no existe, ese fichero falla
+    /// (<see cref="ItemFailed"/>): nunca se lee del dispositivo <paramref name="from"/>.
+    /// Lo cancelado y lo fallido no se clona.
+    /// </summary>
+    public CopyJob Clone(Target from, IEnumerable<Target> to, CopyOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        var targets = to.Distinct().ToList();
+        if (targets.Contains(from)) throw new ArgumentException("El origen del clon no puede ser también destino.", nameof(to));
+        if (options is { Mode: not CopyMode.Copy }) throw new ArgumentException("Clonar solo copia: el modo debe ser Copy.", nameof(options));
+        List<(string Source, string Relative)> items;
+        lock (Sync)
+        {
+            if (!_targets.Contains(from)) throw new ArgumentException("El origen debe estar registrado en este engine.", nameof(from));
+            var list = new Dictionary<string, string>(Planner.PathComparer);
+            foreach (var d in from.Delivered.Values) list[d.RelativePath] = d.SourcePath;
+            // Lo que tiene en cola o copiándose (lo cancelado y lo fallido ya no está aquí).
+            foreach (var t in _transfers.Values.Where(t => t.Target == from)) list[RelativeOf(t)] = t.File.FullPath;
+            items = [.. list.Select(e => (e.Value, e.Key))];
+        }
+        if (items.Count == 0) throw new InvalidOperationException("El origen no tiene ficheros que clonar.");
+        return Copy([], targets, options, items);
     }
 
     /// <summary>Foto del estado actual, para pintar una interfaz.</summary>
@@ -218,7 +273,7 @@ public sealed class CopyEngine : IAsyncDisposable
             List<ReaderSnapshot> readers = [
                 .. _readers.Values.Select(r => WithPending(r.Stats, r.Pending)),
                 .. _targets.Where(t => t.Isolated is not null).Select(t => WithPending(t.Isolated!.Stats, t.Isolated!.Pending))];
-            return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity, readers);
+            return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity, readers, IsPaused);
         }
     }
 
@@ -340,10 +395,11 @@ public sealed class CopyEngine : IAsyncDisposable
     internal long SharedRamOf(Target target) =>
         Math.Max(Options.SharedChunk, (target.Config.Read as SharedRead)?.MaxRam ?? Math.Min(ProcessRam, SharedBudget.Capacity / 2));
 
-    private sealed record PlanRequest(CopyJob Job, IReadOnlyList<string> Paths);
+    // Fixed: ficheros con su ruta dentro del destino ya decidida (Clonar lista).
+    private sealed record PlanRequest(CopyJob Job, IReadOnlyList<string> Paths, IReadOnlyList<(string Source, string Relative)>? Fixed = null);
 
     /// <summary>Encola una petición para planificarla en segundo plano. No bloquea.</summary>
-    internal void Enqueue(CopyJob job, IEnumerable<string> paths)
+    internal void Enqueue(CopyJob job, IEnumerable<string> paths, IReadOnlyList<(string Source, string Relative)>? fixedItems = null)
     {
         var list = paths.ToList();
         lock (Sync)
@@ -354,7 +410,7 @@ public sealed class CopyEngine : IAsyncDisposable
                 throw new ObjectDisposedException(nameof(CopyEngine));
             job.BeginPlan();
         }
-        if (!_plans.Writer.TryWrite(new PlanRequest(job, list)))
+        if (!_plans.Writer.TryWrite(new PlanRequest(job, list, fixedItems)))
             PlanDropped(job);
     }
 
@@ -385,6 +441,16 @@ public sealed class CopyEngine : IAsyncDisposable
                 failures.Add((path, e is FileNotFoundException or DirectoryNotFoundException
                     ? "No existe el origen." : e.Message));
             }
+        }
+        // Clonar lista: cada fichero ya trae su ruta en el destino; se lee solo del original.
+        var fixedRelative = new Dictionary<SourceFile, string>(ReferenceEqualityComparer.Instance);
+        foreach (var (source, relative) in request.Fixed ?? [])
+        {
+            var info = new FileInfo(source);
+            if (!info.Exists) { failures.Add((source, "No existe el origen.")); continue; }
+            var file = new SourceFile(info.FullName, info.Length, info.LastWriteTimeUtc, VolumeFor(info.FullName), null);
+            files.Add(file);
+            fixedRelative[file] = relative;
         }
         files.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.FullPath, b.FullPath));
 
@@ -427,7 +493,8 @@ public sealed class CopyEngine : IAsyncDisposable
 
                 foreach (var file in files)
                 {
-                    var relative = StructureResolver.Relative(file, structure, job.Options.OnlyFiles);
+                    var relative = fixedRelative.TryGetValue(file, out var cloned) ? cloned
+                        : StructureResolver.Relative(file, structure, job.Options.OnlyFiles);
                     var destination = Path.GetFullPath(Path.Combine(target.Root, relative));
                     var volume = file.VolumeRoot;
                     var t = new Transfer(Interlocked.Increment(ref _transferIds), job, target, volume, file, destination);

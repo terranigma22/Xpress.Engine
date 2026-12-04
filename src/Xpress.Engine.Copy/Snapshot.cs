@@ -5,7 +5,8 @@ public sealed record EngineSnapshot(
     IReadOnlyList<TargetSnapshot> Targets,
     long SharedRamInUse,
     long SharedRamCapacity,
-    IReadOnlyList<ReaderSnapshot> Readers);   // lectores con trabajo ahora
+    IReadOnlyList<ReaderSnapshot> Readers,   // lectores con trabajo ahora
+    bool IsPaused = false);                    // pausa general (CopyEngine.Pause)
 
 /// <summary>Qué hace un lector ahora.</summary>
 public enum ReaderState

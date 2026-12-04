@@ -8,7 +8,7 @@ export function CompactList(p: ViewProps) {
   return (
     <table className="clist" aria-label="Destinos" aria-multiselectable="true">
       <colgroup><col /><col className="c-now" /><col className="c-prog" /><col className="c-speed" /><col className="c-eta" /><col className="c-files" /></colgroup>
-      <thead><tr><th>Destino</th><th className="c">Actual</th><th className="c">Progreso</th><th className="r">Media</th><th className="r">Quedan</th><th className="r">Ficheros</th></tr></thead>
+      <thead><tr><th>Destino</th><th className="cnow">Actual</th><th className="c">Progreso</th><th className="r">Media</th><th className="r">Quedan</th><th className="r">Ficheros</th></tr></thead>
       <tbody>
         {p.targets.map(t => {
           const dropping = p.dropIds?.includes(t.id);

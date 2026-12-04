@@ -146,8 +146,29 @@ app.MapPost("/api/targets/{id:int}/{action}", (int id, string action, PriorityRe
     return Results.Ok();
 });
 
-app.MapPost("/api/pause-all", () => { foreach (var t in engine.Targets) t.Pause(); return Results.Ok(); });
-app.MapPost("/api/resume-all", () => { foreach (var t in engine.Targets) t.Resume(); return Results.Ok(); });
+// Pausa general: todo el trabajo de la app. Cada destino pausado a mano sigue así al continuar.
+app.MapPost("/api/pause", () => { engine.Pause(); feed.Note("Todo en pausa", "warn"); return Results.Ok(); });
+app.MapPost("/api/resume", () => { engine.Resume(); feed.Note("Todo continúa", "ok"); return Results.Ok(); });
+
+// Clonar lista: los destinos reciben lo que tiene «fromId», en la misma ruta, leído de los originales.
+app.MapPost("/api/clone", (CloneRequest request) =>
+{
+    var from = FindTarget(request.FromId);
+    if (from is null) return Results.BadRequest(new { error = "No existe el dispositivo de origen." });
+    var to = engine.Targets.Where(t => request.ToIds?.Contains(t.Id) == true && t != from).ToList();
+    if (to.Count == 0) return Results.BadRequest(new { error = "Selecciona los dispositivos que recibirán la lista." });
+    try
+    {
+        var job = engine.Clone(from, to);
+        lock (jobs) jobs.Add(job);
+        feed.Note($"Clonado {DeviceOf(from.Root)?.Name ?? from.Root} → {to.Count} dispositivo{(to.Count == 1 ? "" : "s")}", "acc");
+        return Results.Ok(new { jobId = job.Id });
+    }
+    catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+    {
+        return Results.BadRequest(new { error = e.Message });
+    }
+});
 
 // Tirar rutas: vuelve al instante; el engine recorre, encola y reparte.
 // «mode»: copy (por defecto), differences, mirror o sync: dejar el destino igual que lo tirado.
@@ -298,6 +319,7 @@ app.MapGet("/api/snapshot", () =>
         // RAM del equipo: el total lo da el runtime; la disponible, el sondeo del engine.
         systemRamTotal = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes,
         systemRamAvailable = MemoryProbe.Default?.AvailableBytes(),
+        paused = snapshot.IsPaused,
         sessionBytes = targets.Sum(t => t.BytesDone),
         sessionFiles = targets.Sum(t => t.FilesDone),
         // La barra general es progreso (incluye recopias); los totales de la sesión, lo entregado.
@@ -479,6 +501,7 @@ static string Describe(List<string> paths) =>
 internal sealed record AddTargetRequest(string Root);
 internal sealed record DeviceKindRequest(string Id, string? Kind);
 
+internal sealed record CloneRequest(int FromId, int[]? ToIds);
 internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles, string? Mode = null);
 internal sealed record PriorityRequest(int Delta);
 internal sealed record SaveSessionRequest(string? Name, bool? Replace);
