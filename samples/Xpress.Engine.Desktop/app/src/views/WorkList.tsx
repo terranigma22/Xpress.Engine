@@ -1,18 +1,55 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, formatBytes, type TargetView, type WorkItem, type WorkState } from '../api';
 import { Confirm } from '../Confirm';
 import { FileRing } from '../FileRing';
 import { Icon } from '../icons';
 import { deviceName } from '../model';
 
-const filters: { key: WorkState | 'all'; label: string }[] = [
-  { key: 'all', label: 'Todo' },
-  { key: 'queued', label: 'Por copiar' },
-  { key: 'copying', label: 'Copiando' },
-  { key: 'done', label: 'Copiado' },
-  { key: 'failed', label: 'Con error' },
-  { key: 'cancelled', label: 'Cancelado' },
+const filters: { key: WorkState | 'all'; label: string; icon: 'files' | 'clock' | 'copying' | 'check' | 'alert' | 'x' }[] = [
+  { key: 'all', label: 'Todo', icon: 'files' },
+  { key: 'queued', label: 'Por copiar', icon: 'clock' },
+  { key: 'copying', label: 'Copiando', icon: 'copying' },
+  { key: 'done', label: 'Copiado', icon: 'check' },
+  { key: 'failed', label: 'Con error', icon: 'alert' },
+  { key: 'cancelled', label: 'Cancelado', icon: 'x' },
 ];
+
+/** Qué estados se ven: un botón con el actual y su número; al pulsarlo, los demás. Cabe en una ventana estrecha. */
+function FilterButton({ value, counts, onChange }: {
+  value: WorkState | 'all'; counts: Record<string, number>; onChange: (v: WorkState | 'all') => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  const current = filters.find(f => f.key === value) ?? filters[0];
+  return (
+    <div className="msel fsel" ref={root}>
+      <button className="chip" aria-haspopup="menu" aria-expanded={open} aria-label={`Mostrar: ${current.label}`} onClick={() => setOpen(o => !o)}>
+        <Icon name={current.icon} size={14} />{current.label}<small className="wcount">{(counts[current.key] ?? 0).toLocaleString('es')}</small>
+        <Icon name="chevronDown" size={12} />
+      </button>
+      {open && (
+        <div className="mmenu down left wmenu" role="menu" aria-label="Mostrar">
+          {filters.map(f => (
+            <button key={f.key} role="menuitemradio" aria-checked={f.key === value} className={f.key === value ? 'cur' : ''}
+              onClick={() => { onChange(f.key); setOpen(false); }}>
+              <Icon name={f.icon} size={14} />
+              <span><b>{f.label}</b></span>
+              <small className="wcount">{(counts[f.key] ?? 0).toLocaleString('es')}</small>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Cuántas filas se pintan como mucho (una sesión larga entrega miles). */
 const maxRows = 3000;
@@ -95,14 +132,7 @@ export function WorkList({ target, onBack, fail }: {
   return <>
     <header className="counters ehead">
       <button className="ib" data-tip="Volver a los destinos" aria-label="Volver" onClick={onBack}><Icon name="back" size={15} /></button>
-      <div className="wfilter" role="radiogroup" aria-label="Qué mostrar">
-        {filters.map(f => (
-          <button key={f.key} role="radio" aria-checked={filter === f.key} className={filter === f.key ? 'on' : ''}
-            onClick={() => { setFilter(f.key); setSelection([]); }}>
-            {f.label}<small>{(counts[f.key] ?? 0).toLocaleString('es')}</small>
-          </button>
-        ))}
-      </div>
+      <FilterButton value={filter} counts={counts} onChange={f => { setFilter(f); setSelection([]); }} />
       <span className="grow" />
       <button className="ib" data-tip="Copiar primero lo seleccionado" aria-label="Copiar primero" disabled={!canFirst.length} onClick={first}><Icon name="up" size={15} /></button>
       <button className="ib danger" data-tip="Cancelar lo seleccionado" aria-label="Cancelar" disabled={!canCancel.length} onClick={() => setAskCancel(true)}><Icon name="x" size={15} /></button>
