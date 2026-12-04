@@ -157,6 +157,7 @@ app.MapPost("/api/devices/delete-allowed", (DeviceDeleteRequest request) =>
 });
 
 // ¿Sale en Destinos y recibe lo que se tira «a todos»? Sin dispositivo conocido, sí.
+var lastNames = new Dictionary<int, string>();
 bool IsVisible(Target t) => DeviceOf(t.Root)?.Visible ?? true;
 
 // Usar un dispositivo como destino a mano (los externos se activan solos; el del equipo, no).
@@ -494,11 +495,16 @@ app.MapGet("/api/snapshot", () =>
     var snapshot = engine.GetSnapshot();
     // Los ocultos no salen, salvo con trabajo en curso (como el Copier con los que leen).
     var hidden = engine.Targets.Where(t => !IsVisible(t)).Select(t => t.Id).ToHashSet();
-    var targets = snapshot.Targets.Where(t => !hidden.Contains(t.Id) || StateOf(t) is "copy" or "queued" or "paused").Select(t => new
+    var targets = snapshot.Targets
+        .Where(t => !hidden.Contains(t.Id) || StateOf(t) is "copy" or "queued" or "paused")
+        // Desconectado y sin nada pendiente: ya no hace nada, sale de la lista. El engine guarda su
+        // sesión: si vuelve, reaparece con sus contadores.
+        .Where(t => t.IsConnected || HasWork(t))
+        .Select(t => new
     {
         t.Id,
         t.Root,
-        Name = NameOf(t.Root),
+        Name = TargetName(t),
         Mode = t.IsIsolated ? "isolated" : "shared",
         State = StateOf(t),
         t.IsPaused,
@@ -810,6 +816,9 @@ Console.WriteLine($"xpress-engine-server escuchando en http://127.0.0.1:{port}")
 await app.RunAsync();
 return;
 
+// ¿Le queda algo por hacer? (en curso, en cola, esperando un reintento o recopiando).
+static bool HasWork(TargetSnapshot t) => t.Running.Count > 0 || t.FilesDone < t.FilesTotal || t.FilesRecopying > 0;
+
 static string StateOf(TargetSnapshot t)
 {
     if (!t.IsConnected) return "off";
@@ -833,6 +842,19 @@ bool SameVolume(string root, string volume)
         return !Devices().Any(d => !d.IsSystem && (root + "/").StartsWith(Path.TrimEndingDirectorySeparator(d.Root) + "/", StringComparison.OrdinalIgnoreCase));
     return (Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar)
         .StartsWith(v + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+}
+
+// El nombre de un destino. Desconectado ya no hay dispositivo del que sacarlo: se usa el último que tuvo,
+// no la letra que dejó (E:\).
+string TargetName(TargetSnapshot t)
+{
+    if (t.IsConnected || DeviceOf(t.Root) is not null)
+    {
+        var name = NameOf(t.Root);
+        lock (lastNames) lastNames[t.Id] = name;
+        return name;
+    }
+    lock (lastNames) return lastNames.GetValueOrDefault(t.Id) ?? NameOf(t.Root);
 }
 
 // El nombre del dispositivo («DATOS (D:)»); si el destino es una carpeta dentro, el de la carpeta.
