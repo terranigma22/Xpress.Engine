@@ -93,7 +93,6 @@ function Device({ d, open, query, onToggle }: { d: DayDevice; open: boolean; que
             <Icon name={open ? 'chevronDown' : 'chevron'} size={12} />
             <Icon name={d.kind ? kindIcon(d.kind as DeviceKind) : 'disk'} size={14} />
             <span className="name" data-tip={`${kind}${kind ? ' · ' : ''}${time(d.start)} → ${time(d.end)} · ${d.root}`}>{d.name}</span>
-            {d.recopies > 0 && <span className="now" data-tip="Ficheros que se volvieron a copiar">{d.recopies} recopiados</span>}
             {d.errors > 0 && <span className="now bad">{d.errors} con error</span>}
           </div>
         </td>
@@ -105,7 +104,7 @@ function Device({ d, open, query, onToggle }: { d: DayDevice; open: boolean; que
         <tr key={i} className={`tfile${f.failed ? ' bad' : ''}`}>
           <td className="mute">{time(f.at)}</td>
           <td><span className="fname" data-tip={f.reason ?? f.path}>{fileName(f.path)}</span>
-            {f.failed ? <span className="now bad"> error</span> : f.repeat ? <span className="now"> recopia</span> : null}</td>
+            {f.failed ? <span className="now bad"> error</span> : null}</td>
           <td />
           <td className="r mute">{formatBytes(f.size)}</td>
           <td />

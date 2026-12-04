@@ -1,6 +1,7 @@
 import { NowFile } from '../FileRing';
 import { formatEta, formatSpeed } from '../api';
 import { StructureTag } from './StructureTag';
+import { PriorityTag } from './PriorityTag';
 import { deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, stateLabel, type ViewProps } from '../model';
 
 /** Casilleros: una ficha por dispositivo, para ver muchos a la vez. */
@@ -15,6 +16,7 @@ export function TileGrid(p: ViewProps) {
             <div className="thead">
               <span className="dot" style={{ background: color }} />
               <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
+              <PriorityTag t={t} />
               <StructureTag t={t} p={p} />
               <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b>
             </div>

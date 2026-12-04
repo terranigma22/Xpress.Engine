@@ -53,6 +53,25 @@ public sealed class Settings
     // Tipo elegido a mano (clic derecho), por Id del volumen, como CustomDeviceType del Copier.
     public Dictionary<string, string> CustomKinds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    // Visible o no (como «Ocultar» del Copier), por Id del volumen. Sin entrada: visible, salvo el del equipo.
+    public Dictionary<string, bool> Visibility { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool VisibleFor(string id, bool isSystem)
+    {
+        lock (_sync) return Visibility.TryGetValue(id, out var visible) ? visible : !isSystem;
+    }
+
+    /// <summary>Muestra u oculta dispositivos (se recuerda al volver a conectarlos).</summary>
+    public void SetVisible(IEnumerable<(string Id, bool IsSystem)> devices, bool visible)
+    {
+        lock (_sync)
+        {
+            foreach (var (id, isSystem) in devices)
+                if (visible == !isSystem) Visibility.Remove(id); else Visibility[id] = visible;
+            Save();
+        }
+    }
+
     public string? KindFor(string id)
     {
         lock (_sync) return CustomKinds.TryGetValue(id, out var kind) ? kind : null;

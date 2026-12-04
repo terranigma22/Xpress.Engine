@@ -30,7 +30,7 @@ export function ViewButton({ value, onChange }: { value: ViewKind; onChange: (v:
         <Icon name={current.icon} size={15} />
       </button>
       {open && (
-        <div className="mmenu down" role="menu" aria-label="Vista">
+        <div className="mmenu down views" role="menu" aria-label="Vista">
           {views.map(v => (
             <button key={v.kind} role="menuitemradio" aria-checked={v.kind === value} className={v.kind === value ? 'cur' : ''}
               onClick={() => { onChange(v.kind); setOpen(false); }}>

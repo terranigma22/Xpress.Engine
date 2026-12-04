@@ -29,11 +29,11 @@ export function ModeButton({ value, onChange }: { value: CopyMode; onChange: (m:
       <button className={`ib${value !== 'copy' ? ' on' : ''}`} aria-haspopup="menu" aria-expanded={open}
         aria-label={`Próxima tirada: ${current.label}`}
         data-tip={open ? undefined : `Próxima tirada: ${current.label}\n${current.hint}${value !== 'copy' ? '\n(vale para una tirada)' : ''}`}
-        data-tip-up="" data-tip-end="" onClick={() => setOpen(o => !o)}>
+        data-tip-end="" onClick={() => setOpen(o => !o)}>
         <Icon name={current.icon} size={15} />
       </button>
       {open && (
-        <div className="mmenu" role="menu">
+        <div className="mmenu down" role="menu">
           {modes.map(m => (
             <button key={m.mode} role="menuitemradio" aria-checked={m.mode === value} className={m.mode === value ? 'cur' : ''}
               onClick={() => { onChange(m.mode); setOpen(false); }}>

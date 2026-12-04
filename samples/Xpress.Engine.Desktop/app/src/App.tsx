@@ -20,7 +20,7 @@ import { RecoveryBar } from './Recovery';
 import { TileGrid } from './views/TileGrid';
 import { TodayView } from './views/TodayView';
 
-type Action = 'pause' | 'resume' | 'cancel' | 'priority' | 'retry';
+type Action = 'pause' | 'resume' | 'cancel' | 'priority' | 'priorityDown' | 'unpriority' | 'retry';
 type Page = 'targets' | 'today' | 'log' | 'settings' | 'config';
 
 
@@ -44,7 +44,11 @@ export default function App() {
   const [snapshot, online] = usePoll<Snapshot>(api.snapshot, 400);
   const [devices] = usePoll<Device[]>(api.devices, 1500);
   const [feed, setFeed] = useState<FeedItem[]>([]);
-  const [page, setPage] = useState<Page>('targets');
+  // Se abre en la página en que se dejó.
+  const [page, setPage] = useState<Page>(() => {
+    const saved = localStorage.getItem('page') as Page | null;
+    return saved && ['targets', 'today', 'log', 'settings', 'config'].includes(saved) ? saved : 'targets';
+  });
   const [view, setView] = useState<ViewKind>(() => (localStorage.getItem('view') as ViewKind) || 'detailed');
   const [selection, setSelection] = useState<number[]>([]);
   const [anchor, setAnchor] = useState<number>();
@@ -118,6 +122,7 @@ export default function App() {
   }, []);
   useEffect(() => { localStorage.setItem('view', view); }, [view]);
   useEffect(() => { localStorage.setItem('filter', JSON.stringify(filter)); }, [filter]);
+  useEffect(() => { localStorage.setItem('page', page); }, [page]);
 
   const fail = useCallback((e: unknown) => {
     setError(e instanceof Error ? e.message : String(e));
@@ -206,7 +211,7 @@ export default function App() {
   }, [fail]);
 
   const run = (ids: number[], action: Action) =>
-    Promise.all(ids.map(id => api.targetAction(id, action))).catch(fail);
+    Promise.all(ids.map(id => action === 'priorityDown' ? api.targetAction(id, 'priority', -1) : api.targetAction(id, action))).catch(fail);
 
   const act = (ids: number[], action: Action) => {
     setMenu(null);
@@ -229,6 +234,8 @@ export default function App() {
   const goTo = (p: Page) => { setPage(p); if (p === 'log') { setSeenBad(badCount); loadSessions(); } };
   const allPaused = chosen.length > 0 && chosen.every(t => t.isPaused);
   const paused = snapshot?.paused ?? false;
+  const maxPriority = 5;   // el servidor no deja pasar de aquí
+  const canRaise = chosen.some(t => t.priority < maxPriority);
   const scope = chosen.length === 0 ? 'todo' : chosen.length === 1 ? deviceName(chosen[0]) : `${chosen.length} seleccionados`;
 
   const viewProps: ViewProps = {
@@ -254,13 +261,13 @@ export default function App() {
       <nav className="rail" aria-label="Secciones">
         <button className={page === 'targets' ? 'on' : ''} data-tip="Destinos" data-tip-right="" aria-label="Destinos" onClick={() => goTo('targets')}><Icon name="stack" size={17} /></button>
         <button className={page === 'today' ? 'on' : ''} data-tip="Hoy" data-tip-right="" aria-label="Hoy" onClick={() => goTo('today')}><Icon name="chart" size={17} /></button>
+        <span className="grow" />
+        {!online && <span className="offline" data-tip="Sin conexión con el engine" data-tip-right="" />}
         <button className={page === 'log' ? 'on' : ''} data-tip="Registro" data-tip-right="" aria-label="Registro" onClick={() => goTo('log')}>
           <Icon name="history" size={17} />
           {newBad > 0 && <span className="badge">{newBad}</span>}
         </button>
         <button className={page === 'settings' ? 'on' : ''} data-tip="Dispositivos" data-tip-right="" aria-label="Dispositivos" onClick={() => goTo('settings')}><Icon name="devices" size={17} /></button>
-        <span className="grow" />
-        {!online && <span className="offline" data-tip="Sin conexión con el engine" data-tip-right="" />}
         <button className={page === 'config' ? 'on' : ''} data-tip="Configuración" data-tip-right="" aria-label="Configuración" onClick={() => goTo('config')}><Icon name="gear" size={17} /></button>
       </nav>
 
@@ -275,6 +282,10 @@ export default function App() {
                   <input autoFocus placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
                     onBlur={() => setSearching(false)} onKeyDown={e => e.key === 'Escape' && (setQuery(''), setSearching(false))} aria-label="Buscar destino" /></div>
               : <button className="ib" data-tip="Buscar" aria-label="Buscar" onClick={() => setSearching(true)}><Icon name="search" size={15} /></button>}
+            <ModeButton value={mode} onChange={setMode} />
+            <button className={`ib only${onlyNext ? ' on' : ''}`} aria-pressed={onlyNext} aria-label="Solo ficheros en la próxima tirada"
+              data-tip={onlyNext ? 'La próxima tirada irá suelta (solo ficheros)' : 'Solo ficheros en la próxima tirada\n(como el clic derecho del Copier; también con Alt pulsada)'}
+              data-tip-end="" onClick={() => setOnlyNext(o => !o)}><Icon name="file" size={15} /></button>
             <ViewButton value={view} onChange={setView} />
           </header>
 
@@ -310,18 +321,14 @@ export default function App() {
             <button className={`ib${paused ? ' paused' : ''}`} aria-pressed={paused} aria-label={paused ? 'Continuar todo' : 'Pausar todo'}
               data-tip={paused ? 'Continuar todo\n(los pausados a mano siguen en pausa)' : 'Pausar todo el trabajo'} data-tip-up=""
               onClick={() => (paused ? api.resume() : api.pause()).catch(fail)}><Icon name={paused ? 'play' : 'pause'} size={15} /></button>
-            <button className="ib" disabled={!chosen.length} data-tip={chosen.length ? `Subir prioridad: ${scope}` : 'Subir prioridad (selecciona antes)'} data-tip-up=""
-              aria-label="Subir prioridad" onClick={() => act(selection, 'priority')}><Icon name="up" size={15} /></button>
+            <button className="ib" disabled={!canRaise} data-tip={!chosen.length ? 'Subir prioridad (selecciona antes)' : !canRaise ? `Prioridad al máximo (${maxPriority})` : `Subir prioridad: ${scope}\nSu lector lo atiende antes (clic derecho para bajarla o quitarla)`} data-tip-up=""
+              aria-label="Subir prioridad" onClick={() => act(chosen.filter(t => t.priority < maxPriority).map(t => t.id), 'priority')}><Icon name="up" size={15} /></button>
             <button className="ib danger" disabled={!chosen.length} data-tip={chosen.length ? `Cancelar lo pendiente: ${scope}` : 'Cancelar (selecciona antes)'} data-tip-up=""
               aria-label="Cancelar" onClick={() => act(selection, 'cancel')}><Icon name="x" size={15} /></button>
             <CloneButton targets={targets} selection={selection} open={cloneOpen} onOpen={setCloneOpen}
               onClone={from => api.clone(from, selection).catch(fail)} />
             <span className="grow" />
-            <ModeButton value={mode} onChange={setMode} />
             <StructureButtons settings={settings} onChange={(key, mode) => saveSettings({ [key]: mode })} />
-            <button className={`ib only${onlyNext ? ' on' : ''}`} aria-pressed={onlyNext} aria-label="Solo ficheros en la próxima tirada"
-              data-tip={onlyNext ? 'La próxima tirada irá suelta (solo ficheros)' : 'Solo ficheros en la próxima tirada\n(como el clic derecho del Copier; también con Alt pulsada)'}
-              data-tip-up="" data-tip-end="" onClick={() => setOnlyNext(o => !o)}><Icon name="file" size={15} /></button>
           </div>
         </footer>
       </div>
@@ -329,7 +336,11 @@ export default function App() {
       {menu && chosen.length > 0 && (
         <div className="menu" style={{ left: menu.x, top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
           <button role="menuitem" onClick={() => act(selection, allPaused ? 'resume' : 'pause')}><Icon name={allPaused ? 'play' : 'pause'} size={13} />{allPaused ? 'Continuar' : 'Pausar'}</button>
-          <button role="menuitem" onClick={() => act(selection, 'priority')}><Icon name="up" size={13} />Subir prioridad</button>
+          {canRaise && <button role="menuitem" onClick={() => act(chosen.filter(t => t.priority < maxPriority).map(t => t.id), 'priority')}><Icon name="up" size={13} />Subir prioridad</button>}
+          {chosen.some(t => t.priority > 0) && <>
+            <button role="menuitem" onClick={() => act(chosen.filter(t => t.priority > 0).map(t => t.id), 'priorityDown')}><Icon name="down" size={13} />Bajar prioridad</button>
+            <button role="menuitem" onClick={() => act(chosen.filter(t => t.priority > 0).map(t => t.id), 'unpriority')}><Icon name="x" size={13} />Quitar prioridad</button>
+          </>}
           {chosen.length === 1 && <button role="menuitem" onClick={() => { api.targetAction(chosen[0].id, 'open').catch(fail); setMenu(null); }}><Icon name="folder" size={13} />Abrir carpeta</button>}
           {chosen.length === 1 && chosen[0].device && <><hr /><KindMenuItems device={chosen[0].device} onDone={() => setMenu(null)} fail={fail} /></>}
           <button role="menuitem" onClick={() => { setMenu(null); setCloneOpen(true); }}><Icon name="clone" size={13} />Clonar lista desde…</button>

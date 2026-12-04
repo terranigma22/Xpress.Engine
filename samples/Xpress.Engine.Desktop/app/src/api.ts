@@ -61,6 +61,8 @@ export interface Device {
   /** Conexión del disco como texto: USB, SATA, NVMe, SAS, RAID… (vacío si no se sabe). */
   bus: string;
   model?: string;
+  /** Sale en Destinos y recibe copias. */
+  visible: boolean;
   targetId?: number;
 }
 
@@ -191,15 +193,16 @@ export const api = {
   devices: () => call<Device[]>('/devices'),
   snapshot: () => call<Snapshot>('/snapshot'),
   events: (after: number) => call<FeedItem[]>(`/events?after=${after}`),
-  addTarget: (root: string) =>
-    call<{ id: number }>('/targets', { method: 'POST', body: JSON.stringify({ root }) }),
+  /** Muestra u oculta dispositivos (se recuerda). Uno visible se activa como destino. */
+  setDevicesVisible: (ids: string[], visible: boolean) =>
+    call<Device[]>('/devices/visible', { method: 'POST', body: JSON.stringify({ ids, visible }) }),
   settings: () => call<AppSettings>('/settings'),
   /** Cambia el tipo de un dispositivo; null vuelve al detectado. */
   setDeviceKind: (id: string, kind: DeviceKind | null) =>
     call<Device[]>('/devices/kind', { method: 'POST', body: JSON.stringify({ id, kind }) }),
   /** Guarda solo lo que se pasa; devuelve los ajustes completos. */
   saveSettings: (change: Partial<AppSettings>) => call<AppSettings>('/settings', { method: 'POST', body: JSON.stringify(change) }),
-  targetAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'priority' | 'open' | 'retry', delta?: number) =>
+  targetAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'priority' | 'unpriority' | 'open' | 'retry', delta?: number) =>
     call<void>(`/targets/${id}/${action}`, { method: 'POST', body: JSON.stringify({ delta: delta ?? 1 }) }),
   pause: () => call<void>('/pause', { method: 'POST' }),
   resume: () => call<void>('/resume', { method: 'POST' }),

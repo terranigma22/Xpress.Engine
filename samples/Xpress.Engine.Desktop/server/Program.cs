@@ -82,6 +82,8 @@ Device? DeviceOf(string root) => Devices()
     .FirstOrDefault();
 
 
+const int MaxPriority = 5;
+
 app.MapGet("/api/health", () => Results.Ok(new { ok = true }));
 
 // Dispositivos detectados (esto es del cliente, no del engine).
@@ -104,6 +106,27 @@ app.MapPost("/api/devices/kind", (DeviceKindRequest request) =>
     feed.Note($"{device.Name}: tipo cambiado a mano; la lectura y la escritura se aplican al volver a conectarlo", "acc");
     return Results.Ok(DeviceScanner.List(engine.Targets, settings));
 });
+
+// Mostrar u ocultar dispositivos (como «Ocultar» del Copier). Uno visible se activa como destino;
+// uno oculto no sale en Destinos (salvo con trabajo en curso) ni recibe las tiradas «a todos».
+app.MapPost("/api/devices/visible", (DeviceVisibleRequest request) =>
+{
+    var all = DeviceScanner.List(engine.Targets, settings);
+    var chosen = all.Where(d => request.Ids?.Contains(d.Id) == true).ToList();
+    if (chosen.Count == 0) return Results.BadRequest(new { error = "Ese dispositivo no está disponible." });
+    settings.SetVisible(chosen.Select(d => (d.Id, d.IsSystem)), request.Visible);
+    devicesAt = DateTime.MinValue;
+    if (request.Visible)
+        foreach (var d in chosen.Where(d => d.TargetId is null && Directory.Exists(d.Root)))
+        {
+            try { AutoAttach.Activate(engine, settings, d with { Visible = true }); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { feed.Note($"{d.Name}: no se puede usar como destino ({e.Message})", "bad"); }
+        }
+    return Results.Ok(DeviceScanner.List(engine.Targets, settings));
+});
+
+// ¿Sale en Destinos y recibe lo que se tira «a todos»? Sin dispositivo conocido, sí.
+bool IsVisible(Target t) => DeviceOf(t.Root)?.Visible ?? true;
 
 // Usar un dispositivo como destino a mano (los externos se activan solos; el del equipo, no).
 app.MapPost("/api/targets", (AddTargetRequest request) =>
@@ -134,7 +157,9 @@ app.MapPost("/api/targets/{id:int}/{action}", (int id, string action, PriorityRe
         case "resume": target.Resume(); break;
         case "cancel": target.Cancel(); break;
         case "retry": target.RetryFailed(); break;   // «Copiar ficheros con errores», como el Copier
-        case "priority": target.Priority += body?.Delta ?? 1; break;
+        // Más prioridad: su lector lo atiende antes. De 0 a 5; «unpriority» la quita.
+        case "priority": target.Priority = Math.Clamp(target.Priority + (body?.Delta ?? 1), 0, MaxPriority); break;
+        case "unpriority": target.Priority = 0; break;
         case "open":
             // Abrir la carpeta del destino en el Finder / Explorador (cosa del cliente, no del engine).
             if (!Directory.Exists(target.Root)) return Results.BadRequest(new { error = "La carpeta del dispositivo no está disponible." });
@@ -223,7 +248,7 @@ app.MapPost("/api/copy/preview", (CopyRequest request) =>
     if (paths.Count == 0) return (null, null, null, "No hay nada que copiar.");
     var targets = request.TargetIds is { Length: > 0 } ids
         ? engine.Targets.Where(t => ids.Contains(t.Id)).ToList()
-        : engine.Targets.Where(t => t.IsConnected).ToList();
+        : engine.Targets.Where(t => t.IsConnected && IsVisible(t)).ToList();
     if (targets.Count == 0) return (null, null, null, "No hay destinos activos. Activa algún dispositivo.");
     var mode = request.Mode?.ToLowerInvariant() switch
     {
@@ -249,7 +274,9 @@ app.MapPost("/api/copy/preview", (CopyRequest request) =>
 app.MapGet("/api/snapshot", () =>
 {
     var snapshot = engine.GetSnapshot();
-    var targets = snapshot.Targets.Select(t => new
+    // Los ocultos no salen, salvo con trabajo en curso (como el Copier con los que leen).
+    var hidden = engine.Targets.Where(t => !IsVisible(t)).Select(t => t.Id).ToHashSet();
+    var targets = snapshot.Targets.Where(t => !hidden.Contains(t.Id) || StateOf(t) is "copy" or "queued" or "paused").Select(t => new
     {
         t.Id,
         t.Root,
@@ -407,7 +434,7 @@ if (pipeName is not null)
 {
     _ = CopyPipe.Start(engine, pipeName, copy =>
         {
-            if (copy.Target is null) return engine.Targets.Where(t => t.IsConnected).ToList();
+            if (copy.Target is null) return engine.Targets.Where(t => t.IsConnected && IsVisible(t)).ToList();
             var full = Path.GetFullPath(copy.Target);
             // El dispositivo que contiene esa carpeta (el de raíz más larga, por si hay uno dentro de otro).
             var device = DeviceScanner.List(engine.Targets, settings)
@@ -501,6 +528,7 @@ static string Describe(List<string> paths) =>
 internal sealed record AddTargetRequest(string Root);
 internal sealed record DeviceKindRequest(string Id, string? Kind);
 
+internal sealed record DeviceVisibleRequest(string[]? Ids, bool Visible);
 internal sealed record CloneRequest(int FromId, int[]? ToIds);
 internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles, string? Mode = null);
 internal sealed record PriorityRequest(int Delta);

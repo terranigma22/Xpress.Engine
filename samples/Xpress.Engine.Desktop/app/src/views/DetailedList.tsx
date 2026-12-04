@@ -2,6 +2,7 @@ import { formatBytes, formatClock, formatEta, formatSpeed } from '../api';
 import { Icon } from '../icons';
 import { NowFile } from '../FileRing';
 import { StructureTag } from './StructureTag';
+import { PriorityTag } from './PriorityTag';
 import { deliveredTip, deviceDescription, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownBytes, shownFiles, stateColor, type ViewProps } from '../model';
 
 /** Dos líneas por dispositivo, como el Copier y el Converter. */
@@ -21,6 +22,7 @@ export function DetailedList(p: ViewProps) {
               <div className="l1">
                 <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
                 {worked && t.device && <span className="mute">{[t.device.bus, t.device.format].filter(Boolean).join(' · ')} · {formatBytes(t.device.freeBytes)} libres</span>}
+                <PriorityTag t={t} />
                 <StructureTag t={t} p={p} />
               </div>
               <div className="l2">

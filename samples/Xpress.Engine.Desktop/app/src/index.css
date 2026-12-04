@@ -26,7 +26,13 @@ button:disabled{opacity:.4;cursor:default}
 .track i{display:block;height:100%;border-radius:3px;background:var(--accent);transition:width .35s linear}
 .track i.used{background:color-mix(in srgb,var(--ink) 28%,transparent);transition:none}
 .ib{width:26px;height:24px;display:grid;place-items:center;border-radius:6px;color:var(--mute);flex:none}
-/* La barra de abajo: botones grandes, fáciles de ver y de pulsar. */
+/* La barra de arriba y la de abajo: botones grandes, fáciles de ver y de pulsar. */
+.counters .ib{width:34px;height:32px;border-radius:8px}
+.counters .ib > .ic{width:19px;height:19px;stroke-width:1.7}
+.counters .search{height:32px;border-radius:8px}
+.counters .fsel > .chip{height:32px;padding:0 10px;border-radius:8px;font-size:13px}
+.counters .fsel > .chip > span > .ic{width:18px;height:18px}
+.counters .fsel > .chip > .ic:last-child{width:14px;height:14px}
 .arow .ib{width:36px;height:34px;border-radius:8px}
 .arow .ib > .ic{width:20px;height:20px;stroke-width:1.7}
 .ib:disabled{opacity:.35}
@@ -157,11 +163,32 @@ button.chip:hover{border-color:var(--accent)}
 
 /* páginas del riel */
 .page{padding:12px 16px;max-width:640px}
+.page.wide{max-width:none}
+.page.wide > p{max-width:640px}
 .page h2{font-size:13px;font-weight:600;margin:0 0 6px}
 .page p{margin:0 0 10px;font-size:12px}
+.logbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:0 0 10px}
+.logbar .search{border-color:var(--line-2);margin-left:auto}
+.logbar .search:focus-within{border-color:var(--accent)}
 .loglist{display:flex;flex-direction:column;gap:3px;user-select:text;font-variant-numeric:tabular-nums}
 .logrow{display:flex;gap:10px}
 .logrow time{color:var(--mute);flex:none}
+.devtable{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums;margin-top:6px}
+.devtable .c-free{width:150px}.devtable .c-check{width:64px}
+.devtable th{vertical-align:bottom;text-align:left;font-size:11px;font-weight:500;color:var(--mute);padding:4px 8px;border-bottom:1px solid var(--line)}
+.devtable td{padding:0 8px;height:48px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}
+.devtable tbody tr{cursor:pointer}
+.devtable tbody tr:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.devtable tr.off .devname,.devtable tr.off td.r{opacity:.45}
+.devtable .r{text-align:right}.devtable .c{text-align:center}
+.devtable td.r small{color:var(--mute)}
+.devname{display:flex;align-items:center;gap:10px;min-width:0}
+.devname > .ic{color:var(--mute);flex:none}
+.devname > div{min-width:0}
+.devname b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.devname small{display:block;color:var(--mute);font-size:11px;overflow:hidden;text-overflow:ellipsis}
+.devtable th.vis span{display:block;margin-bottom:4px}
+.bigchk{display:block;width:20px;height:20px;margin:0 auto;accent-color:var(--accent);cursor:pointer}
 .devlist{display:flex;flex-direction:column}
 .dev{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
 .dev .ic{color:var(--mute)}
@@ -179,6 +206,7 @@ button.chip:hover{border-color:var(--accent)}
 .spair{display:inline-flex;align-items:center;gap:2px}
 .spair + .spair{margin-left:4px;padding-left:5px;border-left:1px solid var(--line-2)}
 .scat-i{color:var(--mute);display:grid}
+.prio{flex:none;display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:5px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:700;line-height:16px;font-variant-numeric:tabular-nums}
 .stag{display:inline-flex;align-items:center;gap:3px;color:var(--accent);font-size:11px;flex:none}
 .stag .ic{color:var(--accent)}
 .smenu{position:absolute;z-index:30;bottom:calc(100% + 6px);right:0;width:300px;background:var(--pop);border-radius:9px;box-shadow:var(--shadow);padding:6px}
@@ -236,7 +264,8 @@ button.folder:hover{border-color:var(--accent)}
 .mmenu span{display:flex;flex-direction:column;min-width:0}
 .mmenu b{font-weight:600;font-size:12px}
 .mmenu.left{right:auto;left:0}
-.mmenu.down{bottom:auto;top:calc(100% + 6px);width:220px}
+.mmenu.down{bottom:auto;top:calc(100% + 6px)}
+.mmenu.views{width:220px}
 .mhead{padding:4px 8px 6px;font-size:11px;color:var(--mute);font-weight:500}
 .mempty{padding:4px 8px 8px;font-size:12px;color:var(--mute)}
 .ib.paused{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}

@@ -1,6 +1,7 @@
 import { NowFile } from '../FileRing';
 import { formatEta, formatSpeed } from '../api';
 import { StructureTag } from './StructureTag';
+import { PriorityTag } from './PriorityTag';
 import { deliveredTip, deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, type ViewProps } from '../model';
 
 /** Una línea por dispositivo: caben más, con lo justo a la vista. */
@@ -19,6 +20,7 @@ export function CompactList(p: ViewProps) {
                   <div className="cname">
                     <span className="dot" style={{ background: stateColor[t.state] }} />
                     <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
+                    <PriorityTag t={t} />
                     <StructureTag t={t} p={p} />
                     {!(t.state === 'copy' && t.current && !dropping) &&
                       <span className={`now${dropping ? ' acc' : ''}`}>{dropping ? 'Soltar aquí' : nowText(t)}</span>}

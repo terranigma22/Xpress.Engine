@@ -6,6 +6,7 @@ const paths = {
   play: <path d="M7 4l13 8-13 8z" />,
   x: <path d="M6 6l12 12M18 6L6 18" />,
   up: <path d="M12 19V5M6 11l6-6 6 6" />,
+  down: <path d="M12 5v14M6 13l6 6 6-6" />,
   search: <><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></>,
   drag: <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />,
   check: <path d="M5 12l5 5 9-10" />,

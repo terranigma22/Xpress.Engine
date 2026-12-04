@@ -8,9 +8,10 @@ namespace Xpress.Engine.Server;
 /// <param name="Kind">Tipo efectivo, como en el Copier: boot, hdd, external, memory, cell, network.</param>
 /// <param name="DetectedKind">El tipo que detectó el sistema; distinto de <paramref name="Kind"/> si se cambió a mano.</param>
 /// <param name="Bus">Conexión del disco: USB, SATA, NVMe, SAS, RAID...</param>
+/// <param name="Visible">Sale en Destinos y recibe copias. Oculto: ni se activa solo ni se le tira nada.</param>
 public sealed record Device(
     string Id, string Name, string Root, long TotalBytes, long FreeBytes, string Format, bool IsSystem, int? TargetId,
-    string Kind, string DetectedKind, string Bus, string? Model,
+    string Kind, string DetectedKind, string Bus, string? Model, bool Visible,
     [property: System.Text.Json.Serialization.JsonIgnore] DeviceIdentity Identity);
 
 /// <summary>
@@ -36,7 +37,7 @@ public static class DeviceScanner
     {
         var detected = KindText(info.Kind);
         return new Device(info.Id, name, root, info.TotalBytes, info.FreeBytes, info.FileSystem, isSystem, TargetIn(targets, root),
-            settings.KindFor(info.Id) ?? detected, detected, BusText(info.Bus), info.Model, info.Identity);
+            settings.KindFor(info.Id) ?? detected, detected, BusText(info.Bus), info.Model, settings.VisibleFor(info.Id, isSystem), info.Identity);
     }
 
     /// <summary>«DATOS (D:)» en Windows, «Disco local (D:)» sin etiqueta; en Mac y Linux, el nombre del volumen.</summary>
@@ -92,7 +93,7 @@ public static class DeviceScanner
             if (system is not null) return ToDevice(system, home, name, true, targets, settings);
             var drive = new DriveInfo(Path.GetPathRoot(home)!);
             return new Device(home, name, home, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, true, TargetIn(targets, home),
-                "boot", "boot", "", null, DeviceIdentity.Empty);
+                "boot", "boot", "", null, settings.VisibleFor(home, true), DeviceIdentity.Empty);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -140,7 +141,8 @@ public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings setti
             RestoreFolders(device);
         foreach (var device in devices)
         {
-            if (device.IsSystem || device.TargetId is not null || _failed.Contains(device.Root)) continue;
+            // Los visibles se activan solos; el del equipo empieza oculto (suele ser el origen).
+            if (!device.Visible || device.TargetId is not null || _failed.Contains(device.Root)) continue;
             try
             {
                 var target = Activate(engine, settings, device);
