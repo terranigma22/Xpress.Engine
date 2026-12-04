@@ -102,8 +102,13 @@ button.chip:hover{border-color:var(--accent)}
 .rlist{border-bottom:1px solid var(--line-2)}
 .reader-row{cursor:default}
 .reader-row.sel{background:var(--sel)}
-.helper{flex:none;display:inline-flex;align-items:center;gap:4px;height:16px;padding:0 6px;border-radius:5px;background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok);font-size:11px;font-weight:600;line-height:16px}
-.helper small{font-weight:400;color:var(--mute);font-variant-numeric:tabular-nums}
+.prio.helpers{gap:3px;cursor:pointer;border:0;background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--mute)}
+.prio.helpers.on{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}
+.prio.helpers:hover{filter:brightness(.95)}
+.mmenu .hrow{display:flex;align-items:center;gap:8px;padding:6px 4px 6px 8px}
+.mmenu .hrow > svg,.mmenu .hrow > .ic{flex:none;color:var(--ok)}
+.mmenu .hrow > span{flex:1}
+.mmenu .hrow .ib{width:28px;height:28px;flex:none;justify-content:center;align-items:center;padding:0}
 .menu button:disabled{opacity:.4;pointer-events:none}
 .menu .seg{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;margin:4px 6px 6px;padding:2px;border-radius:7px;background:color-mix(in srgb,var(--ink) 7%,transparent)}
 .menu .seg button{justify-content:center;padding:5px 0;border-radius:5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--mute)}

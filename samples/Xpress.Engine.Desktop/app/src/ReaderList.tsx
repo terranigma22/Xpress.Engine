@@ -27,7 +27,7 @@ export function ReaderList({ readers: all, targets, devices, selected, onSelect,
 }) {
   // Clic derecho: pausar, cambiar, ayudar, trabajadores, ayudantes y cancelar. «page» es el
   // submenú abierto (los mismos de los botones de abajo).
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number; page: 'main' | 'switch' | 'help' } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; page: 'main' | 'switch' | 'help' | 'helpers' } | null>(null);
   const [askCancel, setAskCancel] = useState<ReaderView | null>(null);
   const actions = useReaderActions(fail);
   useEffect(() => {
@@ -74,11 +74,21 @@ export function ReaderList({ readers: all, targets, devices, selected, onSelect,
                 <span className="prio" data-tip={`${r.parallel} trabajador${r.parallel === 1 ? '' : 'es'}: lee hasta ${r.parallel} fichero${r.parallel === 1 ? '' : 's'} a la vez\n(solo los usa si hay destinos esperando)${r.reading > 1 ? `\nAhora lee ${r.reading}` : ''}\nClic derecho para cambiarlos`}>
                   ×{r.parallel}
                 </span>
-                {r.helpers.map(h => (
-                  <span key={h.folder} className="helper" data-tip={`${h.name} ayuda a ${r.name}\nLeyó ${h.filesRead} fichero${h.filesRead === 1 ? '' : 's'} (${formatBytes(h.bytesRead)})${h.reading ? ` · ahora ${h.reading}` : ''}\n${h.folder}`}>
-                    <Icon name="help" size={11} />{h.name}{h.speed > 0 && <small>{formatSpeed(h.speed)}</small>}
-                  </span>
-                ))}
+                {/* Ayudantes: como los trabajadores, un número; al pulsarlo se ven, se quitan o se añade otro. */}
+                <button className={`prio helpers${r.helpers.length ? ' on' : ''}`} aria-haspopup="menu"
+                  aria-label={`Ayudantes de ${r.name}: ${r.helpers.length}`}
+                  data-tip={r.helpers.length
+                    ? `${r.helpers.length} disco${r.helpers.length === 1 ? '' : 's'} ayuda${r.helpers.length === 1 ? '' : 'n'} a ${r.name}:\n${r.helpers.map(h => `${h.name}${h.speed > 0 ? ` · ${formatSpeed(h.speed)}` : ''}`).join('\n')}\nPulsa para verlos`
+                    : `Nadie ayuda a ${r.name}\nPulsa para añadir un ayudante`}
+                  onMouseDown={e => e.stopPropagation()}
+                  onClick={e => {
+                    e.stopPropagation();
+                    onSelect(r.id);
+                    const b = e.currentTarget.getBoundingClientRect();
+                    setMenu({ id: r.id, x: Math.min(b.left, window.innerWidth - 280), y: Math.min(b.bottom + 4, window.innerHeight - 300), page: 'helpers' });
+                  }}>
+                  <Icon name="help" size={11} />{r.helpers.length}
+                </button>
                 {to && <span className="mute">{to}</span>}
               </div>
               <div className="l2">
@@ -135,8 +145,22 @@ export function ReaderList({ readers: all, targets, devices, selected, onSelect,
       )}
       {open && menu && menu.page !== 'main' && (
         <div className="mmenu ctx" style={{ left: menu.x, top: menu.y }} role="menu"
-          aria-label={menu.page === 'switch' ? 'Cambiar lector' : 'Ayudar a lector'} onMouseDown={e => e.stopPropagation()}>
-          {menu.page === 'switch'
+          aria-label={menu.page === 'switch' ? 'Cambiar lector' : menu.page === 'helpers' ? 'Ayudantes' : 'Ayudar a lector'} onMouseDown={e => e.stopPropagation()}>
+          {menu.page === 'helpers' ? <>
+            <div className="mhead">Ayudan a {open.name}</div>
+            {open.helpers.length === 0 && <div className="mempty">Nadie le ayuda todavía.</div>}
+            {open.helpers.map(h => (
+              <div key={h.folder} className="hrow">
+                <Icon name="help" size={14} />
+                <span><b>{h.name}</b><small>leyó {h.filesRead} fichero{h.filesRead === 1 ? '' : 's'} ({formatBytes(h.bytesRead)}){h.speed > 0 ? ` · ${formatSpeed(h.speed)}` : ''}{h.reading ? ` · ahora ${h.reading}` : ''}</small></span>
+                <button className="ib" data-tip={`Quitar ${h.name}`} aria-label={`Quitar ayudante ${h.name}`} onClick={() => actions.unhelp(open, h)}><Icon name="x" size={13} /></button>
+              </div>
+            ))}
+            <button role="menuitem" onClick={() => setMenu({ ...menu, page: 'help' })}>
+              <Icon name="folderPlus" size={14} /><span><b>Añadir ayudante…</b></span>
+            </button>
+          </>
+          : menu.page === 'switch'
             ? <SwitchChoices reader={open} devices={devices} onPick={d => { setMenu(null); actions.switchTo(open, d); }} />
             : <HelpChoices reader={open} devices={devices}
               onPick={d => { setMenu(null); actions.help(open, d); }}
