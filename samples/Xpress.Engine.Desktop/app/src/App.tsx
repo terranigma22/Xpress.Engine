@@ -17,6 +17,7 @@ import { SettingsView } from './views/SettingsView';
 import { KindMenuItems } from './KindMenu';
 import { ReaderButtons } from './ReaderButtons';
 import { ReaderList } from './ReaderList';
+import { isWindows } from './platform';
 import { RecoveryBar } from './Recovery';
 import { TileGrid } from './views/TileGrid';
 import { TodayView } from './views/TodayView';
@@ -208,16 +209,17 @@ export default function App() {
     if (!('__TAURI_INTERNALS__' in window)) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
+    // Dónde está el cursor en la página. Tauri lo da en píxeles físicos en Windows, pero en macOS (wry)
+    // ya viene en puntos: dividir ahí por la escala lo dejaba a la mitad y no acertaba con la fila.
+    const ratio = isWindows ? window.devicePixelRatio || 1 : 1;
+    const elementAt = (x: number, y: number) => document.elementFromPoint(x / ratio, y / ratio);
     const itemAt = (x: number, y: number) => {
-      const ratio = window.devicePixelRatio || 1;
-      const id = document.elementFromPoint(x / ratio, y / ratio)?.closest('[data-id]')?.getAttribute('data-id');
+      const id = elementAt(x, y)?.closest('[data-id]')?.getAttribute('data-id');
       return id ? Number(id) : undefined;
     };
     // En el explorador, la carpeta de la lista que está debajo del cursor (como en el Finder).
-    const folderAt = (x: number, y: number) => {
-      const ratio = window.devicePixelRatio || 1;
-      return document.elementFromPoint(x / ratio, y / ratio)?.closest('[data-folder]')?.getAttribute('data-folder') ?? undefined;
-    };
+    const folderAt = (x: number, y: number) =>
+      elementAt(x, y)?.closest('[data-folder]')?.getAttribute('data-folder') ?? undefined;
     import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
       const off = await getCurrentWebview().onDragDropEvent(event => {
         const p = event.payload;
