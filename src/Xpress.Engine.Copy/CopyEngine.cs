@@ -768,9 +768,13 @@ public sealed partial class CopyEngine : IAsyncDisposable
             t.Target.FilesCancelled++;
             t.Target.CancelledRecentFiles++;
             t.Target.CancelledRecentBytes += t.File.Length;
-            var log = t.Target.CancelledLog;
-            log.Add((RelativeOf(t), t.File.Length));
-            if (log.Count > CancelledKept) log.RemoveAt(0);
+            // Quitado de la lista de trabajo: no se recuerda como cancelado (los contadores sí lo cuentan).
+            if (!t.RemovedFromWork)
+            {
+                var log = t.Target.CancelledLog;
+                log.Add((t.Id, RelativeOf(t), t.File.Length));
+                if (log.Count > CancelledKept) log.RemoveAt(0);
+            }
             t.Job.Open--;
             Forget(t);
             _journalDirty = true;

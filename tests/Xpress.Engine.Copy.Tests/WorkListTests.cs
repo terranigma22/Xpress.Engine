@@ -41,6 +41,39 @@ public sealed class WorkListTests
         Assert.Equal(after.Count, target.WorkCount);
     }
 
+    [Fact]
+    public async Task Removing_from_the_list_cancels_what_waits_and_forgets_it()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = Show(src, 4);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        engine.Pause();
+        var job = engine.Copy([show], [target], new CopyOptions { Structure = Structure.KeepFolder });
+        await WaitUntilAsync(() => target.GetWork().Count(w => w.State == WorkState.Queued) == 4, "cuatro en cola");
+
+        var work = target.GetWork();
+        var cancelled = work.Single(w => w.Path.EndsWith("e0.bin", StringComparison.Ordinal));
+        var removed = work.Single(w => w.Path.EndsWith("e1.bin", StringComparison.Ordinal));
+        Assert.True(target.CancelFile(cancelled.Id));
+        Assert.Equal(1, target.RemoveFromWork([removed.Id]));
+        engine.Resume();
+
+        // Los dos cuentan como cancelados en la sesión, pero en la lista solo queda el cancelado a mano.
+        Assert.Equal(new JobResult(2, 0, 0, 2), await job.Completion.WaitAsync(Timeout, Ct));
+        var after = target.GetWork();
+        Assert.Equal(cancelled.Id, after.Single(w => w.State == WorkState.Cancelled).Id);
+        Assert.DoesNotContain(after, w => w.Path.EndsWith("e1.bin", StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Combine(dst.Path, "Show", "e1.bin")));
+
+        // Lo cancelado también se quita; lo entregado no (se borra del dispositivo).
+        var done = after.First(w => w.State == WorkState.Done);
+        Assert.Equal(1, target.RemoveFromWork([cancelled.Id, done.Id]));
+        Assert.Equal(2, target.GetWork().Count);
+        Assert.Equal(2, target.WorkCount);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

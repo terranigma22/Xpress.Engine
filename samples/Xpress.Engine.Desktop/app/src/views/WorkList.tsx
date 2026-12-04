@@ -112,8 +112,11 @@ export function WorkList({ target, canDelete, onBack, fail }: {
   const chosen = shown.filter(x => selection.includes(x.key)).map(x => x.w);
   const canFirst = chosen.filter(w => w.state === 'queued' && w.id > 0);
   const canCancel = chosen.filter(w => (w.state === 'queued' || w.state === 'copying') && w.id > 0);
-  // Lo ya copiado se puede borrar del dispositivo (deja de contar como entregado y sale de la lista).
-  const canDeleteNow = canDelete ? chosen.filter(w => w.state === 'done') : [];
+  // Eliminar: lo que falta, lo fallido y lo cancelado sale de la lista (lo que espera no se copia);
+  // lo ya copiado se borra del dispositivo, si deja borrar.
+  const toRemove = chosen.filter(w => w.state !== 'done' && w.id > 0);
+  const toDelete = canDelete ? chosen.filter(w => w.state === 'done') : [];
+  const toEliminate = toRemove.length + toDelete.length;
   const pendingBytes = (items ?? []).filter(w => w.state === 'queued' || w.state === 'copying').reduce((n, w) => n + w.length - w.written, 0);
 
   const select = (key: string, ev: React.MouseEvent) => {
@@ -131,9 +134,12 @@ export function WorkList({ target, canDelete, onBack, fail }: {
   };
   const remove = () => {
     setAskDelete(false);
-    api.deleteEntries(target.id, canDeleteNow.map(w => w.path))
+    const removing = toRemove.map(w => w.id);
+    const deleting = toDelete.map(w => w.path);
+    setSelection([]);
+    if (removing.length) api.removeWork(target.id, removing).then(() => setTick(t => t + 1)).catch(fail);
+    if (deleting.length) api.deleteEntries(target.id, deleting)
       .then(r => {
-        setSelection([]);
         setTick(t => t + 1);
         if (!r.running && r.failed.length) fail(new Error(r.failed.length === 1 ? `${r.failed[0].path}: ${r.failed[0].reason}` : `${r.failed.length} sin borrar: ${r.failed[0].reason}`));
       })
@@ -151,9 +157,9 @@ export function WorkList({ target, canDelete, onBack, fail }: {
       <span className="grow" />
       <button className="ib" data-tip="Copiar primero lo seleccionado" aria-label="Copiar primero" disabled={!canFirst.length} onClick={first}><Icon name="up" size={15} /></button>
       <button className="ib danger" data-tip="Cancelar lo seleccionado que falta por copiar" aria-label="Cancelar" disabled={!canCancel.length} onClick={() => setAskCancel(true)}><Icon name="x" size={15} /></button>
-      {canDelete
-        ? <button className="ib danger" data-tip="Eliminar del dispositivo lo seleccionado ya copiado" aria-label="Eliminar del dispositivo" disabled={!canDeleteNow.length} onClick={() => setAskDelete(true)}><Icon name="trash" size={15} /></button>
-        : <span className="ib locked" data-tip={'Este dispositivo no deja eliminar.\nSe cambia en Dispositivos.'} aria-label="No deja eliminar"><Icon name="trash" size={15} /></span>}
+      <button className="ib danger" aria-label="Eliminar" disabled={!toEliminate} onClick={() => setAskDelete(true)}
+        data-tip={`Eliminar lo seleccionado:\nlo que falta por copiar, con error o cancelado sale de la lista${canDelete ? '\ny lo ya copiado se borra del dispositivo' : '\n(lo ya copiado no: este dispositivo no deja borrar)'}`}>
+        <Icon name="trash" size={15} /></button>
     </header>
 
     <main className="list" onClick={e => e.target === e.currentTarget && setSelection([])}>
@@ -196,10 +202,8 @@ export function WorkList({ target, canDelete, onBack, fail }: {
         <hr />
         <button role="menuitem" className="danger" disabled={!canCancel.length} onClick={() => { setMenu(null); setAskCancel(true); }}>
           <Icon name="x" size={13} />Cancelar{canCancel.length > 1 ? ` (${canCancel.length})` : ''}</button>
-        {canDelete && (
-          <button role="menuitem" className="danger" disabled={!canDeleteNow.length} onClick={() => { setMenu(null); setAskDelete(true); }}>
-            <Icon name="trash" size={13} />Eliminar del dispositivo{canDeleteNow.length > 1 ? ` (${canDeleteNow.length})` : ''}</button>
-        )}
+        <button role="menuitem" className="danger" disabled={!toEliminate} onClick={() => { setMenu(null); setAskDelete(true); }}>
+          <Icon name="trash" size={13} />Eliminar{toEliminate > 1 ? ` (${toEliminate})` : ''}</button>
       </div>
     )}
     {askCancel && (
@@ -208,9 +212,12 @@ export function WorkList({ target, canDelete, onBack, fail }: {
         yes="Cancelar" onYes={cancel} onNo={() => setAskCancel(false)} />
     )}
     {askDelete && (
-      <Confirm text={`Se elimina${canDeleteNow.length === 1 ? '' : 'n'} ${canDeleteNow.length} fichero${canDeleteNow.length === 1 ? '' : 's'} de ${deviceName(target)}`}
-        detail="Se borran del dispositivo y no se pueden recuperar desde aquí. Si se vuelven a tirar, se copian de nuevo."
-        list={canDeleteNow.length > 1 ? canDeleteNow.map(w => w.path) : undefined}
+      <Confirm text={`Se elimina${toEliminate === 1 ? '' : 'n'} ${toEliminate} fichero${toEliminate === 1 ? '' : 's'} de ${deviceName(target)}`}
+        detail={[
+          toRemove.length ? `${toRemove.length} sale${toRemove.length === 1 ? '' : 'n'} de la lista: lo que falta no se copia.` : '',
+          toDelete.length ? `${toDelete.length} ya copiado${toDelete.length === 1 ? ' se borra' : 's se borran'} del dispositivo y no se puede${toDelete.length === 1 ? '' : 'n'} recuperar desde aquí.` : '',
+        ].filter(Boolean).join(' ')}
+        list={toEliminate > 1 ? [...toRemove, ...toDelete].map(w => w.path) : undefined}
         yes="Eliminar" onYes={remove} onNo={() => setAskDelete(false)} />
     )}
   </>;

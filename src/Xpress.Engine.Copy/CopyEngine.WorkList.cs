@@ -29,8 +29,8 @@ public sealed partial class CopyEngine
                     t.State == TransferState.Running ? t.BytesWritten : 0, t.First));
             foreach (var t in target.Failed.Where(f => !_transfers.ContainsKey(f.Id)))
                 items.Add(new WorkItem(t.Id, RelativeOf(t), t.File.Length, WorkState.Failed, Reason: t.FailReason));
-            foreach (var (path, length) in target.CancelledLog)
-                items.Add(new WorkItem(0, path, length, WorkState.Cancelled));
+            foreach (var (id, path, length) in target.CancelledLog)
+                items.Add(new WorkItem(id, path, length, WorkState.Cancelled));
             foreach (var d in target.Delivered.Values.OrderBy(d => d.LastCopiedUtc))
                 items.Add(new WorkItem(0, d.RelativePath, d.Length, WorkState.Done));
             return items;
@@ -61,6 +61,37 @@ public sealed partial class CopyEngine
             if (!_transfers.TryGetValue(transferId, out var t) || t.Target != target || t.IsTerminal) return false;
         CancelAll([transferId]);
         return true;
+    }
+
+    internal int RemoveFromWork(Target target, IEnumerable<long> transferIds)
+    {
+        var ids = transferIds.ToHashSet();
+        List<long> live = [];
+        var removed = 0;
+        lock (Sync)
+        {
+            foreach (var id in ids)
+            {
+                if (_transfers.TryGetValue(id, out var t))
+                {
+                    if (t.Target != target || t.IsTerminal) continue;
+                    t.RemovedFromWork = true;
+                    live.Add(id);
+                    // Un fallo que esperaba reintento también está en la lista de fallidos.
+                    target.Failed.Remove(t);
+                    removed++;
+                }
+                else if (target.Failed.FirstOrDefault(f => f.Id == id) is { } failed)
+                {
+                    target.Failed.Remove(failed);
+                    _journalDirty = true;
+                    removed++;
+                }
+                else removed += target.CancelledLog.RemoveAll(c => c.Id == id);
+            }
+        }
+        if (live.Count > 0) CancelAll(live);
+        return removed;
     }
 
     private long _firstOrder;

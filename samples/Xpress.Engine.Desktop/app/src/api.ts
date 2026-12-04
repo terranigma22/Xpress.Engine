@@ -310,6 +310,8 @@ export const api = {
   work: (id: number) => call<WorkItem[]>(`/targets/${id}/work`),
   cancelWork: (id: number, ids: number[]) =>
     call<{ cancelled: number }>(`/targets/${id}/work/cancel`, { method: 'POST', body: JSON.stringify({ ids }) }),
+  removeWork: (id: number, ids: number[]) =>
+    call<{ removed: number }>(`/targets/${id}/work/remove`, { method: 'POST', body: JSON.stringify({ ids }) }),
   firstWork: (id: number, ids: number[]) =>
     call<{ first: number }>(`/targets/${id}/work/first`, { method: 'POST', body: JSON.stringify({ ids }) }),
   deleteEntries: (id: number, paths: string[]) =>

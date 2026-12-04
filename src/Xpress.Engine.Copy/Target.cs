@@ -244,7 +244,7 @@ public sealed class Target
     internal int CancelledRecentFiles { get; set; }
 
     /// <summary>Lo cancelado en la sesión (ruta y tamaño), lo último, para la lista de trabajo. Bajo Sync.</summary>
-    internal List<(string Path, long Length)> CancelledLog { get; } = [];
+    internal List<(long Id, string Path, long Length)> CancelledLog { get; } = [];
     internal long CancelledRecentBytes { get; set; }
 
     /// <summary>
@@ -267,6 +267,14 @@ public sealed class Target
 
     /// <summary>Cancela un fichero de la lista de trabajo. Devuelve si estaba vivo.</summary>
     public bool CancelFile(long transferId) => _engine.CancelFile(this, transferId);
+
+    /// <summary>
+    /// Quita ficheros de la lista de trabajo. Lo que espera o se copia se cancela y no queda como
+    /// cancelado; lo fallido ya no se reintenta (ni al reconectar ni con <see cref="RetryFailed"/>);
+    /// lo cancelado se olvida. Lo entregado no se quita así: se borra del dispositivo con <see cref="Delete"/>.
+    /// Los contadores de la sesión no cambian. Devuelve cuántos quitó.
+    /// </summary>
+    public int RemoveFromWork(IEnumerable<long> transferIds) => _engine.RemoveFromWork(this, transferIds);
 
     /// <summary>
     /// Copia primero un fichero que espera. Aislado: pasa al principio de su cola. Compartido: su lector

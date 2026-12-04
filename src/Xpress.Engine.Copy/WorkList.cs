@@ -16,7 +16,7 @@ public enum WorkState
 }
 
 /// <summary>Un fichero de la lista de trabajo de un destino (<see cref="Target.GetWork"/>).</summary>
-/// <param name="Id">La transferencia (para cancelarla o adelantarla); 0 si ya terminó.</param>
+/// <param name="Id">La transferencia (para cancelarla, adelantarla o quitarla de la lista); 0 si ya se entregó.</param>
 /// <param name="Path">Ruta dentro del destino.</param>
 /// <param name="Length">Tamaño.</param>
 /// <param name="State">En qué está.</param>

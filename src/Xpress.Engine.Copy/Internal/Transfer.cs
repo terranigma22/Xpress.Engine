@@ -46,6 +46,9 @@ internal sealed class Transfer
     public bool First { get; set; }
     public long FirstOrder { get; set; }
 
+    /// <summary>Lo quitaron de la lista de trabajo: al cancelarse no se recuerda. Bajo <see cref="CopyEngine.Sync"/>.</summary>
+    public bool RemovedFromWork { get; set; }
+
     /// <summary>Por qué falló del todo (para la lista de trabajo). Bajo <see cref="CopyEngine.Sync"/>.</summary>
     public string? FailReason { get; set; }
 

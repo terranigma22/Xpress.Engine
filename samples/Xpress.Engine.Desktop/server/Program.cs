@@ -318,6 +318,13 @@ app.MapPost("/api/targets/{id:int}/work/cancel", (int id, WorkRequest request) =
         if (n > 0) feed.Note($"{NameOf(t.Root)}: {n} fichero{(n == 1 ? "" : "s")} cancelado{(n == 1 ? "" : "s")} desde la lista", "warn");
         return Results.Ok(new { cancelled = n });
     }));
+app.MapPost("/api/targets/{id:int}/work/remove", (int id, WorkRequest request) =>
+    Explore(id, t =>
+    {
+        var n = t.RemoveFromWork(request.Ids);
+        if (n > 0) feed.Note($"{NameOf(t.Root)}: {n} fichero{(n == 1 ? "" : "s")} quitado{(n == 1 ? "" : "s")} de la lista", "warn");
+        return Results.Ok(new { removed = n });
+    }));
 app.MapPost("/api/targets/{id:int}/work/first", (int id, WorkRequest request) =>
     Explore(id, t =>
     {
