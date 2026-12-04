@@ -386,7 +386,14 @@ button.folder:hover{border-color:var(--accent)}
 .etabbar .tabcount{min-width:18px;padding:0 6px;border-radius:9px;background:color-mix(in srgb,var(--ink) 8%,transparent);font-size:11px;font-weight:600;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}
 .etabbar button.on .tabcount{background:var(--accent-soft);color:var(--accent)}
 .etabbar button.on{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
-.counters .fsel > .chip .wcount,.wmenu .wcount{font-size:11px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
+.fdrop > .chip{height:32px;padding:0 10px;border-radius:8px;font-size:13px;gap:6px}
+.fdrop > .chip > span{display:inline-flex}
+.fcount{font-size:11px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
+.fdrop .bad,.fdrop .fcount.bad{color:var(--bad)}
+.fdrop .warn,.fdrop .fcount.warn{color:var(--warn)}
+.fdrop .ok{color:var(--ok)}
+.wmenu .ficon{flex:none;display:inline-flex;color:var(--mute)}
+.wmenu .ficon.bad{color:var(--bad)}.wmenu .ficon.warn{color:var(--warn)}.wmenu .ficon.ok{color:var(--ok)}
 .wmenu{width:210px}
 .wmenu button{align-items:center}
 .wmenu button > span{flex:1}
