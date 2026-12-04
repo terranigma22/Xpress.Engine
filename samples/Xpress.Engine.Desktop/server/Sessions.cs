@@ -27,8 +27,8 @@ public sealed class Sessions
 
     /// <summary>El diario del engine de esta ejecución.</summary>
     public string JournalPath { get; }
-    private string RecoveryPath { get; }
-    private string SavedDir { get; }
+    public string RecoveryPath { get; }
+    public string SavedDir { get; }
 
     /// <summary>
     /// Antes de crear el engine: el diario que dejó la vez anterior pasa a ser lo que se puede

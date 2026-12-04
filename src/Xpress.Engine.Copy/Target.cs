@@ -156,6 +156,15 @@ public sealed class Target
     /// <exception cref="ArgumentException">La ruta sale del dispositivo.</exception>
     public FolderListing Browse(string folder = "") => _engine.Browse(this, folder);
 
+    /// <summary>
+    /// Busca por nombre en <paramref name="folder"/> y todo lo que cuelga de ella: cada palabra de
+    /// <paramref name="query"/> tiene que estar en el nombre, sin importar mayúsculas ni tildes.
+    /// Incluye carpetas, y lo que está en cola aunque aún no exista. Para en <paramref name="limit"/>
+    /// resultados. Recorre el dispositivo: fuera del hilo de la interfaz y cancelable.
+    /// </summary>
+    public SearchResult Search(string query, string folder = "", int limit = 500, CancellationToken cancellationToken = default) =>
+        _engine.Search(this, query, folder, limit, cancellationToken);
+
     /// <summary>Crea la carpeta <paramref name="name"/> dentro de <paramref name="folder"/>. Devuelve su ruta dentro del destino.</summary>
     public string CreateFolder(string folder, string name) => _engine.CreateFolder(this, folder, name);
 

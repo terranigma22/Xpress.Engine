@@ -20,6 +20,8 @@ import { RecoveryBar } from './Recovery';
 import { TileGrid } from './views/TileGrid';
 import { TodayView } from './views/TodayView';
 import { ExplorerView } from './views/ExplorerView';
+import { useMarquee } from './useMarquee';
+import { Marquee } from './Marquee';
 
 type Action = 'pause' | 'resume' | 'cancel' | 'priority' | 'priorityDown' | 'unpriority' | 'retry';
 type Page = 'targets' | 'today' | 'log' | 'settings' | 'config';
@@ -164,6 +166,16 @@ export default function App() {
     }
   };
 
+  // Seleccionar arrastrando un rectángulo sobre la lista de destinos.
+  const listRef = useRef<HTMLElement>(null);
+  const marquee = useMarquee<number>({
+    container: listRef,
+    selector: '[data-id]',
+    keyOf: el => Number(el.getAttribute('data-id')),
+    current: () => selectionRef.current,
+    onSelect: ids => setSelection(prev => (prev.length === ids.length && prev.every((x, i) => x === ids[i]) ? prev : ids)),
+  });
+
   const visibleRef = useRef(visible);
   const targetsRef = useRef(targets);
   const selectionRef = useRef(selection);
@@ -302,6 +314,7 @@ export default function App() {
         <div className="rslot">{recovery && <RecoveryBar recovery={recovery} onDone={afterRecovery} fail={fail} />}</div>
         {page === 'targets' && explore && explored && (
           <ExplorerView target={explored} path={explore.path} onPath={explorePath} onBack={closeExplorer} fail={fail} dropping={!!drag}
+            canDelete={devices?.find(d => d.targetId === explored.id)?.canDelete ?? true}
             device={<DetailedList {...viewProps} targets={[explored]} dropIds={undefined} onExplore={() => explorePath('')} />} />
         )}
         {page === 'targets' && !(explore && explored) && <>
@@ -311,7 +324,7 @@ export default function App() {
             {!(searching || query) && <span className="grow" />}
             {searching || query
               ? <div className="search open"><Icon name="search" size={13} />
-                  <input autoFocus placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
+                  <input autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} autoFocus placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
                     onBlur={() => setSearching(false)} onKeyDown={e => e.key === 'Escape' && (setQuery(''), setSearching(false))} aria-label="Buscar destino" /></div>
               : <button className="ib" data-tip="Buscar" aria-label="Buscar" onClick={() => setSearching(true)}><Icon name="search" size={15} /></button>}
             <ModeButton value={mode} onChange={setMode} />
@@ -321,7 +334,8 @@ export default function App() {
             <ViewButton value={view} onChange={setView} />
           </header>
 
-          <main className="list" onClick={e => e.target === e.currentTarget && setSelection([])}>
+          <main className="list" ref={listRef} onMouseDown={marquee.onMouseDown} onClick={e => e.target === e.currentTarget && setSelection([])}>
+            <Marquee box={marquee.box} />
             {(isEmptyFilter(filter) || filter.readers) && <ReaderList readers={readers} targets={targets} />}
             {view === 'detailed' && <DetailedList {...viewProps} />}
             {view === 'compact' && <CompactList {...viewProps} />}

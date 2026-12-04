@@ -125,6 +125,16 @@ app.MapPost("/api/devices/visible", (DeviceVisibleRequest request) =>
     return Results.Ok(DeviceScanner.List(engine.Targets, settings));
 });
 
+// Dejar o no borrar desde el explorador en un dispositivo (por defecto sí, salvo en el del equipo).
+app.MapPost("/api/devices/delete-allowed", (DeviceDeleteRequest request) =>
+{
+    var chosen = DeviceScanner.List(engine.Targets, settings).Where(d => request.Ids?.Contains(d.Id) == true).ToList();
+    if (chosen.Count == 0) return Results.BadRequest(new { error = "Ese dispositivo no está disponible." });
+    settings.SetCanDelete(chosen.Select(d => (d.Id, d.IsSystem)), request.Allowed);
+    devicesAt = DateTime.MinValue;
+    return Results.Ok(DeviceScanner.List(engine.Targets, settings));
+});
+
 // ¿Sale en Destinos y recibe lo que se tira «a todos»? Sin dispositivo conocido, sí.
 bool IsVisible(Target t) => DeviceOf(t.Root)?.Visible ?? true;
 
@@ -188,15 +198,18 @@ app.MapGet("/api/targets/{id:int}/browse", (int id, string? path) =>
             listing.Folder,
             listing.Free,
             listing.Total,
-            Entries = listing.Entries.Select(e => new
-            {
-                e.Name, e.Path, e.IsFolder, e.Length,
-                Modified = e.LastWriteUtc == default ? (DateTime?)null : e.LastWriteUtc,
-                State = e.State.ToString().ToLowerInvariant(),
-                e.Progress, e.Pending, e.Failed,
-            }),
+            Entries = listing.Entries.Select(EntryJson),
         });
     }));
+// Buscar por nombre en la carpeta y todo lo de dentro. Recorre el dispositivo fuera del hilo de
+// peticiones y se corta si la interfaz deja de esperar (escribió otra cosa o cerró la búsqueda).
+app.MapGet("/api/targets/{id:int}/search", (int id, string? q, string? path, int? limit, CancellationToken ct) =>
+    Task.Run(() => Explore(id, t =>
+    {
+        var result = t.Search(q ?? "", path ?? "", limit ?? 500, ct);
+        return Results.Ok(new { result.Truncated, Entries = result.Entries.Select(EntryJson) });
+    }), ct).ContinueWith(task => task.IsCanceled || task.Exception?.InnerException is OperationCanceledException
+        ? Results.StatusCode(499) : task.Result, TaskScheduler.Default));
 app.MapPost("/api/targets/{id:int}/folder", (int id, ExplorerRequest request) =>
     Explore(id, t => Results.Ok(new { path = t.CreateFolder(request.Path ?? "", request.Name ?? "") })));
 app.MapPost("/api/targets/{id:int}/rename", (int id, ExplorerRequest request) =>
@@ -209,6 +222,8 @@ app.MapPost("/api/targets/{id:int}/rename", (int id, ExplorerRequest request) =>
 app.MapPost("/api/targets/{id:int}/delete", (int id, ExplorerRequest request) =>
     Explore(id, t =>
     {
+        if (DeviceOf(t.Root) is { CanDelete: false } device)
+            return Results.BadRequest(new { error = $"{device.Name} no deja borrar: actívalo en Dispositivos." });
         var result = t.Delete(request.Paths ?? []);
         feed.Note($"{NameOf(t.Root)}: borrados {result.Files} ficheros ({FormatSize(result.Bytes)})", result.Failed.Count > 0 ? "warn" : "acc");
         return Results.Ok(new
@@ -217,6 +232,14 @@ app.MapPost("/api/targets/{id:int}/delete", (int id, ExplorerRequest request) =>
             Failed = result.Failed.Select(f => new { f.Path, f.Reason }),
         });
     }));
+
+static object EntryJson(BrowseEntry e) => new
+{
+    e.Name, e.Path, e.IsFolder, e.Length,
+    Modified = e.LastWriteUtc == default ? (DateTime?)null : e.LastWriteUtc,
+    State = e.State.ToString().ToLowerInvariant(),
+    e.Progress, e.Pending, e.Failed,
+};
 
 IResult Explore(int id, Func<Target, IResult> action)
 {
@@ -425,13 +448,15 @@ app.MapGet("/api/snapshot", () =>
 
 app.MapGet("/api/events", (long? after) => feed.Since(after ?? 0));
 
-// Exportar el registro para enviarlo si hay problemas: un .txt en Descargas con el equipo, los
-// dispositivos, los destinos y el registro de los últimos días. Se muestra en el Finder / Explorador.
+// Exportar para enviarlo si hay problemas: un .zip en Descargas con un resumen (equipo, dispositivos,
+// destinos), el registro y el historial de los últimos 7 días, los ajustes y las sesiones. Se
+// muestra en el Finder / Explorador.
 app.MapPost("/api/log/export", () =>
 {
+    const int Days = 7;
     var now = DateTime.Now;
     var text = new System.Text.StringBuilder();
-    text.AppendLine($"Registro de Xpress Copy — {now:yyyy-MM-dd HH:mm:ss}");
+    text.AppendLine($"Xpress Copy — {now:yyyy-MM-dd HH:mm:ss}");
     text.AppendLine($"Sistema: {System.Runtime.InteropServices.RuntimeInformation.OSDescription} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})");
     text.AppendLine($".NET: {Environment.Version} · Engine: {typeof(CopyEngine).Assembly.GetName().Version} · Abierta desde: {startedAt:yyyy-MM-dd HH:mm:ss}");
     text.AppendLine($"RAM: {FormatSize(MemoryProbe.Default?.AvailableBytes() ?? 0)} libres de {FormatSize(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes)}");
@@ -445,21 +470,44 @@ app.MapPost("/api/log/export", () =>
     text.AppendLine(snapshot.IsPaused ? "Todo en pausa" : "En marcha");
     foreach (var t in snapshot.Targets)
         text.AppendLine($"{t.Id}: {NameOf(t.Root)} · {StateText(StateOf(t))} · {t.FilesDone}/{t.FilesTotal} ficheros · {FormatSize(t.BytesDone)} de {FormatSize(t.BytesTotal)} · {t.FilesFailed} con error{(t.IsConnected ? "" : " · desconectado")}");
-    for (var i = 2; i >= 0; i--)
-    {
-        var day = DateOnly.FromDateTime(now).AddDays(-i);
-        if (feed.FileOf(day) is not { } file || !File.Exists(file)) continue;
-        text.AppendLine();
-        text.AppendLine($"== Registro del {day:yyyy-MM-dd} ==");
-        using var reader = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        text.Append(new StreamReader(reader).ReadToEnd());
-    }
+    text.AppendLine();
+    text.AppendLine($"En el .zip: registro/ (lo que se ve en Registro) e historial/ (cada fichero copiado o fallido), de los últimos {Days} días; ajustes.json y sesiones/.");
+
     try
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var folder = Directory.Exists(Path.Combine(home, "Downloads")) ? Path.Combine(home, "Downloads") : home;
-        var path = Path.Combine(folder, $"Registro Xpress Copy {now:yyyy-MM-dd HH.mm}.txt");
-        File.WriteAllText(path, text.ToString());
+        var path = Path.Combine(folder, $"Registro Xpress Copy {now:yyyy-MM-dd HH.mm}.zip");
+        using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            var summary = zip.CreateEntry("resumen.txt");
+            using (var writer = new StreamWriter(summary.Open())) writer.Write(text.ToString());
+
+            // Ficheros que pueden estar escribiéndose ahora: se leen compartidos. Si alguno falla, va el resto.
+            void Add(string? file, string entry)
+            {
+                if (file is null || !File.Exists(file)) return;
+                try
+                {
+                    using var source = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var target = zip.CreateEntry(entry).Open();
+                    source.CopyTo(target);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+            for (var i = Days - 1; i >= 0; i--)
+            {
+                var day = DateOnly.FromDateTime(now).AddDays(-i);
+                Add(feed.FileOf(day), $"registro/{day:yyyy-MM-dd}.log");
+                Add(Path.Combine(historyDir, $"{day:yyyy-MM-dd}.jsonl"), $"historial/{day:yyyy-MM-dd}.jsonl");
+            }
+            Add(Path.Combine(Settings.DataDir, "settings.json"), "ajustes.json");
+            Add(sessions.JournalPath, "sesiones/actual.json");
+            Add(sessions.RecoveryPath, "sesiones/sin-terminar.json");
+            if (Directory.Exists(sessions.SavedDir))
+                foreach (var saved in Directory.EnumerateFiles(sessions.SavedDir))
+                    Add(saved, $"sesiones/guardadas/{Path.GetFileName(saved)}");
+        }
         Reveal(path);
         return Results.Ok(new { path });
     }
@@ -703,6 +751,8 @@ internal sealed record AddTargetRequest(string Root);
 internal sealed record DeviceKindRequest(string Id, string? Kind);
 
 internal sealed record DeviceVisibleRequest(string[]? Ids, bool Visible);
+
+internal sealed record DeviceDeleteRequest(string[]? Ids, bool Allowed);
 internal sealed record CloneRequest(int FromId, int[]? ToIds);
 internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles, string? Mode = null, string? Folder = null);
 internal sealed record PriorityRequest(int? Delta, string? Path = null);

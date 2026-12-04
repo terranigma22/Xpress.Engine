@@ -63,6 +63,8 @@ export interface Device {
   model?: string;
   /** Sale en Destinos y recibe copias. */
   visible: boolean;
+  /** Desde el explorador se puede borrar en él. */
+  canDelete: boolean;
   targetId?: number;
 }
 
@@ -183,6 +185,7 @@ export interface BrowseEntry {
   state: EntryState; progress: number; pending: number; failed: number;
 }
 export interface FolderListing { folder: string; free: number; total: number; entries: BrowseEntry[] }
+export interface SearchResult { truncated: boolean; entries: BrowseEntry[] }
 
 /** Lo hecho hoy (GET /api/today). Fechas en UTC. */
 export interface DayView {
@@ -201,11 +204,14 @@ export const api = {
   devices: () => call<Device[]>('/devices'),
   snapshot: () => call<Snapshot>('/snapshot'),
   events: (after: number) => call<FeedItem[]>(`/events?after=${after}`),
-  /** Guarda el registro en Descargas (con el equipo, dispositivos y destinos) y lo muestra en el Finder. */
+  /** Guarda en Descargas un .zip con el resumen, el registro, el historial, los ajustes y las sesiones, y lo muestra en el Finder. */
   exportLog: () => call<{ path: string }>('/log/export', { method: 'POST' }),
   /** Muestra u oculta dispositivos (se recuerda). Uno visible se activa como destino. */
   setDevicesVisible: (ids: string[], visible: boolean) =>
     call<Device[]>('/devices/visible', { method: 'POST', body: JSON.stringify({ ids, visible }) }),
+  /** Deja o no borrar desde el explorador en esos dispositivos (se recuerda). */
+  setDevicesCanDelete: (ids: string[], allowed: boolean) =>
+    call<Device[]>('/devices/delete-allowed', { method: 'POST', body: JSON.stringify({ ids, allowed }) }),
   settings: () => call<AppSettings>('/settings'),
   /** Cambia el tipo de un dispositivo; null vuelve al detectado. */
   setDeviceKind: (id: string, kind: DeviceKind | null) =>
@@ -220,6 +226,9 @@ export const api = {
   launch: (id: number, path: string) => call<void>(`/targets/${id}/launch`, { method: 'POST', body: JSON.stringify({ path }) }),
   /** Explorador interno: una carpeta del destino con el estado de cada fichero. */
   browse: (id: number, path: string) => call<FolderListing>(`/targets/${id}/browse?path=${encodeURIComponent(path)}`),
+  /** Busca por nombre en la carpeta y todo lo de dentro (sin mayúsculas ni tildes). */
+  search: (id: number, path: string, q: string, signal?: AbortSignal) =>
+    call<SearchResult>(`/targets/${id}/search?path=${encodeURIComponent(path)}&q=${encodeURIComponent(q)}`, { signal }),
   createFolder: (id: number, path: string, name: string) =>
     call<{ path: string }>(`/targets/${id}/folder`, { method: 'POST', body: JSON.stringify({ path, name }) }),
   rename: (id: number, path: string, name: string) =>

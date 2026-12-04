@@ -9,9 +9,10 @@ namespace Xpress.Engine.Server;
 /// <param name="DetectedKind">El tipo que detectó el sistema; distinto de <paramref name="Kind"/> si se cambió a mano.</param>
 /// <param name="Bus">Conexión del disco: USB, SATA, NVMe, SAS, RAID...</param>
 /// <param name="Visible">Sale en Destinos y recibe copias. Oculto: ni se activa solo ni se le tira nada.</param>
+/// <param name="CanDelete">Desde el explorador se puede borrar en él.</param>
 public sealed record Device(
     string Id, string Name, string Root, long TotalBytes, long FreeBytes, string Format, bool IsSystem, int? TargetId,
-    string Kind, string DetectedKind, string Bus, string? Model, bool Visible,
+    string Kind, string DetectedKind, string Bus, string? Model, bool Visible, bool CanDelete,
     [property: System.Text.Json.Serialization.JsonIgnore] DeviceIdentity Identity);
 
 /// <summary>
@@ -37,7 +38,8 @@ public static class DeviceScanner
     {
         var detected = KindText(info.Kind);
         return new Device(info.Id, name, root, info.TotalBytes, info.FreeBytes, info.FileSystem, isSystem, TargetIn(targets, root),
-            settings.KindFor(info.Id) ?? detected, detected, BusText(info.Bus), info.Model, settings.VisibleFor(info.Id, isSystem), info.Identity);
+            settings.KindFor(info.Id) ?? detected, detected, BusText(info.Bus), info.Model, settings.VisibleFor(info.Id, isSystem),
+            settings.CanDeleteFor(info.Id, isSystem), info.Identity);
     }
 
     /// <summary>«DATOS (D:)» en Windows, «Disco local (D:)» sin etiqueta; en Mac y Linux, el nombre del volumen.</summary>
@@ -93,7 +95,7 @@ public static class DeviceScanner
             if (system is not null) return ToDevice(system, home, name, true, targets, settings);
             var drive = new DriveInfo(Path.GetPathRoot(home)!);
             return new Device(home, name, home, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, true, TargetIn(targets, home),
-                "boot", "boot", "", null, settings.VisibleFor(home, true), DeviceIdentity.Empty);
+                "boot", "boot", "", null, settings.VisibleFor(home, true), settings.CanDeleteFor(home, true), DeviceIdentity.Empty);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {

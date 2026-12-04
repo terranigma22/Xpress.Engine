@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, formatBytes, type BrowseEntry, type FolderListing, type TargetView } from '../api';
+import { api, formatBytes, type BrowseEntry, type FolderListing, type SearchResult, type TargetView } from '../api';
 import { Icon } from '../icons';
 import { Confirm } from '../Confirm';
 import { FileRing } from '../FileRing';
+import { useMarquee } from '../useMarquee';
+import { Marquee } from '../Marquee';
 import { deviceIcon, deviceName } from '../model';
 import { isWindows, revealTip, systemExplorer } from '../platform';
 
@@ -15,6 +17,35 @@ const split = (path: string) => path.split(/[\\/]/).filter(Boolean);
 const sep = (path: string) => (path.includes('\\') ? '\\' : '/');
 const parentOf = (path: string) => { const parts = split(path); parts.pop(); return parts.join(sep(path)); };
 const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '');
+
+type SortKey = 'name' | 'state' | 'size' | 'date';
+interface Sort { key: SortKey; desc: boolean }
+const sortKeys: SortKey[] = ['name', 'state', 'size', 'date'];
+function savedSort(): Sort {
+  try {
+    const s = JSON.parse(localStorage.getItem('explorerSort') ?? '') as Sort;
+    if (sortKeys.includes(s.key)) return { key: s.key, desc: !!s.desc };
+  } catch { /* sin guardar */ }
+  return { key: 'name', desc: false };
+}
+const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
+/** Lo que pide atención primero: copiándose, en cola, con error, a medias, copiado, el resto. */
+const stateRank = (e: BrowseEntry) => e.isFolder
+  ? (e.pending > 0 ? 1 : e.failed > 0 ? 2 : 6)
+  : ({ copying: 0, queued: 1, failed: 2, partial: 3, delivered: 4, none: 6 } as const)[e.state];
+/** Carpetas siempre primero; dentro de cada grupo, por la columna elegida y, a igualdad, por nombre. */
+function sortEntries(list: BrowseEntry[], { key, desc }: Sort) {
+  const by = (a: BrowseEntry, b: BrowseEntry) =>
+    key === 'state' ? stateRank(a) - stateRank(b)
+    : key === 'size' ? a.length - b.length
+    : key === 'date' ? (a.modified ?? '').localeCompare(b.modified ?? '')
+    : 0;
+  return [...list].sort((a, b) => {
+    if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
+    const c = by(a, b) || collator.compare(a.name, b.name) || collator.compare(a.path, b.path);
+    return desc ? -c : c;
+  });
+}
 
 /** El estado de una fila: lo que el engine sabe de ese fichero en esta sesión. */
 function EntryStateTag({ e }: { e: BrowseEntry }) {
@@ -40,7 +71,7 @@ function EntryStateTag({ e }: { e: BrowseEntry }) {
  * el estado de cada fichero para el engine, y deja crear carpetas, renombrar y borrar. Lo que se
  * suelta aquí se copia en la carpeta abierta.
  */
-export function ExplorerView({ target, device, path, onPath, onBack, fail, dropping }: {
+export function ExplorerView({ target, device, path, onPath, onBack, fail, dropping, canDelete }: {
   target: TargetView;
   /** El destino tal cual se ve en la lista (progreso, velocidad…): arriba, fijo al entrar en carpetas. */
   device: React.ReactNode;
@@ -49,6 +80,8 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
   onBack: () => void;
   fail: (e: unknown) => void;
   dropping: boolean;
+  /** El dispositivo deja borrar (se elige en Dispositivos). */
+  canDelete: boolean;
 }) {
   const [listing, setListing] = useState<FolderListing>();
   const [selection, setSelection] = useState<string[]>([]);
@@ -57,11 +90,38 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
   const editing = useRef<string | null>(null);
   const [askDelete, setAskDelete] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; row: boolean } | null>(null);
+  const [sort, setSort] = useState<Sort>(savedSort);
+  useEffect(() => localStorage.setItem('explorerSort', JSON.stringify(sort)), [sort]);
+  const sortBy = (key: SortKey) => setSort(s => ({ key, desc: s.key === key ? !s.desc : key === 'size' || key === 'date' }));
+  // Buscar en el dispositivo: la carpeta abierta y todo lo de dentro, en el engine.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<SearchResult & { q: string; tick: number }>();
+  const [searchTick, setSearchTick] = useState(0);
+  const q = query.trim();
+  const inSearch = q.length >= 2;
+  const searchBusy = inSearch && (found?.q !== q || found.tick !== searchTick);
   const box = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
+  const selectionRef = useRef<string[]>([]);
+  useEffect(() => { selectionRef.current = selection; });
+  // Seleccionar arrastrando un rectángulo, como en el Finder.
+  const marquee = useMarquee<string>({
+    container: listRef,
+    selector: '[data-path]',
+    keyOf: el => el.getAttribute('data-path'),
+    current: () => selectionRef.current,
+    onSelect: paths => setSelection(prev => (prev.length === paths.length && prev.every((x, i) => x === paths[i]) ? prev : paths)),
+  });
 
   // Cambiar de carpeta: se limpia lo de la anterior y, al subir, se señala la carpeta de la que se venía.
+  // La fila que hay que mostrar al llegar a la carpeta (la de la que se venía, o el resultado buscado).
+  const reveal = useRef<string | null>(null);
   const go = useCallback((to: string, from?: string) => {
+    reveal.current = from ?? null;
     setListing(undefined);
+    setQuery('');
+    setSearchOpen(false);
     setSelection(from ? [from] : []);
     editing.current = null;   // cambiar de carpeta no renombra lo que se estaba editando
     setRenaming(null);
@@ -76,18 +136,49 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
   }, [target.id, target.isConnected, path, go, fail]);
 
   useEffect(() => { load(); box.current?.focus(); }, [load]);
-  // Mientras se mira, se refresca: el estado de cada fichero cambia con la copia.
+  // Mientras se mira, se refresca: el estado de cada fichero cambia con la copia. Buscando, no:
+  // los resultados se quedan quietos hasta que cambie lo buscado.
   useEffect(() => {
+    if (inSearch) return;
     const id = setInterval(load, 1000);
     return () => clearInterval(id);
-  }, [load]);
+  }, [load, inSearch]);
 
-  const entries = useMemo(() => listing?.entries ?? [], [listing]);
+  // Se busca 300 ms después de dejar de escribir; lo que ya no hace falta se corta en el servidor.
+  useEffect(() => {
+    if (!inSearch || !target.isConnected) return;
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      api.search(target.id, path, q, abort.signal)
+        .then(r => setFound({ ...r, q, tick: searchTick }))
+        .catch(e => { if (!abort.signal.aborted) { setFound({ entries: [], truncated: false, q, tick: searchTick }); fail(e); } });
+    }, 300);
+    return () => { clearTimeout(timer); abort.abort(); };
+  }, [inSearch, q, path, target.id, target.isConnected, searchTick, fail]);
+  // Al llegar a la carpeta, la fila señalada se ve aunque esté más abajo.
+  useEffect(() => {
+    if (!listing || !reveal.current) return;
+    document.querySelector(`[data-path="${CSS.escape(reveal.current)}"]`)?.scrollIntoView({ block: 'center' });
+    reveal.current = null;
+  }, [listing]);
+  /** Un resultado de la búsqueda: abre su carpeta con él señalado. */
+  const showInFolder = (e: BrowseEntry) => {
+    setAnchor(e.path);
+    go(parentOf(e.path), e.path);
+    if (parentOf(e.path) === path) load();   // misma carpeta: no cambia la ruta, se recarga a mano
+  };
+  const refresh = () => { if (inSearch) setSearchTick(t => t + 1); load(); };
+  const closeSearch = () => { setQuery(''); setSearchOpen(false); box.current?.focus(); };
+
+  const entries = useMemo(
+    () => sortEntries(inSearch ? (found?.q === q ? found.entries : []) : listing?.entries ?? [], sort),
+    [inSearch, found, q, listing, sort]);
   const chosen = entries.filter(e => selection.includes(e.path));
   const up = useCallback(() => {
+    if (searchOpen || query) { setQuery(''); setSearchOpen(false); return; }
     if (!path) { onBack(); return; }
     go(parentOf(path), path);
-  }, [path, go, onBack]);
+  }, [path, go, onBack, searchOpen, query]);
 
   const open = (e: BrowseEntry) => {
     if (e.isFolder) go(e.path);
@@ -114,7 +205,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
     let name = 'Nueva carpeta';
     for (let i = 2; names.has(name.toLowerCase()); i++) name = `Nueva carpeta ${i}`;
     api.createFolder(target.id, path, name)
-      .then(r => { setSelection([r.path]); startRename(r.path); load(); })
+      .then(r => { closeSearch(); setSelection([r.path]); startRename(r.path); load(); })
       .catch(fail);
   };
 
@@ -128,7 +219,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
     box.current?.focus();
     if (!name.trim() || name.trim() === e.name) return;
     api.rename(target.id, e.path, name.trim())
-      .then(r => { setSelection([r.path]); load(); })
+      .then(r => { setSelection([r.path]); refresh(); })
       .catch(fail);
   };
 
@@ -138,7 +229,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
       .then(r => {
         setSelection([]);
         if (r.failed.length) fail(new Error(r.failed.length === 1 ? `${r.failed[0].path}: ${r.failed[0].reason}` : `${r.failed.length} sin borrar: ${r.failed[0].reason}`));
-        load();
+        refresh();
       })
       .catch(fail);
   };
@@ -151,9 +242,11 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
     const at = entries.findIndex(e => e.path === (selection[selection.length - 1] ?? ''));
     const key = ev.key;
     const mod = ev.metaKey || ev.ctrlKey;
-    if ((key === 'Delete' || (ev.metaKey && key === 'Backspace')) && chosen.length) { ev.preventDefault(); setAskDelete(true); }
+    if ((key === 'Delete' || (ev.metaKey && key === 'Backspace')) && chosen.length && canDelete) { ev.preventDefault(); setAskDelete(true); }
     else if (key === 'Backspace' && !mod) { ev.preventDefault(); up(); }
-    else if (key === 'Escape') setSelection([]);
+    else if (key === 'Escape') { if (selection.length) setSelection([]); else if (searchOpen || query) closeSearch(); }
+    else if (mod && key.toLowerCase() === 'f') { ev.preventDefault(); setSearchOpen(true); }
+    else if (mod && key.toLowerCase() === 'r' && inSearch && chosen.length === 1) { ev.preventDefault(); showInFolder(chosen[0]); }
     else if (key === 'Enter' && chosen.length === 1) open(chosen[0]);
     else if (key === 'ArrowDown' || key === 'ArrowUp') {
       ev.preventDefault();
@@ -194,7 +287,17 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
     <div className="explorer" ref={box} tabIndex={-1}>
       <div className="edevice">{device}</div>
       <header className="counters ehead">
-        <button className="ib" data-tip={`${path ? 'Subir un nivel' : 'Volver a los destinos'} (${backKey})`} aria-label="Volver" onClick={up}><Icon name="back" size={15} /></button>
+        <button className="ib" data-tip={`${searchOpen || query ? 'Cerrar la búsqueda' : path ? 'Subir un nivel' : 'Volver a los destinos'} (${backKey})`} aria-label="Volver" onClick={up}><Icon name="back" size={15} /></button>
+        {/* Abierta, la búsqueda ocupa el sitio de la ruta. */}
+        {searchOpen || query ? (
+          <div className="search open"><Icon name="search" size={13} />
+            <input autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} autoFocus placeholder={`Buscar en ${crumbs[crumbs.length - 1] ?? deviceName(target)} y lo de dentro`} value={query} aria-label="Buscar en el dispositivo"
+              onChange={e => setQuery(e.target.value)}
+              onBlur={() => !query && setSearchOpen(false)}
+              onKeyDown={e => { if (e.key === 'Escape') closeSearch(); if (e.key === 'ArrowDown' && entries.length) { e.preventDefault(); e.currentTarget.blur(); setSelection([entries[0].path]); setAnchor(entries[0].path); } }} />
+            {query && <button className="clear" aria-label="Borrar la búsqueda" onMouseDown={e => e.preventDefault()} onClick={closeSearch}><Icon name="x" size={13} /></button>}
+          </div>
+        ) : <>
         <nav className="crumbs" aria-label="Ruta">
           <button onClick={() => go('')} className={`root${crumbs.length ? '' : ' here'}`} data-tip={`Raíz de ${deviceName(target)}`} aria-label={`Raíz de ${deviceName(target)}`}>
             <Icon name={deviceIcon(target)} size={16} /></button>
@@ -206,19 +309,32 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
           ))}
         </nav>
         <span className="grow" />
+        <button className="ib" data-tip={`Buscar en el dispositivo (${isWindows ? 'Ctrl+F' : '⌘F'})`} aria-label="Buscar en el dispositivo" onClick={() => setSearchOpen(true)} disabled={!target.isConnected}><Icon name="search" size={15} /></button>
+        </>}
         <button className="ib" data-tip={`Abrir esta carpeta en ${systemExplorer}`} aria-label={revealTip} onClick={() => api.reveal(target.id, path).catch(fail)}><Icon name="folder" size={15} /></button>
         <button className="ib" data-tip={`Nueva carpeta (${newFolderKeys})`} aria-label="Nueva carpeta" onClick={newFolder} disabled={!target.isConnected}><Icon name="folderPlus" size={15} /></button>
-        <button className="ib danger" data-tip={`Eliminar (${deleteKeys})`} aria-label="Eliminar" disabled={!chosen.length} onClick={() => setAskDelete(true)}><Icon name="trash" size={15} /></button>
+        {canDelete
+          ? <button className="ib danger" data-tip={`Eliminar (${deleteKeys})`} aria-label="Eliminar" disabled={!chosen.length} onClick={() => setAskDelete(true)}><Icon name="trash" size={15} /></button>
+          : <span className="ib locked" data-tip={'Este dispositivo no deja eliminar.\nSe cambia en Dispositivos.'} aria-label="No deja eliminar"><Icon name="trash" size={15} /></span>}
       </header>
 
       {!target.isConnected ? (
         <main className="list"><div className="blank"><Icon name="unplug" size={22} /><b>Dispositivo desconectado</b>
           <button className="link" style={{ pointerEvents: 'auto' }} onClick={onBack}>Volver a los destinos</button></div></main>
       ) : (
-        <main className={`list${dropping ? ' dropin' : ''}`} onClick={e => e.target === e.currentTarget && setSelection([])} onContextMenu={e => menuAt(e, false)}>
+        <main ref={listRef} onMouseDown={marquee.onMouseDown} className={`list${dropping ? ' dropin' : ''}`} onClick={e => e.target === e.currentTarget && setSelection([])} onContextMenu={e => menuAt(e, false)}>
+          <Marquee box={marquee.box} />
           <table className="etable" aria-label={`Contenido de ${crumbs[crumbs.length - 1] ?? deviceName(target)}`} aria-multiselectable="true">
             <colgroup><col /><col className="c-state" /><col className="c-size" /><col className="c-date" /></colgroup>
-            <thead><tr><th>Nombre</th><th>Estado</th><th className="r">Tamaño</th><th className="r">Modificado</th></tr></thead>
+            <thead><tr>
+              {([['name', 'Nombre', ''], ['state', 'Estado', ''], ['size', 'Tamaño', 'r'], ['date', 'Modificado', 'r']] as const).map(([key, label, cls]) => (
+                <th key={key} className={cls} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
+                  <button className={`sorth${sort.key === key ? ' on' : ''}`} onClick={() => sortBy(key)} data-tip={`Ordenar por ${label.toLowerCase()}`}>
+                    {label}{sort.key === key && <Icon name={sort.desc ? 'down' : 'up'} size={11} />}
+                  </button>
+                </th>
+              ))}
+            </tr></thead>
             <tbody>
               {entries.map(e => (
                 <tr key={e.path} data-path={e.path} aria-selected={selection.includes(e.path)} className={selection.includes(e.path) ? 'sel' : ''}
@@ -228,12 +344,18 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
                     <div className="ename">
                       <Icon name={e.isFolder ? 'folder' : 'file'} size={16} />
                       {renaming === e.path
-                        ? <input autoFocus defaultValue={e.name} aria-label="Nombre nuevo"
+                        ? <input autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} autoFocus defaultValue={e.name} aria-label="Nombre nuevo"
                             onFocus={ev => { const dot = e.isFolder ? -1 : e.name.lastIndexOf('.'); ev.currentTarget.setSelectionRange(0, dot > 0 ? dot : e.name.length); }}
                             onClick={ev => ev.stopPropagation()} onDoubleClick={ev => ev.stopPropagation()}
                             onKeyDown={ev => { ev.stopPropagation(); if (ev.key === 'Enter') rename(e, ev.currentTarget.value); if (ev.key === 'Escape') { editing.current = null; setRenaming(null); box.current?.focus(); } }}
                             onBlur={ev => rename(e, ev.currentTarget.value)} />
                         : <span className={e.state === 'queued' ? 'mute' : ''}>{e.name}</span>}
+                      {inSearch && renaming !== e.path && (
+                        <button className="eparent" data-tip={`Ir a su carpeta (${isWindows ? 'Ctrl+R' : '⌘R'})`} aria-label={`Ir a la carpeta de ${e.name}`}
+                          onClick={ev => { ev.stopPropagation(); showInFolder(e); }} onDoubleClick={ev => ev.stopPropagation()}>
+                          <Icon name="folderUp" size={12} /><span>{parentOf(e.path) || deviceName(target)}</span>
+                        </button>
+                      )}
                     </div>
                   </td>
                   <td><EntryStateTag e={e} /></td>
@@ -243,30 +365,38 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
               ))}
             </tbody>
           </table>
-          {listing && entries.length === 0 && (
+          {inSearch && entries.length === 0 && (
+            searchBusy
+              ? <div className="blank"><Icon name="search" size={22} /><b>Buscando…</b></div>
+              : <div className="blank"><Icon name="search" size={22} /><b>Nada con «{q}»</b><span>Busca en {crumbs[crumbs.length - 1] ?? deviceName(target)} y todas sus carpetas.</span></div>
+          )}
+          {!inSearch && listing && entries.length === 0 && (
             <div className="blank"><Icon name="folder" size={22} /><b>Carpeta vacía</b><span>Arrastra aquí ficheros o carpetas para copiarlos en ella.</span></div>
           )}
         </main>
       )}
 
       <div className="efoot">
-        <span>{entries.length} elemento{entries.length === 1 ? '' : 's'}</span>
+        {inSearch
+          ? <span>{searchBusy ? 'Buscando…' : `${entries.length} resultado${entries.length === 1 ? '' : 's'}${found?.truncated ? ' (hay más: afina la búsqueda)' : ''}`}</span>
+          : <span>{entries.length} elemento{entries.length === 1 ? '' : 's'}</span>}
         {chosen.length > 0 && <span>{chosen.length} seleccionado{chosen.length === 1 ? '' : 's'}{selectedBytes > 0 ? ` (${formatBytes(selectedBytes)})` : ''}</span>}
       </div>
 
       {menu && (
         <div className="menu" style={{ left: menu.x, top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
           {menu.row && chosen.length === 1 && <button role="menuitem" onClick={() => { setMenu(null); open(chosen[0]); }}><Icon name={chosen[0].isFolder ? 'folder' : 'play'} size={13} />Abrir</button>}
+          {menu.row && inSearch && chosen.length === 1 && <button role="menuitem" onClick={() => { setMenu(null); showInFolder(chosen[0]); }}><Icon name="folderUp" size={13} />Ir a su carpeta</button>}
           {menu.row && chosen.length === 1 && <button role="menuitem" onClick={() => { setMenu(null); startRename(chosen[0].path); }}><Icon name="edit" size={13} />Renombrar</button>}
           <button role="menuitem" onClick={newFolder}><Icon name="folderPlus" size={13} />Nueva carpeta</button>
           <button role="menuitem" onClick={() => { setMenu(null); api.reveal(target.id, menu.row && chosen.length === 1 ? chosen[0].path : path).catch(fail); }}>
             <Icon name="folder" size={13} />Mostrar en {systemExplorer}</button>
-          {menu.row && chosen.length > 0 && <><hr />
+          {menu.row && chosen.length > 0 && canDelete && <><hr />
             <button role="menuitem" className="danger" onClick={() => { setMenu(null); setAskDelete(true); }}><Icon name="trash" size={13} />Eliminar{chosen.length > 1 ? ` (${chosen.length})` : ''}</button></>}
         </div>
       )}
 
-      {askDelete && chosen.length > 0 && (
+      {askDelete && canDelete && chosen.length > 0 && (
         <Confirm
           text={chosen.length === 1 ? `¿Eliminar «${chosen[0].name}»?` : `¿Eliminar ${chosen.length} elementos?`}
           detail={`Se borra del dispositivo${chosen.some(e => e.isFolder) ? ' con todo lo que tenga dentro' : ''}${selectedBytes > 0 ? ` (${formatBytes(selectedBytes)}${chosen.some(e => e.isFolder) ? ' más lo de las carpetas' : ''})` : ''}. No se puede deshacer.`}

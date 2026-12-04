@@ -172,9 +172,13 @@ button.chip:hover{border-color:var(--accent)}
 .page h2{font-size:13px;font-weight:600;margin:0 0 6px}
 .page p{margin:0 0 10px;font-size:12px}
 .logbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:0 0 10px}
-.logbar .search{border-color:var(--line-2);margin-left:auto}
-.logbar .chip.export{color:var(--ink);gap:6px}
-.logbar .chip.export:disabled{opacity:.5}
+.logbar .search{border-color:var(--line-2);flex:1 1 auto;width:auto;min-width:160px;height:32px;border-radius:8px;margin-left:6px}
+.logbar .search input{font-size:14px}
+.loghead{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.loghead.sp{margin-top:18px}
+.loghead h2{margin:0}
+.loghead .export{margin-left:auto;height:32px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;border-radius:8px}
+.loghead .export:disabled{opacity:.5}
 .logbar .search:focus-within{border-color:var(--accent)}
 .loglist{display:flex;flex-direction:column;gap:3px;user-select:text;font-variant-numeric:tabular-nums}
 .logrow{display:flex;gap:10px}
@@ -341,3 +345,18 @@ button.folder:hover{border-color:var(--accent)}
 .list.dropin{box-shadow:inset 0 0 0 2px var(--accent)}
 .dicon{border-radius:7px;width:30px;height:30px}
 .dicon:hover{background:var(--side)}
+
+/* seleccionar arrastrando: el rectángulo */
+.marquee{position:absolute;z-index:3;pointer-events:none;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:2px}
+.etable th button.sorth{display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 4px;margin:0 -4px;border-radius:5px;font:inherit;color:inherit}
+.etable th button.sorth:hover{background:var(--side);color:var(--ink)}
+.etable th button.sorth.on{color:var(--ink);font-weight:600}
+.etable th.r button.sorth{flex-direction:row-reverse}
+.ename > button.eparent{display:inline-flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;height:24px;padding:0 7px;border-radius:6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--mute);font:inherit;font-size:12px;margin-left:2px}
+.ename > button.eparent > .ic{flex:none}
+.ename > button.eparent > span{overflow:hidden;text-overflow:ellipsis}
+.ename > button.eparent:hover{background:var(--side);color:var(--accent)}
+.ehead .search.open{margin-left:2px}
+.search .clear{display:grid;place-items:center;width:22px;height:22px;border-radius:5px;color:var(--mute);flex:none}
+.search .clear:hover{background:var(--side);color:var(--ink)}
+.ehead .ib.locked{opacity:.35;cursor:default}

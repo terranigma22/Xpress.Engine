@@ -162,4 +162,59 @@ public sealed class ExplorerTests
         Assert.True(File.Exists(Path.Combine(dst.Path, "Serie", "T2", "Show", "e10.bin")));
         Assert.False(Directory.Exists(Path.Combine(dst.Path, "Serie", "T2", "Show", "Show")));
     }
+
+    [Fact]
+    public async Task Search_finds_by_words_without_case_or_accents_inside_the_folder()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = Show(src);
+        dst.File("Películas/Acción/La_Película.Final.mkv", 1_000, seed: 1);
+        dst.File("Películas/otra.mkv", 1_000, seed: 2);
+        dst.File("Música/película.mp3", 1_000, seed: 3);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        await engine.Copy([show], [target], new CopyOptions { Structure = Structure.KeepFolder }).Completion.WaitAsync(Timeout, Ct);
+
+        var all = target.Search("PELICULA", cancellationToken: Ct);
+        Assert.Equal([Path.Combine("Música", "película.mp3"), "Películas", Path.Combine("Películas", "Acción", "La_Película.Final.mkv")],
+            all.Entries.Select(e => e.Path));
+        Assert.False(all.Truncated);
+        Assert.True(all.Entries[1].IsFolder);
+
+        var words = target.Search("final pelicula", "Películas", cancellationToken: Ct);
+        Assert.Equal("La_Película.Final.mkv", Assert.Single(words.Entries).Name);
+
+        var delivered = target.Search("e1", cancellationToken: Ct);
+        Assert.Equal(["e1.bin", "e10.bin"], delivered.Entries.Select(e => e.Name));
+        Assert.All(delivered.Entries, e => Assert.Equal(EntryState.Delivered, e.State));
+
+        var limited = target.Search("e", limit: 2, cancellationToken: Ct);
+        Assert.Equal(2, limited.Entries.Count);
+        Assert.True(limited.Truncated);
+
+        Assert.Throws<ArgumentException>(() => target.Search("  ", cancellationToken: Ct));
+        Assert.Throws<ArgumentException>(() => target.Search("x", "..", cancellationToken: Ct));
+    }
+
+    [Fact]
+    public async Task Search_finds_queued_files_that_are_not_on_disk_yet()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = Show(src);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        target.Pause();
+        var job = engine.Copy([show], [target], new CopyOptions { Structure = Structure.KeepFolder });
+        await job.WhenPlanned.WaitAsync(Timeout, Ct);
+
+        var found = target.Search("e2", cancellationToken: Ct);
+        var entry = Assert.Single(found.Entries);
+        Assert.Equal(Path.Combine("Show", "e2.bin"), entry.Path);
+        Assert.Equal(EntryState.Queued, entry.State);
+
+        target.Resume();
+        await job.Completion.WaitAsync(Timeout, Ct);
+    }
 }

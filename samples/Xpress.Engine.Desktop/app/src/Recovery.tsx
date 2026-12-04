@@ -49,7 +49,7 @@ export function RecoveryBar({ recovery, onDone, fail }: {
     <div className="recovery" role="status">
       <Icon name="alert" size={15} />
       {saving ? <>
-        <input className="txtin rname" autoFocus value={name} maxLength={80} aria-label="Nombre de la sesión"
+        <input autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} className="txtin rname" autoFocus value={name} maxLength={80} aria-label="Nombre de la sesión"
           onChange={e => setName(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && name.trim()) save(); if (e.key === 'Escape') setSaving(false); }} />
         <span className="grow" />

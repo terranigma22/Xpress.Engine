@@ -72,6 +72,25 @@ public sealed class Settings
         }
     }
 
+    // Se puede borrar desde el explorador, por Id del volumen. Sin entrada: sí, salvo en el del equipo.
+    public Dictionary<string, bool> DeleteAllowed { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool CanDeleteFor(string id, bool isSystem)
+    {
+        lock (_sync) return DeleteAllowed.TryGetValue(id, out var allowed) ? allowed : !isSystem;
+    }
+
+    /// <summary>Deja o no borrar desde el explorador en esos dispositivos (se recuerda).</summary>
+    public void SetCanDelete(IEnumerable<(string Id, bool IsSystem)> devices, bool allowed)
+    {
+        lock (_sync)
+        {
+            foreach (var (id, isSystem) in devices)
+                if (allowed == !isSystem) DeleteAllowed.Remove(id); else DeleteAllowed[id] = allowed;
+            Save();
+        }
+    }
+
     public string? KindFor(string id)
     {
         lock (_sync) return CustomKinds.TryGetValue(id, out var kind) ? kind : null;

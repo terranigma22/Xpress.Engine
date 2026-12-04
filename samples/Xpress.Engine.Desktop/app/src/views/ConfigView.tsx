@@ -70,7 +70,7 @@ function StructureTab({ settings, onSave }: { settings: AppSettings; onSave: (ch
             <span>Carpeta personalizada</span>
             <small>Hoy se usará: {settings.customFolderToday ?? settings.customFolder}</small>
           </div>
-          <input className="txtin" key={settings.customFolder} defaultValue={settings.customFolder}
+          <input autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} className="txtin" key={settings.customFolder} defaultValue={settings.customFolder}
             onBlur={e => e.target.value !== settings.customFolder && onSave({ customFolder: e.target.value })}
             onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} aria-label="Nombre de la carpeta personalizada" />
         </label>

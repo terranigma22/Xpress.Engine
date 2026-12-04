@@ -37,6 +37,11 @@ public sealed record BrowseEntry(string Name, string Path, bool IsFolder, long L
 /// <param name="Total">Capacidad del dispositivo (-1 si no se sabe).</param>
 public sealed record FolderListing(string Folder, IReadOnlyList<BrowseEntry> Entries, long Free, long Total);
 
+/// <summary>Lo encontrado al buscar en un destino.</summary>
+/// <param name="Entries">Lo encontrado, por ruta en orden natural.</param>
+/// <param name="Truncated">Había más: se paró en el límite.</param>
+public sealed record SearchResult(IReadOnlyList<BrowseEntry> Entries, bool Truncated);
+
 /// <summary>Lo que hizo un borrado.</summary>
 /// <param name="Files">Ficheros borrados.</param>
 /// <param name="Bytes">Bytes liberados.</param>

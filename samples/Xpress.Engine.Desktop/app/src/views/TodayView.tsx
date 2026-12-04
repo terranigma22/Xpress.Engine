@@ -50,7 +50,7 @@ export function TodayView() {
         {!(searching || query) && <span className="grow" />}
         {searching || query
           ? <div className="search open"><Icon name="search" size={13} />
-              <input autoFocus placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
+              <input autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} autoFocus placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
                 onBlur={() => setSearching(false)} onKeyDown={e => e.key === 'Escape' && (setQuery(''), setSearching(false))}
                 aria-label="Buscar dispositivo o fichero" /></div>
           : <button className="ib" data-tip="Buscar" aria-label="Buscar" onClick={() => setSearching(true)}><Icon name="search" size={15} /></button>}
