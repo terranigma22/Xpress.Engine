@@ -11,3 +11,14 @@ npx tauri dev
 - Los dispositivos externos se activan solos como destino (en la carpeta configurada).
 - Arrastra desde el Finder: sobre la selección, sobre una fila o a todos.
 - Probada en macOS; Windows queda pendiente.
+
+## App de macOS
+
+```bash
+../build-mac.sh          # Apple Silicon
+../build-mac.sh --intel  # Mac con Intel (antes: rustup target add x86_64-apple-darwin)
+```
+
+Deja `Xpress Copy.app` y un `.dmg` en `src-tauri/target/<destino>/release/bundle/`. El servidor del
+engine va dentro del `.app` como un solo ejecutable con su .NET: el Mac del cliente no necesita .NET.
+Sin firmar ni notarizar: en otro Mac se abre la primera vez con clic derecho → Abrir.

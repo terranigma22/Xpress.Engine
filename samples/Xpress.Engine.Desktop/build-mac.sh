@@ -1,0 +1,27 @@
+#!/bin/zsh
+# Xpress Copy para macOS: el .app y el .dmg, con el servidor del engine dentro (un solo ejecutable
+# con su .NET: el Mac del cliente no necesita .NET).
+#   ./build-mac.sh          → Apple Silicon (M1, M2…)
+#   ./build-mac.sh --intel  → Mac con Intel (necesita: rustup target add x86_64-apple-darwin)
+# Resultado: app/src-tauri/target/<destino>/release/bundle/{macos,dmg}/
+set -euo pipefail
+cd "$(dirname "$0")"
+
+rid=osx-arm64; triple=aarch64-apple-darwin
+if [[ "${1:-}" == "--intel" ]]; then rid=osx-x64; triple=x86_64-apple-darwin; fi
+
+echo "── Servidor del engine ($rid)"
+out="$(mktemp -d)"
+dotnet publish server -c Release -r "$rid" --self-contained -p:PublishSingleFile=true -o "$out" -v q -nologo
+mkdir -p app/src-tauri/binaries
+cp "$out/xpress-engine-server" "app/src-tauri/binaries/xpress-engine-server-$triple"
+rm -rf "${out:?}"
+
+echo "── App ($triple)"
+cd app
+[[ -d node_modules ]] || npm ci --silent   # sin tocar los de la app en desarrollo
+# El servidor solo se mete al construir (en tauri.macos.conf.json, «tauri dev» lo exigiría en cada clon).
+npx tauri build --target "$triple" --config '{"bundle":{"externalBin":["binaries/xpress-engine-server"]}}'
+
+echo "── Listo:"
+ls -1d "src-tauri/target/$triple/release/bundle/macos/"*.app "src-tauri/target/$triple/release/bundle/dmg/"*.dmg
