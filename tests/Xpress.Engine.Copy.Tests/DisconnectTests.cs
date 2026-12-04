@@ -57,6 +57,23 @@ public sealed class DisconnectTests
     }
 
     [Fact]
+    public async Task An_idle_target_that_disappears_is_marked_disconnected()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = MakeShow(src, files: 2);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        Assert.Equal(new JobResult(2, 0, 0, 0), await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct));
+
+        // Sin trabajo, la raíz deja de estar: el engine lo nota solo.
+        target.TestUnplugged = () => true;
+        await WaitUntilAsync(() => !target.IsConnected, "desconectado sin trabajo");
+        // Su sesión sigue: lo entregado se conserva (al volver, el cliente lo registra y se reengancha).
+        Assert.Equal(2, target.GetDelivered().Count);
+    }
+
+    [Fact]
     public async Task Unplugged_target_waits_without_spending_retries_and_resumes_when_it_comes_back()
     {
         using var src = new TempDir("src");

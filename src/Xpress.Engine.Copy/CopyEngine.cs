@@ -1113,11 +1113,12 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 try { WatchDevices(); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* se reintenta en el próximo tick */ }
 
-                // Un dispositivo con ficheros fallidos que ya no está: se da por desconectado, así esos
-                // ficheros esperan a que vuelva (nadie más lo notaría si no le queda nada en curso).
-                List<Target> failed;
-                lock (Sync) failed = [.. _targets.Where(t => t.IsConnected && t.Failed.Any(f => f.Transient))];
-                foreach (var target in failed.Where(t => !t.RootExists))
+                // Un dispositivo que ya no está, aunque no tenga trabajo: se da por desconectado (nadie
+                // más lo notaría si no escribe nada). Sus fallidos esperan a que vuelva y el cliente sabe
+                // que no está. Su sesión sigue: si vuelve, se reengancha como cualquier desconectado.
+                List<Target> connected;
+                lock (Sync) connected = [.. _targets.Where(t => t.IsConnected)];
+                foreach (var target in connected.Where(t => !t.RootExists))
                     lock (Sync) MarkDisconnected(target);
 
                 List<Target> offline;
