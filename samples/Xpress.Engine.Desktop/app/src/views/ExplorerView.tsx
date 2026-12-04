@@ -126,6 +126,12 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
   // La fila que hay que mostrar al llegar a la carpeta (la de la que se venía, o el resultado buscado).
   const reveal = useRef<string | null>(null);
   const go = useCallback((to: string, from?: string) => {
+    // La misma carpeta (la miga de donde ya estás): no se vacía la lista; solo se deja de buscar.
+    if (to === path && !from) {
+      setQuery('');
+      setSearchOpen(false);
+      return;
+    }
     reveal.current = from ?? null;
     setListing(undefined);
     setQuery('');
@@ -134,7 +140,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
     editing.current = null;   // cambiar de carpeta no renombra lo que se estaba editando
     setRenaming(null);
     onPath(to);
-  }, [onPath]);
+  }, [onPath, path]);
   const load = useCallback(() => {
     if (!target.isConnected) return;
     api.browse(target.id, path).then(setListing).catch(e => {
@@ -327,12 +333,12 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
           </div>
         ) : <>
         <nav className="crumbs" aria-label="Ruta">
-          <button onClick={() => go('')} className={`root${crumbs.length ? '' : ' here'}`} data-tip={`Raíz de ${deviceName(target)}`} aria-label={`Raíz de ${deviceName(target)}`}>
+          <button onClick={() => go('')} className={`root${crumbs.length ? '' : ' here'}`} aria-current={crumbs.length ? undefined : 'location'} data-tip={`Raíz de ${deviceName(target)}`} aria-label={`Raíz de ${deviceName(target)}`}>
             <Icon name={deviceIcon(target)} size={16} /></button>
           {crumbs.map((c, i) => (
             <span key={i}>
               <Icon name="chevron" size={12} />
-              <button className={i === crumbs.length - 1 ? 'here' : ''} onClick={() => go(crumbs.slice(0, i + 1).join(sep(path)))}>{c}</button>
+              <button className={i === crumbs.length - 1 ? 'here' : ''} aria-current={i === crumbs.length - 1 ? 'location' : undefined} onClick={() => go(crumbs.slice(0, i + 1).join(sep(path)))}>{c}</button>
             </span>
           ))}
         </nav>
