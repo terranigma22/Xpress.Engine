@@ -43,12 +43,13 @@ export function TodayView() {
     <>
       <header className="counters">
         <span className="chip total" data-tip="Copiado hoy"><b>{formatBytes(t?.bytes ?? 0)}</b></span>
-        <span className="chip"><b>{t?.devices ?? 0}</b> dispositivos</span>
-        <span className="chip"><b>{t?.files ?? 0}</b> ficheros</span>
+        <span className="chip" data-tip="Dispositivos"><b>{t?.devices ?? 0}</b> D</span>
+        <span className="chip" data-tip="Ficheros"><b>{t?.files ?? 0}</b> F</span>
         {t && t.errors > 0 && <span className="chip bad" data-tip="Ficheros que fallaron y no se copiaron después"><b className="bad">{t.errors}</b> con error</span>}
-        <span className="grow" />
+        {/* Abierta, la búsqueda ocupa todo el hueco hasta los contadores. */}
+        {!(searching || query) && <span className="grow" />}
         {searching || query
-          ? <div className="search"><Icon name="search" size={13} />
+          ? <div className="search open"><Icon name="search" size={13} />
               <input autoFocus placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
                 onBlur={() => setSearching(false)} onKeyDown={e => e.key === 'Escape' && (setQuery(''), setSearching(false))}
                 aria-label="Buscar dispositivo o fichero" /></div>

@@ -108,7 +108,10 @@ export interface ViewProps {
   dropIds?: number[];
   onSelect: (id: number, e: React.MouseEvent | React.KeyboardEvent) => void;
   onMenu: (id: number, e: React.MouseEvent) => void;
-  onOpen: (id: number) => void;
+  /** Doble clic o Enter: el explorador interno. */
+  onExplore: (id: number) => void;
+  /** Clic en el icono: la carpeta en el Finder / Explorador. */
+  onReveal: (id: number) => void;
   /** La estructura que se aplicará a ese destino (según su categoría). */
   structureFor?: (t: TargetView) => { icon: IconName; label: string; category: string } | undefined;
 }
@@ -120,10 +123,10 @@ export function itemProps(t: TargetView, p: ViewProps) {
     tabIndex: 0,
     'aria-selected': p.selection.includes(t.id),
     onClick: (e: React.MouseEvent) => p.onSelect(t.id, e),
-    onDoubleClick: () => p.onOpen(t.id),
+    onDoubleClick: () => p.onExplore(t.id),
     onContextMenu: (e: React.MouseEvent) => p.onMenu(t.id, e),
     onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter') p.onOpen(t.id);
+      if (e.key === 'Enter') p.onExplore(t.id);
       if (e.key === ' ') { e.preventDefault(); p.onSelect(t.id, e); }
     },
   };

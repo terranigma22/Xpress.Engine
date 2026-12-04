@@ -176,6 +176,14 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+/** Estado de un fichero del destino para el engine en esta sesión. */
+export type EntryState = 'none' | 'delivered' | 'copying' | 'queued' | 'failed' | 'partial';
+export interface BrowseEntry {
+  name: string; path: string; isFolder: boolean; length: number; modified: string | null;
+  state: EntryState; progress: number; pending: number; failed: number;
+}
+export interface FolderListing { folder: string; free: number; total: number; entries: BrowseEntry[] }
+
 /** Lo hecho hoy (GET /api/today). Fechas en UTC. */
 export interface DayView {
   date: string;
@@ -193,6 +201,8 @@ export const api = {
   devices: () => call<Device[]>('/devices'),
   snapshot: () => call<Snapshot>('/snapshot'),
   events: (after: number) => call<FeedItem[]>(`/events?after=${after}`),
+  /** Guarda el registro en Descargas (con el equipo, dispositivos y destinos) y lo muestra en el Finder. */
+  exportLog: () => call<{ path: string }>('/log/export', { method: 'POST' }),
   /** Muestra u oculta dispositivos (se recuerda). Uno visible se activa como destino. */
   setDevicesVisible: (ids: string[], visible: boolean) =>
     call<Device[]>('/devices/visible', { method: 'POST', body: JSON.stringify({ ids, visible }) }),
@@ -204,6 +214,18 @@ export const api = {
   saveSettings: (change: Partial<AppSettings>) => call<AppSettings>('/settings', { method: 'POST', body: JSON.stringify(change) }),
   targetAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'priority' | 'unpriority' | 'open' | 'retry', delta?: number) =>
     call<void>(`/targets/${id}/${action}`, { method: 'POST', body: JSON.stringify({ delta: delta ?? 1 }) }),
+  /** Abre en el Finder / Explorador la raíz, una carpeta del destino, o señala un fichero en la suya. */
+  reveal: (id: number, path = '') => call<void>(`/targets/${id}/open`, { method: 'POST', body: JSON.stringify({ path }) }),
+  /** Abre un fichero del destino con su aplicación. */
+  launch: (id: number, path: string) => call<void>(`/targets/${id}/launch`, { method: 'POST', body: JSON.stringify({ path }) }),
+  /** Explorador interno: una carpeta del destino con el estado de cada fichero. */
+  browse: (id: number, path: string) => call<FolderListing>(`/targets/${id}/browse?path=${encodeURIComponent(path)}`),
+  createFolder: (id: number, path: string, name: string) =>
+    call<{ path: string }>(`/targets/${id}/folder`, { method: 'POST', body: JSON.stringify({ path, name }) }),
+  rename: (id: number, path: string, name: string) =>
+    call<{ path: string }>(`/targets/${id}/rename`, { method: 'POST', body: JSON.stringify({ path, name }) }),
+  deleteEntries: (id: number, paths: string[]) =>
+    call<{ files: number; bytes: number; failed: { path: string; reason: string }[] }>(`/targets/${id}/delete`, { method: 'POST', body: JSON.stringify({ paths }) }),
   pause: () => call<void>('/pause', { method: 'POST' }),
   resume: () => call<void>('/resume', { method: 'POST' }),
   /** Clonar lista: los destinos reciben lo que tiene el origen, en la misma ruta. */
@@ -220,8 +242,9 @@ export const api = {
   deleteSession: (name: string) => call<void>(`/sessions/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   /** Lo hecho hoy, del historial del engine. */
   today: () => call<DayView>('/today'),
-  copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy') =>
-    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode }) }),
+  /** «folder»: soltado en una carpeta del explorador (un solo destino). */
+  copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy', folder?: string) =>
+    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode, folder }) }),
   /** Lo que haría una tirada en cada destino, sin tocar nada. */
   copyPreview: (paths: string[], targetIds: number[] | undefined, onlyFiles: boolean, mode: CopyMode) =>
     call<SyncPreview[]>('/copy/preview', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode }) }),

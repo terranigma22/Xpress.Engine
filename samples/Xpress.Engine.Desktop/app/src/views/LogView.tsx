@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { FeedItem, SessionView } from '../api';
+import { api, type FeedItem, type SessionView } from '../api';
+import { systemExplorer } from '../platform';
 import { Icon } from '../icons';
 import { SavedSessions } from '../Recovery';
 
@@ -22,6 +23,7 @@ export function LogView({ feed, sessions, onSessionsChange, fail }: {
 }) {
   const [kind, setKind] = useState<(typeof kinds)[number]['key']>('all');
   const [query, setQuery] = useState('');
+  const [exporting, setExporting] = useState(false);
   const levels = kinds.find(k => k.key === kind)?.levels;
   const q = query.trim().toLowerCase();
   const shown = feed.filter(f => (!levels || levels.includes(f.level)) && (!q || f.text.toLowerCase().includes(q)));
@@ -41,6 +43,11 @@ export function LogView({ feed, sessions, onSessionsChange, fail }: {
         <div className="search"><Icon name="search" size={13} />
           <input placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
             onKeyDown={e => e.key === 'Escape' && setQuery('')} aria-label="Buscar en el registro" /></div>
+        <button className="chip export" data-tip={`Guarda el registro de los últimos días en Descargas\ny lo muestra en ${systemExplorer}, para enviarlo si hay problemas`}
+          data-tip-end="" disabled={exporting} onClick={() => {
+            setExporting(true);
+            api.exportLog().catch(fail).finally(() => setExporting(false));
+          }}><Icon name="download" size={14} />Exportar</button>
       </div>
       {shown.length === 0 && <p className="mute">{feed.length === 0 ? 'Nada todavía.' : 'Nada con este filtro.'}</p>}
       <div className="loglist">

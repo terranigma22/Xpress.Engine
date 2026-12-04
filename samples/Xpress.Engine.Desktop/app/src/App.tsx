@@ -19,6 +19,7 @@ import { ReaderList } from './ReaderList';
 import { RecoveryBar } from './Recovery';
 import { TileGrid } from './views/TileGrid';
 import { TodayView } from './views/TodayView';
+import { ExplorerView } from './views/ExplorerView';
 
 type Action = 'pause' | 'resume' | 'cancel' | 'priority' | 'priorityDown' | 'unpriority' | 'retry';
 type Page = 'targets' | 'today' | 'log' | 'settings' | 'config';
@@ -72,6 +73,12 @@ export default function App() {
   const [error, setError] = useState<string>();
   const [ask, setAsk] = useState<{ ids: number[] } | null>(null);
   const [recovery, setRecovery] = useState<SessionView>();
+  // Explorador interno abierto (sustituye a la lista): el destino y la carpeta. Se recuerda.
+  // Con la raíz: tras reiniciar, el mismo número puede ser otro dispositivo.
+  const [explore, setExplore] = useState<{ id: number; root: string; path: string } | null>(() => {
+    try { return JSON.parse(localStorage.getItem('explore') ?? 'null'); } catch { return null; }
+  });
+  const exploreRef = useRef(explore);
   const [sessions, setSessions] = useState<SessionView[]>([]);
   const lastSeq = useRef(0);
 
@@ -123,6 +130,7 @@ export default function App() {
   useEffect(() => { localStorage.setItem('view', view); }, [view]);
   useEffect(() => { localStorage.setItem('filter', JSON.stringify(filter)); }, [filter]);
   useEffect(() => { localStorage.setItem('page', page); }, [page]);
+  useEffect(() => { localStorage.setItem('explore', JSON.stringify(explore)); exploreRef.current = explore; }, [explore]);
 
   const fail = useCallback((e: unknown) => {
     setError(e instanceof Error ? e.message : String(e));
@@ -136,6 +144,10 @@ export default function App() {
   const visible = targets.filter(t =>
     matches(t, filter, reading) && (!query || t.name.toLowerCase().includes(query.toLowerCase())));
   const chosen = targets.filter(t => selection.includes(t.id));
+  // Si ese destino ya no está (cancelado, o tras reiniciar), se ve la lista.
+  const explored = explore ? targets.find(t => t.id === explore.id && t.root === explore.root) : undefined;
+  const explorePath = useCallback((path: string) => setExplore(e => (e ? { ...e, path } : e)), []);
+  const closeExplorer = useCallback(() => setExplore(null), []);
 
   // Clic: uno solo. Cmd/Ctrl+clic: añade o quita. Mayús+clic: el rango desde el último.
   const select = (id: number, e: React.MouseEvent | React.KeyboardEvent) => {
@@ -160,6 +172,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === 'INPUT') return;
+      if (exploreRef.current && targetsRef.current.some(t => t.id === exploreRef.current?.id)) return;   // el explorador tiene su propio teclado
       if (e.key === 'Escape') { setSelection([]); setMenu(null); }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setSelection(visibleRef.current.map(t => t.id)); }
     };
@@ -189,6 +202,15 @@ export default function App() {
         else if (p.type === 'leave') setDrag(null);
         else if (p.type === 'drop') {
           setDrag(null);
+          // En el explorador: a ese destino, dentro de la carpeta abierta.
+          const into = exploreRef.current;
+          if (into && targetsRef.current.some(t => t.id === into.id && t.root === into.root)) {
+            const m = modeRef.current;
+            api.copy(p.paths, [into.id], onlyNextRef.current || altRef.current, m === 'copy' ? 'copy' : m, into.path || undefined).catch(fail);
+            if (m !== 'copy') setMode('copy');
+            if (onlyNextRef.current) setOnlyNext(false);
+            return;
+          }
           const ids = dropTargets(itemAt(p.position.x, p.position.y), selectionRef.current);
           if (!ids && !targetsRef.current.some(t => t.isConnected)) { fail(new Error('No hay destinos conectados.')); return; }
           const only = onlyNextRef.current || altRef.current;
@@ -225,7 +247,8 @@ export default function App() {
   };
 
   const dropIds = drag ? dropTargets(drag.over, selection) : undefined;
-  const dropLabel = !drag ? '' : dropIds == null ? 'Soltar: a todos los destinos'
+  const dropLabel = !drag ? '' : explored ? `Soltar: en ${explore?.path ? explore.path.split(/[\\/]/).pop() : deviceName(explored)}`
+    : dropIds == null ? 'Soltar: a todos los destinos'
     : dropIds.length === 1 ? `Soltar: solo a ${(n => n ? deviceName(n) : '')(targets.find(t => t.id === dropIds[0]))}`
     : `Soltar: a los ${dropIds.length} seleccionados`;
   const dropText = onlyNext ? `${dropLabel} · solo ficheros` : dropLabel;
@@ -247,7 +270,11 @@ export default function App() {
       return { icon: s.icon, label: s.label, category: c.label };
     },
     onSelect: select,
-    onOpen: id => api.targetAction(id, 'open').catch(fail),
+    onExplore: id => {
+      const t = targets.find(x => x.id === id);
+      if (t) { setMenu(null); setExplore({ id, root: t.root, path: '' }); }
+    },
+    onReveal: id => api.reveal(id).catch(fail),
     onMenu: (id, e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -273,12 +300,17 @@ export default function App() {
 
       <div className="main">
         <div className="rslot">{recovery && <RecoveryBar recovery={recovery} onDone={afterRecovery} fail={fail} />}</div>
-        {page === 'targets' && <>
+        {page === 'targets' && explore && explored && (
+          <ExplorerView target={explored} path={explore.path} onPath={explorePath} onBack={closeExplorer} fail={fail} dropping={!!drag}
+            device={<DetailedList {...viewProps} targets={[explored]} dropIds={undefined} onExplore={() => explorePath('')} />} />
+        )}
+        {page === 'targets' && !(explore && explored) && <>
           <header className="counters">
             <FilterSelect targets={targets} readers={readers.filter(r => !r.isIsolated).length} reading={reading} value={filter} onChange={setFilter} />
-            <span className="grow" />
+            {/* Abierta, la búsqueda ocupa todo el hueco hasta el filtro. */}
+            {!(searching || query) && <span className="grow" />}
             {searching || query
-              ? <div className="search"><Icon name="search" size={13} />
+              ? <div className="search open"><Icon name="search" size={13} />
                   <input autoFocus placeholder="Buscar" value={query} onChange={e => setQuery(e.target.value)}
                     onBlur={() => setSearching(false)} onKeyDown={e => e.key === 'Escape' && (setQuery(''), setSearching(false))} aria-label="Buscar destino" /></div>
               : <button className="ib" data-tip="Buscar" aria-label="Buscar" onClick={() => setSearching(true)}><Icon name="search" size={15} /></button>}
@@ -351,7 +383,7 @@ export default function App() {
       )}
 
       {drag && (
-        <div className={`overlay${dropIds == null ? ' all' : ''}`}>
+        <div className={`overlay${dropIds == null && !explored ? ' all' : ''}`}>
           <div><Icon name="drag" size={15} />{dropText}</div>
         </div>
       )}

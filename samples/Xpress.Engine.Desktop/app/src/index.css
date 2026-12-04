@@ -30,7 +30,11 @@ button:disabled{opacity:.4;cursor:default}
 .counters .ib{width:34px;height:32px;border-radius:8px}
 .counters .ib > .ic{width:19px;height:19px;stroke-width:1.7}
 .counters .search{height:32px;border-radius:8px}
+.counters .search.open{flex:1 1 auto;width:auto;margin-left:6px}
+.counters .search.open > .ic{width:16px;height:16px}
+.counters .search.open input{font-size:14px}
 .counters .fsel > .chip{height:32px;padding:0 10px;border-radius:8px;font-size:13px}
+.counters > .chip{height:32px;padding:0 10px;border-radius:8px;font-size:13px}
 .counters .fsel > .chip > span > .ic{width:18px;height:18px}
 .counters .fsel > .chip > .ic:last-child{width:14px;height:14px}
 .arow .ib{width:36px;height:34px;border-radius:8px}
@@ -169,6 +173,8 @@ button.chip:hover{border-color:var(--accent)}
 .page p{margin:0 0 10px;font-size:12px}
 .logbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:0 0 10px}
 .logbar .search{border-color:var(--line-2);margin-left:auto}
+.logbar .chip.export{color:var(--ink);gap:6px}
+.logbar .chip.export:disabled{opacity:.5}
 .logbar .search:focus-within{border-color:var(--accent)}
 .loglist{display:flex;flex-direction:column;gap:3px;user-select:text;font-variant-numeric:tabular-nums}
 .logrow{display:flex;gap:10px}
@@ -306,3 +312,32 @@ button.folder:hover{border-color:var(--accent)}
 .tfile .fname{overflow:hidden;text-overflow:ellipsis}
 .tfile.bad .fname{color:var(--bad)}
 .chip.bad{border-color:color-mix(in srgb,var(--bad) 40%,var(--line-2))}
+
+/* explorador interno del dispositivo: ocupa el sitio de la cabecera y la lista */
+.explorer{grid-row:2 / 4;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-width:0;min-height:0;outline:none}
+.crumbs{display:flex;align-items:center;min-width:0;overflow:hidden;gap:1px;font-size:14px}
+.crumbs > span{display:flex;align-items:center;min-width:0}
+.crumbs > span > .ic{color:var(--mute);flex:none}
+.crumbs button{height:32px;padding:0 7px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;color:var(--mute)}
+.crumbs button:hover{background:var(--side);color:var(--ink)}
+.crumbs button.here{color:var(--ink);font-weight:600}
+.crumbs button.root{display:grid;place-items:center;width:32px;padding:0}
+.crumbs button.root.here{color:var(--accent)}
+.etable{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
+.etable .c-state{width:clamp(96px,12vw,140px)}.etable .c-size{width:clamp(76px,10vw,96px)}.etable .c-date{width:clamp(110px,15vw,140px)}
+.etable th{position:sticky;top:0;z-index:1;background:var(--win);text-align:left;font-size:11px;font-weight:500;color:var(--mute);padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.etable td{padding:0 8px;height:32px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.etable .r{text-align:right}
+.etable tr{cursor:default}
+.etable tr.sel{background:var(--sel)}
+.ename{display:flex;align-items:center;gap:8px;min-width:0}
+.ename > .ic{flex:none;color:var(--mute)}
+.ename > span{overflow:hidden;text-overflow:ellipsis}
+.ename input{flex:1;min-width:0;height:26px;border:1px solid var(--accent);border-radius:6px;padding:0 6px;background:var(--win);color:var(--ink);font:inherit;user-select:text;outline:none}
+.estate{display:inline-flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}
+.etable td:nth-child(2){text-overflow:clip}
+.estate > b{font-weight:500;min-width:4ch;text-align:right}
+.efoot{display:flex;gap:14px;padding:4px 10px;font-size:12px;color:var(--mute);border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.list.dropin{box-shadow:inset 0 0 0 2px var(--accent)}
+.dicon{border-radius:7px;width:30px;height:30px}
+.dicon:hover{background:var(--side)}

@@ -1,0 +1,280 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, formatBytes, type BrowseEntry, type FolderListing, type TargetView } from '../api';
+import { Icon } from '../icons';
+import { Confirm } from '../Confirm';
+import { FileRing } from '../FileRing';
+import { deviceIcon, deviceName } from '../model';
+import { isWindows, revealTip, systemExplorer } from '../platform';
+
+const newFolderKeys = isWindows ? 'F7 o Ctrl+Mayús+N' : '⇧⌘N';
+const deleteKeys = isWindows ? 'Supr' : '⌘⌫';
+const backKey = isWindows ? 'Retroceso' : '⌫';
+
+/** Partes de una ruta dentro del destino ('' es la raíz). */
+const split = (path: string) => path.split(/[\\/]/).filter(Boolean);
+const sep = (path: string) => (path.includes('\\') ? '\\' : '/');
+const parentOf = (path: string) => { const parts = split(path); parts.pop(); return parts.join(sep(path)); };
+const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '');
+
+/** El estado de una fila: lo que el engine sabe de ese fichero en esta sesión. */
+function EntryStateTag({ e }: { e: BrowseEntry }) {
+  if (e.isFolder) {
+    if (e.failed > 0) return <span className="estate bad">{e.failed} con error</span>;
+    if (e.pending > 0) return <span className="estate acc">{e.pending} pendiente{e.pending === 1 ? '' : 's'}</span>;
+    return null;
+  }
+  switch (e.state) {
+    case 'delivered': return <span className="estate ok" data-tip="Copiado en esta sesión"><Icon name="check" size={13} />Copiado</span>;
+    case 'copying': return (
+      <span className="estate acc"><FileRing percent={e.progress * 100} label={`Copiando ${e.name}`} /><b>{Math.floor(e.progress * 100)}%</b></span>
+    );
+    case 'queued': return <span className="estate mute">En cola</span>;
+    case 'failed': return <span className="estate bad"><Icon name="alert" size={13} />Error</span>;
+    case 'partial': return <span className="estate warn" data-tip="Copia a medias que no siguió">A medias</span>;
+    default: return null;
+  }
+}
+
+/**
+ * Explorador del dispositivo, dentro de la app: ocupa el sitio de la lista. Muestra lo que hay con
+ * el estado de cada fichero para el engine, y deja crear carpetas, renombrar y borrar. Lo que se
+ * suelta aquí se copia en la carpeta abierta.
+ */
+export function ExplorerView({ target, device, path, onPath, onBack, fail, dropping }: {
+  target: TargetView;
+  /** El destino tal cual se ve en la lista (progreso, velocidad…): arriba, fijo al entrar en carpetas. */
+  device: React.ReactNode;
+  path: string;
+  onPath: (path: string) => void;
+  onBack: () => void;
+  fail: (e: unknown) => void;
+  dropping: boolean;
+}) {
+  const [listing, setListing] = useState<FolderListing>();
+  const [selection, setSelection] = useState<string[]>([]);
+  const [anchor, setAnchor] = useState<string>();
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const editing = useRef<string | null>(null);
+  const [askDelete, setAskDelete] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number; row: boolean } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+
+  // Cambiar de carpeta: se limpia lo de la anterior y, al subir, se señala la carpeta de la que se venía.
+  const go = useCallback((to: string, from?: string) => {
+    setListing(undefined);
+    setSelection(from ? [from] : []);
+    editing.current = null;   // cambiar de carpeta no renombra lo que se estaba editando
+    setRenaming(null);
+    onPath(to);
+  }, [onPath]);
+  const load = useCallback(() => {
+    if (!target.isConnected) return;
+    api.browse(target.id, path).then(setListing).catch(e => {
+      // La carpeta ya no está (la borraron o renombraron fuera): un nivel arriba.
+      if (path) go(parentOf(path)); else fail(e);
+    });
+  }, [target.id, target.isConnected, path, go, fail]);
+
+  useEffect(() => { load(); box.current?.focus(); }, [load]);
+  // Mientras se mira, se refresca: el estado de cada fichero cambia con la copia.
+  useEffect(() => {
+    const id = setInterval(load, 1000);
+    return () => clearInterval(id);
+  }, [load]);
+
+  const entries = useMemo(() => listing?.entries ?? [], [listing]);
+  const chosen = entries.filter(e => selection.includes(e.path));
+  const up = useCallback(() => {
+    if (!path) { onBack(); return; }
+    go(parentOf(path), path);
+  }, [path, go, onBack]);
+
+  const open = (e: BrowseEntry) => {
+    if (e.isFolder) go(e.path);
+    else if (e.state === 'none' || e.state === 'delivered') api.launch(target.id, e.path).catch(fail);
+  };
+
+  const select = (e: BrowseEntry, ev: React.MouseEvent) => {
+    if (ev.metaKey || ev.ctrlKey) {
+      setSelection(s => s.includes(e.path) ? s.filter(x => x !== e.path) : [...s, e.path]);
+      setAnchor(e.path);
+    } else if (ev.shiftKey && anchor) {
+      const paths = entries.map(x => x.path);
+      const [a, b] = [paths.indexOf(anchor), paths.indexOf(e.path)].sort((x, y) => x - y);
+      setSelection(a < 0 ? [e.path] : paths.slice(a, b + 1));
+    } else {
+      setSelection([e.path]);
+      setAnchor(e.path);
+    }
+  };
+
+  const newFolder = () => {
+    setMenu(null);
+    const names = new Set(entries.map(e => e.name.toLowerCase()));
+    let name = 'Nueva carpeta';
+    for (let i = 2; names.has(name.toLowerCase()); i++) name = `Nueva carpeta ${i}`;
+    api.createFolder(target.id, path, name)
+      .then(r => { setSelection([r.path]); startRename(r.path); load(); })
+      .catch(fail);
+  };
+
+  // El nombre nuevo se aplica una sola vez: al pulsar Enter el cuadro desaparece y pierde el foco,
+  // y ese segundo aviso (o el de Escape) no debe volver a renombrar.
+  const startRename = (p: string) => { editing.current = p; setRenaming(p); };
+  const rename = (e: BrowseEntry, name: string) => {
+    if (editing.current !== e.path) return;
+    editing.current = null;
+    setRenaming(null);
+    box.current?.focus();
+    if (!name.trim() || name.trim() === e.name) return;
+    api.rename(target.id, e.path, name.trim())
+      .then(r => { setSelection([r.path]); load(); })
+      .catch(fail);
+  };
+
+  const remove = () => {
+    setAskDelete(false);
+    api.deleteEntries(target.id, selection)
+      .then(r => {
+        setSelection([]);
+        if (r.failed.length) fail(new Error(r.failed.length === 1 ? `${r.failed[0].path}: ${r.failed[0].reason}` : `${r.failed.length} sin borrar: ${r.failed[0].reason}`));
+        load();
+      })
+      .catch(fail);
+  };
+
+  // Teclado del explorador, como el Copier y el Finder. Va en la ventana, no en el foco: al cerrarse
+  // un menú o una confirmación el foco se pierde, y las teclas tienen que seguir funcionando.
+  const onKey = (ev: KeyboardEvent) => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes((ev.target as HTMLElement).tagName)) return;
+    if (askDelete || document.querySelector('.modal')) return;   // la confirmación tiene sus teclas
+    const at = entries.findIndex(e => e.path === (selection[selection.length - 1] ?? ''));
+    const key = ev.key;
+    const mod = ev.metaKey || ev.ctrlKey;
+    if ((key === 'Delete' || (ev.metaKey && key === 'Backspace')) && chosen.length) { ev.preventDefault(); setAskDelete(true); }
+    else if (key === 'Backspace' && !mod) { ev.preventDefault(); up(); }
+    else if (key === 'Escape') setSelection([]);
+    else if (key === 'Enter' && chosen.length === 1) open(chosen[0]);
+    else if (key === 'ArrowDown' || key === 'ArrowUp') {
+      ev.preventDefault();
+      const next = entries[Math.max(0, Math.min(entries.length - 1, at + (key === 'ArrowDown' ? 1 : -1)))];
+      if (next) { setSelection([next.path]); setAnchor(next.path); document.querySelector(`[data-path="${CSS.escape(next.path)}"]`)?.scrollIntoView({ block: 'nearest' }); }
+    }
+    else if (mod && key.toLowerCase() === 'a') { ev.preventDefault(); setSelection(entries.map(e => e.path)); }
+    else if (key === 'F2' && chosen.length === 1) { ev.preventDefault(); startRename(chosen[0].path); }
+    // Carpeta nueva: F7 (Copier), ⇧⌘N (Finder) o Ctrl+Mayús+N (Explorador), y también ⌘N / Ctrl+N.
+    else if (key === 'F7' || (mod && key.toLowerCase() === 'n')) { ev.preventDefault(); newFolder(); }
+  };
+  const keyRef = useRef(onKey);
+  useEffect(() => { keyRef.current = onKey; });
+  useEffect(() => {
+    const listen = (ev: KeyboardEvent) => keyRef.current(ev);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
+
+  // El botón «atrás» del ratón sube un nivel.
+  useEffect(() => {
+    const back = (e: MouseEvent) => { if (e.button === 3) { e.preventDefault(); up(); } };
+    const close = () => setMenu(null);
+    window.addEventListener('mouseup', back);
+    window.addEventListener('click', close);
+    return () => { window.removeEventListener('mouseup', back); window.removeEventListener('click', close); };
+  }, [up]);
+
+  const crumbs = split(path);
+  const selectedBytes = chosen.reduce((n, e) => n + e.length, 0);
+  const menuAt = (ev: React.MouseEvent, row: boolean) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    setMenu({ x: Math.min(ev.clientX, window.innerWidth - 220), y: Math.max(4, Math.min(ev.clientY, window.innerHeight - 220)), row });
+  };
+
+  return (
+    <div className="explorer" ref={box} tabIndex={-1}>
+      <div className="edevice">{device}</div>
+      <header className="counters ehead">
+        <button className="ib" data-tip={`${path ? 'Subir un nivel' : 'Volver a los destinos'} (${backKey})`} aria-label="Volver" onClick={up}><Icon name="back" size={15} /></button>
+        <nav className="crumbs" aria-label="Ruta">
+          <button onClick={() => go('')} className={`root${crumbs.length ? '' : ' here'}`} data-tip={`Raíz de ${deviceName(target)}`} aria-label={`Raíz de ${deviceName(target)}`}>
+            <Icon name={deviceIcon(target)} size={16} /></button>
+          {crumbs.map((c, i) => (
+            <span key={i}>
+              <Icon name="chevron" size={12} />
+              <button className={i === crumbs.length - 1 ? 'here' : ''} onClick={() => go(crumbs.slice(0, i + 1).join(sep(path)))}>{c}</button>
+            </span>
+          ))}
+        </nav>
+        <span className="grow" />
+        <button className="ib" data-tip={`Abrir esta carpeta en ${systemExplorer}`} aria-label={revealTip} onClick={() => api.reveal(target.id, path).catch(fail)}><Icon name="folder" size={15} /></button>
+        <button className="ib" data-tip={`Nueva carpeta (${newFolderKeys})`} aria-label="Nueva carpeta" onClick={newFolder} disabled={!target.isConnected}><Icon name="folderPlus" size={15} /></button>
+        <button className="ib danger" data-tip={`Eliminar (${deleteKeys})`} aria-label="Eliminar" disabled={!chosen.length} onClick={() => setAskDelete(true)}><Icon name="trash" size={15} /></button>
+      </header>
+
+      {!target.isConnected ? (
+        <main className="list"><div className="blank"><Icon name="unplug" size={22} /><b>Dispositivo desconectado</b>
+          <button className="link" style={{ pointerEvents: 'auto' }} onClick={onBack}>Volver a los destinos</button></div></main>
+      ) : (
+        <main className={`list${dropping ? ' dropin' : ''}`} onClick={e => e.target === e.currentTarget && setSelection([])} onContextMenu={e => menuAt(e, false)}>
+          <table className="etable" aria-label={`Contenido de ${crumbs[crumbs.length - 1] ?? deviceName(target)}`} aria-multiselectable="true">
+            <colgroup><col /><col className="c-state" /><col className="c-size" /><col className="c-date" /></colgroup>
+            <thead><tr><th>Nombre</th><th>Estado</th><th className="r">Tamaño</th><th className="r">Modificado</th></tr></thead>
+            <tbody>
+              {entries.map(e => (
+                <tr key={e.path} data-path={e.path} aria-selected={selection.includes(e.path)} className={selection.includes(e.path) ? 'sel' : ''}
+                  onClick={ev => select(e, ev)} onDoubleClick={() => open(e)}
+                  onContextMenu={ev => { if (!selection.includes(e.path)) { setSelection([e.path]); setAnchor(e.path); } menuAt(ev, true); }}>
+                  <td>
+                    <div className="ename">
+                      <Icon name={e.isFolder ? 'folder' : 'file'} size={16} />
+                      {renaming === e.path
+                        ? <input autoFocus defaultValue={e.name} aria-label="Nombre nuevo"
+                            onFocus={ev => { const dot = e.isFolder ? -1 : e.name.lastIndexOf('.'); ev.currentTarget.setSelectionRange(0, dot > 0 ? dot : e.name.length); }}
+                            onClick={ev => ev.stopPropagation()} onDoubleClick={ev => ev.stopPropagation()}
+                            onKeyDown={ev => { ev.stopPropagation(); if (ev.key === 'Enter') rename(e, ev.currentTarget.value); if (ev.key === 'Escape') { editing.current = null; setRenaming(null); box.current?.focus(); } }}
+                            onBlur={ev => rename(e, ev.currentTarget.value)} />
+                        : <span className={e.state === 'queued' ? 'mute' : ''}>{e.name}</span>}
+                    </div>
+                  </td>
+                  <td><EntryStateTag e={e} /></td>
+                  <td className="r">{e.isFolder ? '' : formatBytes(e.length)}</td>
+                  <td className="r mute">{dateText(e.modified)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {listing && entries.length === 0 && (
+            <div className="blank"><Icon name="folder" size={22} /><b>Carpeta vacía</b><span>Arrastra aquí ficheros o carpetas para copiarlos en ella.</span></div>
+          )}
+        </main>
+      )}
+
+      <div className="efoot">
+        <span>{entries.length} elemento{entries.length === 1 ? '' : 's'}</span>
+        {chosen.length > 0 && <span>{chosen.length} seleccionado{chosen.length === 1 ? '' : 's'}{selectedBytes > 0 ? ` (${formatBytes(selectedBytes)})` : ''}</span>}
+      </div>
+
+      {menu && (
+        <div className="menu" style={{ left: menu.x, top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
+          {menu.row && chosen.length === 1 && <button role="menuitem" onClick={() => { setMenu(null); open(chosen[0]); }}><Icon name={chosen[0].isFolder ? 'folder' : 'play'} size={13} />Abrir</button>}
+          {menu.row && chosen.length === 1 && <button role="menuitem" onClick={() => { setMenu(null); startRename(chosen[0].path); }}><Icon name="edit" size={13} />Renombrar</button>}
+          <button role="menuitem" onClick={newFolder}><Icon name="folderPlus" size={13} />Nueva carpeta</button>
+          <button role="menuitem" onClick={() => { setMenu(null); api.reveal(target.id, menu.row && chosen.length === 1 ? chosen[0].path : path).catch(fail); }}>
+            <Icon name="folder" size={13} />Mostrar en {systemExplorer}</button>
+          {menu.row && chosen.length > 0 && <><hr />
+            <button role="menuitem" className="danger" onClick={() => { setMenu(null); setAskDelete(true); }}><Icon name="trash" size={13} />Eliminar{chosen.length > 1 ? ` (${chosen.length})` : ''}</button></>}
+        </div>
+      )}
+
+      {askDelete && chosen.length > 0 && (
+        <Confirm
+          text={chosen.length === 1 ? `¿Eliminar «${chosen[0].name}»?` : `¿Eliminar ${chosen.length} elementos?`}
+          detail={`Se borra del dispositivo${chosen.some(e => e.isFolder) ? ' con todo lo que tenga dentro' : ''}${selectedBytes > 0 ? ` (${formatBytes(selectedBytes)}${chosen.some(e => e.isFolder) ? ' más lo de las carpetas' : ''})` : ''}. No se puede deshacer.`}
+          list={chosen.length > 1 ? chosen.map(e => `${e.name}${e.isFolder ? ' (carpeta)' : ` · ${formatBytes(e.length)}`}`) : undefined}
+          yes="Eliminar"
+          onYes={remove}
+          onNo={() => { setAskDelete(false); box.current?.focus(); }} />
+      )}
+    </div>
+  );
+}

@@ -147,6 +147,31 @@ public sealed class Target
     /// </summary>
     public void RetryFailed() => _engine.RetryFailedManually(this);
 
+    /// <summary>
+    /// Lo que hay en una carpeta del dispositivo (<paramref name="folder"/> dentro de él; "" es la
+    /// raíz), con el estado de cada fichero para el engine: entregado, copiándose, en cola, fallido o
+    /// a medias. Incluye lo que está en cola y aún no existe. Hace E/S: fuera del hilo de la interfaz.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">El dispositivo no está conectado.</exception>
+    /// <exception cref="ArgumentException">La ruta sale del dispositivo.</exception>
+    public FolderListing Browse(string folder = "") => _engine.Browse(this, folder);
+
+    /// <summary>Crea la carpeta <paramref name="name"/> dentro de <paramref name="folder"/>. Devuelve su ruta dentro del destino.</summary>
+    public string CreateFolder(string folder, string name) => _engine.CreateFolder(this, folder, name);
+
+    /// <summary>
+    /// Renombra un fichero o carpeta del destino (no la raíz). Lo entregado dentro sigue contando
+    /// como entregado con la ruta nueva. Se niega si algo de ahí se está copiando o espera turno.
+    /// </summary>
+    public string Rename(string path, string newName) => _engine.Rename(this, path, newName);
+
+    /// <summary>
+    /// Borra ficheros o carpetas enteras del destino (no la raíz). Se niega, sin borrar nada, si
+    /// algo de ahí se está copiando o espera turno. Lo borrado deja de contar como entregado (una
+    /// tirada nueva lo vuelve a copiar) y va al historial del día como <see cref="HistoryEvent.Deleted"/>.
+    /// </summary>
+    public DeleteResult Delete(IEnumerable<string> paths) => _engine.Delete(this, paths);
+
     /// <summary>Parciales (.xpart) que no se pudieron borrar porque el dispositivo no estaba. Bajo Sync.</summary>
     internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);
 

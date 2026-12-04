@@ -45,7 +45,7 @@ sessions.TakePrevious();
 // El engine anota cada fichero copiado o fallido en su historial del día (historial/aaaa-mm-dd.jsonl).
 var historyDir = Path.Combine(Settings.DataDir, "historial");
 builder.Services.AddSingleton(_ => CopyEngine.Create(new EngineOptions { JournalPath = sessions.JournalPath, HistoryDir = historyDir }));
-builder.Services.AddSingleton<EventFeed>();
+builder.Services.AddSingleton(new EventFeed { LogDir = Path.Combine(Settings.DataDir, "registro") });
 builder.Services.AddSingleton(_ => Settings.Load());
 builder.Services.AddSingleton<AutoAttach>();
 
@@ -161,15 +161,73 @@ app.MapPost("/api/targets/{id:int}/{action}", (int id, string action, PriorityRe
         case "priority": target.Priority = Math.Clamp(target.Priority + (body?.Delta ?? 1), 0, MaxPriority); break;
         case "unpriority": target.Priority = 0; break;
         case "open":
-            // Abrir la carpeta del destino en el Finder / Explorador (cosa del cliente, no del engine).
+            // Abrir en el Finder / Explorador (cosa del cliente, no del engine): la raíz, una carpeta o
+            // el fichero señalado dentro de su carpeta.
             if (!Directory.Exists(target.Root)) return Results.BadRequest(new { error = "La carpeta del dispositivo no está disponible." });
-            var opener = OperatingSystem.IsWindows() ? "explorer.exe" : OperatingSystem.IsMacOS() ? "open" : "xdg-open";
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(opener) { ArgumentList = { target.Root }, UseShellExecute = false })?.Dispose();
+            if (InsideTarget(target, body?.Path) is not { } where) return Results.BadRequest(new { error = "Ruta no válida." });
+            Reveal(where);
+            break;
+        case "launch":
+            // Abrir un fichero del destino con su aplicación (reproducir un vídeo, ver una foto…).
+            if (InsideTarget(target, body?.Path) is not { } file || !File.Exists(file)) return Results.BadRequest(new { error = "El fichero ya no existe." });
+            Launch(file);
             break;
         default: return Results.BadRequest(new { error = $"Acción desconocida: {action}" });
     }
     return Results.Ok();
 });
+
+// Explorador interno: la carpeta con el estado de cada fichero, y carpeta nueva, renombrar y borrar.
+// El engine se niega a tocar lo que se está copiando, la raíz del dispositivo o algo fuera de él.
+app.MapGet("/api/targets/{id:int}/browse", (int id, string? path) =>
+    Explore(id, t =>
+    {
+        var listing = t.Browse(path ?? "");
+        return Results.Ok(new
+        {
+            listing.Folder,
+            listing.Free,
+            listing.Total,
+            Entries = listing.Entries.Select(e => new
+            {
+                e.Name, e.Path, e.IsFolder, e.Length,
+                Modified = e.LastWriteUtc == default ? (DateTime?)null : e.LastWriteUtc,
+                State = e.State.ToString().ToLowerInvariant(),
+                e.Progress, e.Pending, e.Failed,
+            }),
+        });
+    }));
+app.MapPost("/api/targets/{id:int}/folder", (int id, ExplorerRequest request) =>
+    Explore(id, t => Results.Ok(new { path = t.CreateFolder(request.Path ?? "", request.Name ?? "") })));
+app.MapPost("/api/targets/{id:int}/rename", (int id, ExplorerRequest request) =>
+    Explore(id, t =>
+    {
+        var to = t.Rename(request.Path ?? "", request.Name ?? "");
+        feed.Note($"{NameOf(t.Root)}: renombrado {request.Path} → {Path.GetFileName(to)}", "acc");
+        return Results.Ok(new { path = to });
+    }));
+app.MapPost("/api/targets/{id:int}/delete", (int id, ExplorerRequest request) =>
+    Explore(id, t =>
+    {
+        var result = t.Delete(request.Paths ?? []);
+        feed.Note($"{NameOf(t.Root)}: borrados {result.Files} ficheros ({FormatSize(result.Bytes)})", result.Failed.Count > 0 ? "warn" : "acc");
+        return Results.Ok(new
+        {
+            result.Files, result.Bytes,
+            Failed = result.Failed.Select(f => new { f.Path, f.Reason }),
+        });
+    }));
+
+IResult Explore(int id, Func<Target, IResult> action)
+{
+    var target = FindTarget(id);
+    if (target is null) return Results.NotFound();
+    try { return action(target); }
+    catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+    {
+        return Results.BadRequest(new { error = e.Message });
+    }
+}
 
 // Pausa general: todo el trabajo de la app. Cada destino pausado a mano sigue así al continuar.
 app.MapPost("/api/pause", () => { engine.Pause(); feed.Note("Todo en pausa", "warn"); return Results.Ok(); });
@@ -261,9 +319,17 @@ app.MapPost("/api/copy/preview", (CopyRequest request) =>
     if (mode is null) return (null, null, null, $"Modo desconocido: {request.Mode}");
     // Cada destino con la estructura de su categoría (discos y red, memorias, celulares), como el
     // Copier; «onlyFiles» es el clic derecho: fuerza Ficheros salvo con Carpeta personalizada.
+    // Soltado dentro de una carpeta del explorador: un fichero queda en ella; una carpeta, dentro con lo suyo.
+    Structure? into = null;
+    if (!string.IsNullOrWhiteSpace(request.Folder))
+    {
+        if (targets.Count != 1) return (null, null, null, "Soltar en una carpeta es para un solo destino.");
+        try { into = Structure.Inside(request.Folder); }
+        catch (ArgumentException e) { return (null, null, null, e.Message); }
+    }
     var options = new CopyOptions
     {
-        StructureOf = t => settings.StructureFor(DeviceOf(t.Root)?.Kind),
+        StructureOf = t => into ?? settings.StructureFor(DeviceOf(t.Root)?.Kind),
         OnlyFiles = request.OnlyFiles ?? false,
         Mode = mode.Value,
     };
@@ -358,6 +424,50 @@ app.MapGet("/api/snapshot", () =>
 });
 
 app.MapGet("/api/events", (long? after) => feed.Since(after ?? 0));
+
+// Exportar el registro para enviarlo si hay problemas: un .txt en Descargas con el equipo, los
+// dispositivos, los destinos y el registro de los últimos días. Se muestra en el Finder / Explorador.
+app.MapPost("/api/log/export", () =>
+{
+    var now = DateTime.Now;
+    var text = new System.Text.StringBuilder();
+    text.AppendLine($"Registro de Xpress Copy — {now:yyyy-MM-dd HH:mm:ss}");
+    text.AppendLine($"Sistema: {System.Runtime.InteropServices.RuntimeInformation.OSDescription} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})");
+    text.AppendLine($".NET: {Environment.Version} · Engine: {typeof(CopyEngine).Assembly.GetName().Version} · Abierta desde: {startedAt:yyyy-MM-dd HH:mm:ss}");
+    text.AppendLine($"RAM: {FormatSize(MemoryProbe.Default?.AvailableBytes() ?? 0)} libres de {FormatSize(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes)}");
+    text.AppendLine();
+    text.AppendLine("== Dispositivos ==");
+    foreach (var d in DeviceScanner.List(engine.Targets, settings))
+        text.AppendLine($"{d.Name} · {KindText(d.Kind)} ({d.Bus}, {d.Format}) · {d.Root} · {FormatSize(d.FreeBytes)} libres de {FormatSize(d.TotalBytes)}{(d.Visible ? "" : " · oculto")}{(d.TargetId is { } id ? $" · destino {id}" : "")}");
+    text.AppendLine();
+    text.AppendLine("== Destinos ==");
+    var snapshot = engine.GetSnapshot();
+    text.AppendLine(snapshot.IsPaused ? "Todo en pausa" : "En marcha");
+    foreach (var t in snapshot.Targets)
+        text.AppendLine($"{t.Id}: {NameOf(t.Root)} · {StateText(StateOf(t))} · {t.FilesDone}/{t.FilesTotal} ficheros · {FormatSize(t.BytesDone)} de {FormatSize(t.BytesTotal)} · {t.FilesFailed} con error{(t.IsConnected ? "" : " · desconectado")}");
+    for (var i = 2; i >= 0; i--)
+    {
+        var day = DateOnly.FromDateTime(now).AddDays(-i);
+        if (feed.FileOf(day) is not { } file || !File.Exists(file)) continue;
+        text.AppendLine();
+        text.AppendLine($"== Registro del {day:yyyy-MM-dd} ==");
+        using var reader = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        text.Append(new StreamReader(reader).ReadToEnd());
+    }
+    try
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var folder = Directory.Exists(Path.Combine(home, "Downloads")) ? Path.Combine(home, "Downloads") : home;
+        var path = Path.Combine(folder, $"Registro Xpress Copy {now:yyyy-MM-dd HH.mm}.txt");
+        File.WriteAllText(path, text.ToString());
+        Reveal(path);
+        return Results.Ok(new { path });
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+        return Results.BadRequest(new { error = $"No se pudo guardar el registro: {e.Message}" });
+    }
+});
 
 // Lo copiado hoy: totales y cada dispositivo con sus ficheros.
 app.MapGet("/api/today", () => Today.Of(historyDir));
@@ -522,6 +632,70 @@ static string DisplayName(string root)
     return parent is "" or "Volumes" ? name : $"{parent} · {name}";
 }
 
+/// <summary>Ruta completa de algo dentro del destino, o null si sale de él.</summary>
+static string? InsideTarget(Target target, string? relative)
+{
+    var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(target.Root));
+    if (string.IsNullOrWhiteSpace(relative)) return root;
+    if (Path.IsPathRooted(relative) || relative.Split('/', '\\').Any(p => p == "..")) return null;
+    var full = Path.GetFullPath(Path.Combine(root, relative));
+    return full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? full : null;
+}
+
+/// <summary>Abre un fichero con la aplicación que tenga asociada el sistema.</summary>
+static void Launch(string file)
+{
+    var start = OperatingSystem.IsWindows() ? new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true }
+        : new System.Diagnostics.ProcessStartInfo(OperatingSystem.IsMacOS() ? "open" : "xdg-open") { ArgumentList = { file }, UseShellExecute = false };
+    System.Diagnostics.Process.Start(start)?.Dispose();
+}
+
+/// <summary>Abre una carpeta en el Finder / Explorador, o muestra un fichero señalado en la suya.</summary>
+static void Reveal(string path)
+{
+    var file = File.Exists(path);
+    var start = OperatingSystem.IsWindows() ? new System.Diagnostics.ProcessStartInfo("explorer.exe")
+        : OperatingSystem.IsMacOS() ? new System.Diagnostics.ProcessStartInfo("open")
+        : new System.Diagnostics.ProcessStartInfo("xdg-open");
+    start.UseShellExecute = false;
+    if (file && OperatingSystem.IsWindows()) start.ArgumentList.Add($"/select,{path}");
+    else if (file && OperatingSystem.IsMacOS()) { start.ArgumentList.Add("-R"); start.ArgumentList.Add(path); }
+    else start.ArgumentList.Add(file ? Path.GetDirectoryName(path)! : path);
+    System.Diagnostics.Process.Start(start)?.Dispose();
+}
+
+static string KindText(string kind) => kind switch
+{
+    "boot" => "disco del sistema",
+    "hdd" => "disco interno",
+    "external" => "disco externo",
+    "network" => "red",
+    "memory" => "memoria",
+    "cell" => "celular",
+    _ => kind,
+};
+
+static string StateText(string state) => state switch
+{
+    "copy" => "copiando",
+    "queued" => "en cola",
+    "paused" => "en pausa",
+    "off" => "desconectado",
+    "done" => "terminado",
+    "errors" => "con errores",
+    "cancelled" => "cancelado",
+    "idle" => "sin trabajo",
+    _ => state,
+};
+
+static string FormatSize(long bytes) => bytes switch
+{
+    >= 1L << 30 => $"{bytes / (double)(1L << 30):0.#} GB",
+    >= 1L << 20 => $"{bytes / (double)(1L << 20):0.#} MB",
+    >= 1L << 10 => $"{bytes / 1024.0:0} KB",
+    _ => $"{bytes} B",
+};
+
 static string Describe(List<string> paths) =>
     paths.Count == 1 ? Path.GetFileName(Path.TrimEndingDirectorySeparator(paths[0])) : $"{paths.Count} elementos";
 
@@ -530,6 +704,7 @@ internal sealed record DeviceKindRequest(string Id, string? Kind);
 
 internal sealed record DeviceVisibleRequest(string[]? Ids, bool Visible);
 internal sealed record CloneRequest(int FromId, int[]? ToIds);
-internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles, string? Mode = null);
-internal sealed record PriorityRequest(int Delta);
+internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles, string? Mode = null, string? Folder = null);
+internal sealed record PriorityRequest(int? Delta, string? Path = null);
+internal sealed record ExplorerRequest(string? Path, string? Name, string[]? Paths);
 internal sealed record SaveSessionRequest(string? Name, bool? Replace);

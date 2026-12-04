@@ -3,6 +3,7 @@ import { Icon } from '../icons';
 import { NowFile } from '../FileRing';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
+import { revealTip } from '../platform';
 import { deliveredTip, deviceDescription, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownBytes, shownFiles, stateColor, type ViewProps } from '../model';
 
 /** Dos líneas por dispositivo, como el Copier y el Converter. */
@@ -17,7 +18,10 @@ export function DetailedList(p: ViewProps) {
         const files = shownFiles(t);
         return (
           <div key={t.id} role="option" className={itemClass(t, p, 'drow')} {...itemProps(t, p)}>
-            <span className="dicon" style={{ color }}><Icon name={deviceIcon(t)} size={18} /></span>
+            <button className="dicon" style={{ color }} data-tip={revealTip} aria-label={revealTip}
+              onClick={e => { e.stopPropagation(); p.onReveal(t.id); }} onDoubleClick={e => e.stopPropagation()}>
+              <Icon name={deviceIcon(t)} size={18} />
+            </button>
             <div className="dmain">
               <div className="l1">
                 <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>

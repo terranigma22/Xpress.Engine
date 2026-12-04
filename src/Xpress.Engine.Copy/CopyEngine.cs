@@ -8,7 +8,7 @@ namespace Xpress.Engine.Copy;
 /// reparte el trabajo. Crea un lector temporal por cada volumen de origen mientras haya algo que
 /// leer de él, y escritores temporales para los destinos. No sabe nada de dispositivos.
 /// </summary>
-public sealed class CopyEngine : IAsyncDisposable
+public sealed partial class CopyEngine : IAsyncDisposable
 {
     private readonly CancellationTokenSource _shutdown = new();
     private readonly EventHub _hub = new();

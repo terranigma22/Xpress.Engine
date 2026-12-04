@@ -163,6 +163,11 @@ public enum StructureMode
     NoStructure,
     /// <summary>«Carpeta superior»: como Carpetas, con la carpeta que contenía a lo tirado por encima.</summary>
     TopFolder,
+    /// <summary>
+    /// Dentro de una carpeta del destino, como si se soltara en ella en un explorador: un fichero
+    /// queda suelto en esa carpeta y una carpeta queda dentro con lo suyo.
+    /// </summary>
+    Inside,
 }
 
 /// <summary>
@@ -173,7 +178,7 @@ public sealed record Structure
 {
     public Structure(StructureMode mode, string? folder = null)
     {
-        if (mode == StructureMode.CustomFolder)
+        if (mode is StructureMode.CustomFolder or StructureMode.Inside)
         {
             if (string.IsNullOrWhiteSpace(folder))
                 throw new ArgumentException("La carpeta personalizada necesita un nombre.", nameof(folder));
@@ -183,14 +188,14 @@ public sealed record Structure
                 throw new ArgumentException($"Nombre de carpeta no válido: '{folder}'.", nameof(folder));
         }
         Mode = mode;
-        Folder = mode == StructureMode.CustomFolder
+        Folder = mode is StructureMode.CustomFolder or StructureMode.Inside
             ? folder!.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar)
             : null;
     }
 
     public StructureMode Mode { get; }
 
-    /// <summary>Solo con <see cref="StructureMode.CustomFolder"/>: la carpeta (puede tener subcarpetas).</summary>
+    /// <summary>Solo con <see cref="StructureMode.CustomFolder"/> e <see cref="StructureMode.Inside"/>: la carpeta (puede tener subcarpetas).</summary>
     public string? Folder { get; }
 
     public static Structure Preserve { get; } = new(StructureMode.Preserve);
@@ -199,6 +204,8 @@ public sealed record Structure
     public static Structure NoStructure { get; } = new(StructureMode.NoStructure);
     public static Structure TopFolder { get; } = new(StructureMode.TopFolder);
     public static Structure Custom(string folder) => new(StructureMode.CustomFolder, folder);
+    /// <summary>Soltar dentro de una carpeta del destino (ruta dentro de él), como en un explorador.</summary>
+    public static Structure Inside(string folder) => new(StructureMode.Inside, folder);
 
     public override string ToString() => Folder is null ? Mode.ToString() : $"{Mode}({Folder})";
 }

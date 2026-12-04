@@ -13,7 +13,7 @@ internal static class StructureResolver
     public static string Relative(SourceFile file, Structure structure, bool onlyFiles)
     {
         // El clic derecho fuerza «Ficheros», salvo con Carpeta personalizada (que se respeta).
-        if (onlyFiles && structure.Mode != StructureMode.CustomFolder) return file.Name;
+        if (onlyFiles && structure.Mode is not (StructureMode.CustomFolder or StructureMode.Inside)) return file.Name;
 
         return structure.Mode switch
         {
@@ -23,6 +23,7 @@ internal static class StructureResolver
             StructureMode.CustomFolder => Path.Combine(structure.Folder!, onlyFiles ? file.Name : KeepFolder(file)),
             StructureMode.NoStructure => file.DropFolder is null ? file.Name : KeepFolder(file),
             StructureMode.TopFolder => Join(Parent(file), KeepFolder(file)),
+            StructureMode.Inside => Path.Combine(structure.Folder!, onlyFiles || file.DropFolder is null ? file.Name : KeepFolder(file)),
             _ => FromVolumeRoot(file),
         };
     }

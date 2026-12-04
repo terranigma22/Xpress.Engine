@@ -14,6 +14,17 @@ public sealed class EventFeed
     private readonly Lock _sync = new();
     private readonly LinkedList<FeedItem> _items = new();
     private long _seq;
+    private StreamWriter? _file;
+    private DateOnly _fileDay;
+
+    /// <summary>
+    /// Carpeta donde se guarda cada día del registro (un .log por día), para exportarlo aunque la
+    /// interfaz solo guarde los últimos. Null: solo en memoria.
+    /// </summary>
+    public string? LogDir { get; init; }
+
+    /// <summary>El fichero del registro de un día (exista o no).</summary>
+    public string? FileOf(DateOnly day) => LogDir is null ? null : Path.Combine(LogDir, $"{day:yyyy-MM-dd}.log");
 
     public Task StartAsync(CopyEngine engine)
     {
@@ -41,8 +52,10 @@ public sealed class EventFeed
     {
         lock (_sync)
         {
-            _items.AddLast(new FeedItem(++_seq, DateTime.Now, level, text));
+            var item = new FeedItem(++_seq, DateTime.Now, level, text);
+            _items.AddLast(item);
             while (_items.Count > 300) _items.RemoveFirst();
+            Append(item);
         }
     }
 
@@ -50,6 +63,37 @@ public sealed class EventFeed
     {
         lock (_sync) return [.. _items.Where(i => i.Seq > after)];
     }
+
+    /// <summary>Una línea en el fichero del día. Si no se puede escribir, el registro sigue en memoria. Bajo _sync.</summary>
+    private void Append(FeedItem item)
+    {
+        if (LogDir is null) return;
+        try
+        {
+            var day = DateOnly.FromDateTime(item.At);
+            if (_file is null || day != _fileDay)
+            {
+                _file?.Dispose();
+                Directory.CreateDirectory(LogDir);
+                _file = new StreamWriter(FileOf(day)!, append: true) { AutoFlush = true };
+                _fileDay = day;
+            }
+            _file.WriteLine($"{item.At:HH:mm:ss} {LevelName(item.Level),-7} {item.Text}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _file?.Dispose();
+            _file = null;
+        }
+    }
+
+    public static string LevelName(string level) => level switch
+    {
+        "bad" => "ERROR",
+        "warn" => "AVISO",
+        "ok" => "OK",
+        _ => "INFO",
+    };
 
     private static (string Text, string Level)? Describe(CopyEvent e)
     {
@@ -63,6 +107,7 @@ public sealed class EventFeed
             FileFailed f => ($"{N(f.Transfer.DestinationPath)} falló: {f.Reason}", "bad"),
             FileCancelled x => ($"{N(x.Transfer.DestinationPath)} cancelado", "mute"),
             FileRequeued q => ($"{N(q.Transfer.DestinationPath)}: {q.Reason}", "warn"),
+            FileDeleted { JobId: 0 } => null,   // borrado desde el explorador: el servidor anota un resumen
             FileDeleted d => ($"Destino {d.TargetId}: borrado {d.Path} (no está en lo tirado)", "warn"),
             FileMoved m => ($"Destino {m.TargetId}: movido {m.From} → {m.To}", "mute"),
             ItemFailed i => ($"{i.Path}: {i.Reason}", "bad"),
