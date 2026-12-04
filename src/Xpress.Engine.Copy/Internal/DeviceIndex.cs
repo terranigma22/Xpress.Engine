@@ -574,6 +574,8 @@ internal sealed class DeviceIndex
                 _queue.Remove(node);
             }
             else if (priority == Priority.Crawl && _folders.ContainsKey(rel)) return;
+            // Adelantar una carpeta que ya se conoce al día no sirve: sería leer el disco por nada.
+            else if (priority == Priority.Prefetch && _folders.TryGetValue(rel, out var known) && !known.Stale) return;
             _queued.Add(rel);
             var at = _queue.First;
             while (at is not null && at.Value.Priority <= priority) at = at.Next;
@@ -597,6 +599,8 @@ internal sealed class DeviceIndex
                     next = _queue.First.Value;
                     _queue.RemoveFirst();
                     _queued.Remove(next.Rel);
+                    // Se adelantaba, pero mientras esperaba ya la leyó alguien (una visita): no hace falta.
+                    if (next.Priority == Priority.Prefetch && _folders.TryGetValue(next.Rel, out var known) && !known.Stale) continue;
                 }
                 // Desconectado: lo de fondo se deja; al volver, la próxima visita lo pide otra vez.
                 if (!_connected())

@@ -377,6 +377,9 @@ public sealed class ExplorerTests
         await using var engine = CopyEngine.Create(new EngineOptions { ExplorerBackgroundIndex = false });
         var target = engine.AddTarget(dst.Path);
         using var watch = target.Watch("Show");
+        // La raíz, conocida: así la lectura de fondo que la adelanta al vigilar el dispositivo (cada
+        // segundo, a su ritmo) no lee el disco en medio de lo que se mide.
+        target.Browse();
         Assert.Equal(["viejo.bin"], target.Browse("Show").Entries.Select(e => e.Name));
 
         // Lo entregado aparece sin leer el disco, y quien mira la carpeta se entera.
