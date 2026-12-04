@@ -73,8 +73,10 @@ function StateCell({ w }: { w: WorkItem }) {
  * La lista de trabajo del destino, en el explorador: lo que copia, lo que espera (en el orden en que se
  * copiará), lo fallido, lo cancelado y lo entregado. Se cancela un fichero o se pide copiarlo primero.
  */
-export function WorkList({ target, onBack, fail }: {
+export function WorkList({ target, canDelete, onBack, fail }: {
   target: TargetView;
+  /** El dispositivo deja borrar (se elige en Dispositivos). */
+  canDelete: boolean;
   onBack: () => void;
   fail: (e: unknown) => void;
 }) {
@@ -83,6 +85,7 @@ export function WorkList({ target, onBack, fail }: {
   const [selection, setSelection] = useState<string[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [askCancel, setAskCancel] = useState(false);
+  const [askDelete, setAskDelete] = useState(false);
   const [tick, setTick] = useState(0);
 
   // Cada segundo mientras se mira (el orden y el % cambian); para lo que ya acabó basta.
@@ -109,6 +112,8 @@ export function WorkList({ target, onBack, fail }: {
   const chosen = shown.filter(x => selection.includes(x.key)).map(x => x.w);
   const canFirst = chosen.filter(w => w.state === 'queued' && w.id > 0);
   const canCancel = chosen.filter(w => (w.state === 'queued' || w.state === 'copying') && w.id > 0);
+  // Lo ya copiado se puede borrar del dispositivo (deja de contar como entregado y sale de la lista).
+  const canDeleteNow = canDelete ? chosen.filter(w => w.state === 'done') : [];
   const pendingBytes = (items ?? []).filter(w => w.state === 'queued' || w.state === 'copying').reduce((n, w) => n + w.length - w.written, 0);
 
   const select = (key: string, ev: React.MouseEvent) => {
@@ -124,6 +129,16 @@ export function WorkList({ target, onBack, fail }: {
     setMenu(null);
     api.firstWork(target.id, canFirst.map(w => w.id)).then(() => setTick(t => t + 1)).catch(fail);
   };
+  const remove = () => {
+    setAskDelete(false);
+    api.deleteEntries(target.id, canDeleteNow.map(w => w.path))
+      .then(r => {
+        setSelection([]);
+        setTick(t => t + 1);
+        if (!r.running && r.failed.length) fail(new Error(r.failed.length === 1 ? `${r.failed[0].path}: ${r.failed[0].reason}` : `${r.failed.length} sin borrar: ${r.failed[0].reason}`));
+      })
+      .catch(fail);
+  };
   const cancel = () => {
     setAskCancel(false);
     api.cancelWork(target.id, canCancel.map(w => w.id)).then(() => { setSelection([]); setTick(t => t + 1); }).catch(fail);
@@ -135,7 +150,10 @@ export function WorkList({ target, onBack, fail }: {
       <FilterButton value={filter} counts={counts} onChange={f => { setFilter(f); setSelection([]); }} />
       <span className="grow" />
       <button className="ib" data-tip="Copiar primero lo seleccionado" aria-label="Copiar primero" disabled={!canFirst.length} onClick={first}><Icon name="up" size={15} /></button>
-      <button className="ib danger" data-tip="Cancelar lo seleccionado" aria-label="Cancelar" disabled={!canCancel.length} onClick={() => setAskCancel(true)}><Icon name="x" size={15} /></button>
+      <button className="ib danger" data-tip="Cancelar lo seleccionado que falta por copiar" aria-label="Cancelar" disabled={!canCancel.length} onClick={() => setAskCancel(true)}><Icon name="x" size={15} /></button>
+      {canDelete
+        ? <button className="ib danger" data-tip="Eliminar del dispositivo lo seleccionado ya copiado" aria-label="Eliminar del dispositivo" disabled={!canDeleteNow.length} onClick={() => setAskDelete(true)}><Icon name="trash" size={15} /></button>
+        : <span className="ib locked" data-tip={'Este dispositivo no deja eliminar.\nSe cambia en Dispositivos.'} aria-label="No deja eliminar"><Icon name="trash" size={15} /></span>}
     </header>
 
     <main className="list" onClick={e => e.target === e.currentTarget && setSelection([])}>
@@ -178,12 +196,22 @@ export function WorkList({ target, onBack, fail }: {
         <hr />
         <button role="menuitem" className="danger" disabled={!canCancel.length} onClick={() => { setMenu(null); setAskCancel(true); }}>
           <Icon name="x" size={13} />Cancelar{canCancel.length > 1 ? ` (${canCancel.length})` : ''}</button>
+        {canDelete && (
+          <button role="menuitem" className="danger" disabled={!canDeleteNow.length} onClick={() => { setMenu(null); setAskDelete(true); }}>
+            <Icon name="trash" size={13} />Eliminar del dispositivo{canDeleteNow.length > 1 ? ` (${canDeleteNow.length})` : ''}</button>
+        )}
       </div>
     )}
     {askCancel && (
       <Confirm text={`Se cancela${canCancel.length === 1 ? '' : 'n'} ${canCancel.length} fichero${canCancel.length === 1 ? '' : 's'} de ${deviceName(target)}`}
         detail="No se copiarán a este dispositivo. Lo ya copiado se queda."
         yes="Cancelar" onYes={cancel} onNo={() => setAskCancel(false)} />
+    )}
+    {askDelete && (
+      <Confirm text={`Se elimina${canDeleteNow.length === 1 ? '' : 'n'} ${canDeleteNow.length} fichero${canDeleteNow.length === 1 ? '' : 's'} de ${deviceName(target)}`}
+        detail="Se borran del dispositivo y no se pueden recuperar desde aquí. Si se vuelven a tirar, se copian de nuevo."
+        list={canDeleteNow.length > 1 ? canDeleteNow.map(w => w.path) : undefined}
+        yes="Eliminar" onYes={remove} onNo={() => setAskDelete(false)} />
     )}
   </>;
 }

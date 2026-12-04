@@ -348,7 +348,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
     <div className="explorer" ref={box} tabIndex={-1}>
       <div className="edevice">{device}</div>
       {tabs}
-      <WorkList target={target} onBack={onBack} fail={fail} />
+      <WorkList target={target} canDelete={canDelete} onBack={onBack} fail={fail} />
     </div>
   );
 
