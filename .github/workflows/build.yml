@@ -1,0 +1,137 @@
+# En cada subida a main: los tests del engine en Windows y la app (Xpress Copy) para Windows,
+# macOS (Apple Silicon e Intel) y Linux. Los instaladores se descargan desde la ejecución, en «Artifacts».
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Una subida nueva cancela la ejecución anterior que siga en marcha: solo interesa el último instalador.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests del engine en Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - name: Tests
+        run: dotnet test tests/Xpress.Engine.Copy.Tests --blame-hang --blame-hang-timeout 5m
+      - name: Desconexión real
+        # Un VHD (diskpart; el runner es administrador) se desconecta a la fuerza a mitad de copia.
+        env:
+          XPRESS_REAL_DISCONNECT: "1"
+          XPRESS_DIAG_DIR: ${{ github.workspace }}/diag
+        run: dotnet test tests/Xpress.Engine.Copy.Tests --no-build --filter "FullyQualifiedName~RealDisconnect" --blame-crash --blame-hang --blame-hang-timeout 5m --logger "console;verbosity=detailed" --results-directory diag/results
+      - name: Subir la traza de la desconexión real
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-disconnect-diag
+          path: diag
+          if-no-files-found: ignore
+
+  installer:
+    name: App · ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false   # que un sistema falle no deja sin instalador a los demás
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            rid: win-x64
+            triple: x86_64-pc-windows-msvc
+            exe: .exe
+            artifact: Xpress-Copy-Windows
+            bundles: |
+              nsis/*.exe
+              msi/*.msi
+          - name: macOS Apple Silicon
+            os: macos-latest
+            rid: osx-arm64
+            triple: aarch64-apple-darwin
+            artifact: Xpress-Copy-macOS-AppleSilicon
+            bundles: dmg/*.dmg
+          # Intel se compila en el mismo Mac (Apple Silicon) para x86_64: .NET y Rust lo hacen sin un Mac Intel.
+          - name: macOS Intel
+            os: macos-latest
+            rid: osx-x64
+            triple: x86_64-apple-darwin
+            artifact: Xpress-Copy-macOS-Intel
+            bundles: dmg/*.dmg
+          # 22.04: el AppImage y el .deb funcionan también en distribuciones algo más viejas.
+          - name: Linux
+            os: ubuntu-22.04
+            rid: linux-x64
+            triple: x86_64-unknown-linux-gnu
+            artifact: Xpress-Copy-Linux
+            bundles: |
+              deb/*.deb
+              rpm/*.rpm
+              appimage/*.AppImage
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: npm
+          cache-dependency-path: samples/Xpress.Engine.Desktop/app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.triple }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: samples/Xpress.Engine.Desktop/app/src-tauri
+          key: ${{ matrix.triple }}
+
+      - name: Paquetes del sistema para Tauri (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf rpm
+
+      # El servidor del engine en un solo ejecutable con su .NET dentro: el equipo del cliente no necesita .NET.
+      - name: Publicar el servidor del engine
+        run: |
+          dotnet publish samples/Xpress.Engine.Desktop/server -c Release -r ${{ matrix.rid }} --self-contained -p:PublishSingleFile=true -o out/server
+          mkdir -p samples/Xpress.Engine.Desktop/app/src-tauri/binaries
+          cp "out/server/xpress-engine-server${{ matrix.exe }}" "samples/Xpress.Engine.Desktop/app/src-tauri/binaries/xpress-engine-server-${{ matrix.triple }}${{ matrix.exe }}"
+
+      - name: Compilar la app y el instalador
+        working-directory: samples/Xpress.Engine.Desktop/app
+        run: |
+          npm ci
+          npx tauri build --target ${{ matrix.triple }} --config '{"bundle":{"externalBin":["binaries/xpress-engine-server"]}}'
+
+      - name: Rutas de lo generado
+        id: out
+        run: |
+          {
+            echo "paths<<EOF"
+            while IFS= read -r b; do
+              [ -n "$b" ] && echo "samples/Xpress.Engine.Desktop/app/src-tauri/target/${{ matrix.triple }}/release/bundle/$b"
+            done <<< "${{ matrix.bundles }}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Subir el instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ steps.out.outputs.paths }}
+          if-no-files-found: error
