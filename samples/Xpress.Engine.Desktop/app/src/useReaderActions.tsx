@@ -36,7 +36,6 @@ export function useReaderActions(fail: (e: unknown) => void) {
         detail={refused.result.missingCount > 0
           ? `En ${refused.to} faltan ${refused.result.missingCount} de los ficheros pendientes (o tienen otro tamaño). Sigue leyendo de ${refused.reader}.`
           : `${refused.result.error ?? 'No se pudo cambiar.'} Sigue leyendo de ${refused.reader}.`}
-        list={refused.result.missing}
         yes="Entendido"
         onYes={() => setRefused(null)}
         onNo={() => setRefused(null)} />

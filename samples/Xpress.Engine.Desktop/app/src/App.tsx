@@ -436,14 +436,12 @@ export default function App() {
           : [`${x.name}: se borrarán ${x.deleteCount} fichero${x.deleteCount === 1 ? '' : 's'} (${formatBytes(x.deleteBytes)})`,
             x.moveCount > 0 ? `se moverán ${x.moveCount}` : '',
             syncAsk.mode !== 'differences' ? `se copiarán ${x.copyCount} (${formatBytes(x.copyBytes)})` : ''].filter(Boolean).join(', '));
-        const list = syncAsk.plans.flatMap(x => x.delete.map(f => `${syncAsk.plans.length > 1 ? `${x.name}: ` : ''}${f.path} · ${formatBytes(f.length)}`));
         const go = syncAsk.plans.some(x => !x.refused);
         const done = () => setSyncAsk(null);
         return (
           <Confirm
             text={`${verb}: ¿borrar lo que no está en lo tirado?`}
             detail={`${lines.join('\n')}\nSolo dentro de la carpeta de lo tirado. Borrar no se puede deshacer.`}
-            list={list}
             yes={go ? 'Hacer' : 'Entendido'}
             onYes={() => { if (go) api.copy(syncAsk.paths, syncAsk.ids, syncAsk.only, syncAsk.mode).catch(fail); done(); }}
             onNo={done} />

@@ -479,7 +479,6 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
         <Confirm
           text={chosen.length === 1 ? `¿Eliminar «${chosen[0].name}»?` : `¿Eliminar ${chosen.length} elementos?`}
           detail={`Se borra del dispositivo${chosen.some(e => e.isFolder) ? ' con todo lo que tenga dentro' : ''}${selectedBytes > 0 ? ` (${formatBytes(selectedBytes)}${chosen.some(e => e.isFolder) ? ' más lo de las carpetas' : ''})` : ''}. No se puede deshacer.`}
-          list={chosen.length > 1 ? chosen.map(e => `${e.name}${e.isFolder ? ' (carpeta)' : ` · ${formatBytes(e.length)}`}`) : undefined}
           yes="Eliminar"
           onYes={remove}
           onNo={() => { setAskDelete(false); box.current?.focus(); }} />

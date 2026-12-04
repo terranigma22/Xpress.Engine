@@ -217,7 +217,6 @@ export function WorkList({ target, canDelete, onBack, fail }: {
           toRemove.length ? `${toRemove.length} sale${toRemove.length === 1 ? '' : 'n'} de la lista: lo que falta no se copia.` : '',
           toDelete.length ? `${toDelete.length} ya copiado${toDelete.length === 1 ? ' se borra' : 's se borran'} del dispositivo y no se puede${toDelete.length === 1 ? '' : 'n'} recuperar desde aquí.` : '',
         ].filter(Boolean).join(' ')}
-        list={toEliminate > 1 ? [...toRemove, ...toDelete].map(w => w.path) : undefined}
         yes="Eliminar" onYes={remove} onNo={() => setAskDelete(false)} />
     )}
   </>;
