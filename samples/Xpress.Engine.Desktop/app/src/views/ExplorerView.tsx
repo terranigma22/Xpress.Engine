@@ -92,7 +92,7 @@ function remember(key: string, listing: FolderListing) {
  * el estado de cada fichero para el engine, y deja crear carpetas, renombrar y borrar. Lo que se
  * suelta aquí se copia en la carpeta abierta.
  */
-export function ExplorerView({ target, device, path, onPath, onBack, fail, dropping, canDelete }: {
+export function ExplorerView({ target, device, path, onPath, onBack, fail, dropping, dropFolder, canDelete }: {
   target: TargetView;
   /** El destino tal cual se ve en la lista (progreso, velocidad…): arriba, fijo al entrar en carpetas. */
   device: React.ReactNode;
@@ -101,6 +101,8 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
   onBack: () => void;
   fail: (e: unknown) => void;
   dropping: boolean;
+  /** Soltando encima de una carpeta de la lista: lo soltado va dentro de ella. */
+  dropFolder?: string;
   /** El dispositivo deja borrar (se elige en Dispositivos). */
   canDelete: boolean;
 }) {
@@ -392,7 +394,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
         <main className="list"><div className="blank"><Icon name="unplug" size={22} /><b>Dispositivo desconectado</b>
           <button className="link" style={{ pointerEvents: 'auto' }} onClick={onBack}>Volver a los destinos</button></div></main>
       ) : (
-        <main ref={listRef} onMouseDown={marquee.onMouseDown} className={`list${dropping ? ' dropin' : ''}`} onClick={e => e.target === e.currentTarget && setSelection([])} onContextMenu={e => menuAt(e, false)}>
+        <main ref={listRef} onMouseDown={marquee.onMouseDown} className={`list${dropping && !dropFolder ? ' dropin' : ''}`} onClick={e => e.target === e.currentTarget && setSelection([])} onContextMenu={e => menuAt(e, false)}>
           <Marquee box={marquee.box} />
           <table className="etable" aria-label={`Contenido de ${crumbs[crumbs.length - 1] ?? deviceName(target)}`} aria-multiselectable="true">
             <colgroup><col /><col className="c-state" /><col className="c-size" /><col className="c-date" /></colgroup>
@@ -407,7 +409,8 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
             </tr></thead>
             <tbody>
               {entries.map(e => (
-                <tr key={e.path} data-path={e.path} aria-selected={selection.includes(e.path)} className={selection.includes(e.path) ? 'sel' : ''}
+                <tr key={e.path} data-path={e.path} data-folder={e.isFolder ? e.path : undefined} aria-selected={selection.includes(e.path)}
+                  className={`${selection.includes(e.path) ? 'sel' : ''}${dropping && dropFolder === e.path ? ' dropon' : ''}`}
                   onClick={ev => select(e, ev)} onDoubleClick={() => open(e)}
                   onContextMenu={ev => { if (!selection.includes(e.path)) { setSelection([e.path]); setAnchor(e.path); } menuAt(ev, true); }}>
                   <td>

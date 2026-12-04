@@ -74,7 +74,7 @@ export default function App() {
   const altRef = useRef(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [seenBad, setSeenBad] = useState(0);
-  const [drag, setDrag] = useState<{ over?: number } | null>(null);
+  const [drag, setDrag] = useState<{ over?: number; folder?: string } | null>(null);
   const [error, setError] = useState<string>();
   const [ask, setAsk] = useState<{ ids: number[] } | null>(null);
   const [recovery, setRecovery] = useState<SessionView>();
@@ -213,18 +213,28 @@ export default function App() {
       const id = document.elementFromPoint(x / ratio, y / ratio)?.closest('[data-id]')?.getAttribute('data-id');
       return id ? Number(id) : undefined;
     };
+    // En el explorador, la carpeta de la lista que está debajo del cursor (como en el Finder).
+    const folderAt = (x: number, y: number) => {
+      const ratio = window.devicePixelRatio || 1;
+      return document.elementFromPoint(x / ratio, y / ratio)?.closest('[data-folder]')?.getAttribute('data-folder') ?? undefined;
+    };
     import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
       const off = await getCurrentWebview().onDragDropEvent(event => {
         const p = event.payload;
-        if (p.type === 'enter' || p.type === 'over') setDrag({ over: itemAt(p.position.x, p.position.y) });
+        if (p.type === 'enter' || p.type === 'over') {
+          const over = itemAt(p.position.x, p.position.y);
+          const folder = exploreRef.current ? folderAt(p.position.x, p.position.y) : undefined;
+          setDrag(d => (d && d.over === over && d.folder === folder ? d : { over, folder }));
+        }
         else if (p.type === 'leave') setDrag(null);
         else if (p.type === 'drop') {
           setDrag(null);
-          // En el explorador: a ese destino, dentro de la carpeta abierta.
+          // En el explorador: a ese destino, dentro de la carpeta de la lista que está debajo o, si no, de la abierta.
           const into = exploreRef.current;
           if (into && targetsRef.current.some(t => t.id === into.id && t.root === into.root)) {
             const m = modeRef.current;
-            api.copy(p.paths, [into.id], onlyNextRef.current || altRef.current, m === 'copy' ? 'copy' : m, into.path || undefined).catch(fail);
+            const folder = folderAt(p.position.x, p.position.y) ?? into.path;
+            api.copy(p.paths, [into.id], onlyNextRef.current || altRef.current, m === 'copy' ? 'copy' : m, folder || undefined).catch(fail);
             if (m !== 'copy') setMode('copy');
             if (onlyNextRef.current) setOnlyNext(false);
             return;
@@ -265,7 +275,8 @@ export default function App() {
   };
 
   const dropIds = drag ? dropTargets(drag.over, selection) : undefined;
-  const dropLabel = !drag ? '' : explored ? `Soltar: en ${explore?.path ? explore.path.split(/[\\/]/).pop() : deviceName(explored)}`
+  const dropFolder = drag?.folder ?? explore?.path;
+  const dropLabel = !drag ? '' : explored ? `Soltar: en ${dropFolder ? dropFolder.split(/[\\/]/).pop() : deviceName(explored)}`
     : dropIds == null ? 'Soltar: a todos los destinos'
     : dropIds.length === 1 ? `Soltar: solo a ${(n => n ? deviceName(n) : '')(targets.find(t => t.id === dropIds[0]))}`
     : `Soltar: a los ${dropIds.length} seleccionados`;
@@ -322,7 +333,7 @@ export default function App() {
       <div className="main">
         <div className="rslot">{recovery && <RecoveryBar recovery={recovery} onDone={afterRecovery} fail={fail} />}</div>
         {page === 'targets' && explore && explored && (
-          <ExplorerView target={explored} path={explore.path} onPath={explorePath} onBack={closeExplorer} fail={fail} dropping={!!drag}
+          <ExplorerView target={explored} path={explore.path} onPath={explorePath} onBack={closeExplorer} fail={fail} dropping={!!drag} dropFolder={drag?.folder}
             canDelete={devices?.find(d => d.targetId === explored.id)?.canDelete ?? true}
             device={<DetailedList {...viewProps} targets={[explored]} dropIds={undefined} onExplore={() => explorePath('')} />} />
         )}

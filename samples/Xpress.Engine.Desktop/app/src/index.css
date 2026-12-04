@@ -395,6 +395,8 @@ button.folder:hover{border-color:var(--accent)}
 .efoot .deleting .track{display:block;width:120px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--bad) 18%,transparent);overflow:hidden}
 .efoot .deleting .track i{display:block;height:100%;background:var(--bad)}
 .list.dropin{box-shadow:inset 0 0 0 2px var(--accent)}
+.etable tr.dropon{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent)}
+.etable tr.dropon .ename .ic,.etable tr.dropon .ename svg{color:var(--accent)}
 .dicon{border-radius:7px;width:30px;height:30px}
 .dicon:hover{background:var(--side)}
 
