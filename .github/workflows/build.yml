@@ -4,6 +4,10 @@ name: Build
 
 on:
   push:
+    branches:
+      - main
+      - refactor/engine-hardening
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
