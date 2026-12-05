@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatBytes, type AppSettings, type IndexDepthMode, type StructureMode } from '../api';
+import { formatBytes, type AppSettings, type IndexDepthMode, type Snapshot, type StructureMode } from '../api';
 import { Icon, type IconName } from '../icons';
 import { structureCategories, structureOf, structures } from '../model';
 
@@ -22,9 +22,10 @@ const tabs = [
 type Tab = typeof tabs[number]['id'];
 
 /** Configuración general, agrupada en pestañas. */
-export function ConfigView({ settings, onSave }: {
+export function ConfigView({ settings, onSave, snapshot }: {
   settings?: AppSettings;
   onSave: (change: Partial<AppSettings>) => void;
+  snapshot?: Snapshot;
 }) {
   const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('configTab') as Tab) || 'structure');
   const choose = (t: Tab) => { setTab(t); localStorage.setItem('configTab', t); };
@@ -42,7 +43,7 @@ export function ConfigView({ settings, onSave }: {
         ? <div className="page"><p className="mute">Cargando la configuración…</p></div>
         : tab === 'structure' ? <StructureTab settings={settings} onSave={onSave} />
         : tab === 'write' ? <WriteTab settings={settings} onSave={onSave} />
-        : tab === 'ram' ? <RamTab settings={settings} onSave={onSave} />
+        : tab === 'ram' ? <RamTab settings={settings} onSave={onSave} snapshot={snapshot} />
         : <IndexTab settings={settings} onSave={onSave} />}
     </div>
   );
@@ -113,36 +114,100 @@ function WriteTab({ settings, onSave }: { settings: AppSettings; onSave: (change
   );
 }
 
-type NumberKey = 'processRamMb' | 'extraRamMb' | 'freeRamGb';
+type RamKey = 'sharedRamMb' | 'processRamMb' | 'extraRamMb' | 'freeRamGb';
+
+type RamRowDef = { key: RamKey; label: string; hint: string; values: number[]; unit: number };
 
 const MB = 1024 * 1024;
-const ramRows: { key: NumberKey; label: string; hint: string; values: number[]; unit: number }[] = [
-  { key: 'freeRamGb', label: 'RAM libre que se deja al sistema', hint: 'La copia nunca la ocupa: si la RAM libre baja de aquí, la lectura espera',
-    values: Array.from({ length: 9 }, (_, i) => i), unit: 1024 * MB },
+const mb256 = Array.from({ length: 16 }, (_, i) => (i + 1) * 256);
+
+// La RAM de cada dispositivo: lo que de verdad se toca en el día a día.
+const deviceRamRows: RamRowDef[] = [
   { key: 'processRamMb', label: 'RAM por dispositivo', hint: 'Lo que cada dispositivo puede tener leído sin escribir para aceptar otro fichero',
-    values: Array.from({ length: 16 }, (_, i) => (i + 1) * 256), unit: MB },
+    values: mb256, unit: MB },
   { key: 'extraRamMb', label: 'RAM extra por dispositivo', hint: 'Para aceptar ficheros: un dispositivo algo por encima de su RAM se suma a la lectura de los demás en vez de esperar otra',
     values: Array.from({ length: 9 }, (_, i) => i * 128), unit: MB },
 ];
 
-function RamTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
+// Lo que protege a todo el proceso por encima de los dispositivos.
+const freeRamRow: RamRowDef = {
+  key: 'freeRamGb', label: 'RAM libre que se deja al sistema',
+  hint: 'La copia nunca la ocupa: si la RAM libre baja de aquí, la lectura espera',
+  values: Array.from({ length: 9 }, (_, i) => i), unit: 1024 * MB,
+};
+
+type MemoryMode = 'bounded' | 'throughput';
+
+const memoryModes: { mode: MemoryMode; label: string; hint: string }[] = [
+  { mode: 'bounded', label: 'Acotada (como el Copier)', hint: 'Cada dispositivo tiene una cola acotada por fichero y el lector espera al más lento: manda la RAM de cada dispositivo y la memoria es predecible' },
+  { mode: 'throughput', label: 'Con adelantamiento', hint: 'La cola no tiene tope: los dispositivos rápidos se adelantan a los lentos, hasta el techo de toda la copia' },
+];
+
+function RamRow({ row, settings, onSave }: {
+  row: RamRowDef;
+  settings: AppSettings;
+  onSave: (change: Partial<AppSettings>) => void;
+}) {
+  return (
+    <label className="dev">
+      <Icon name="stack" size={16} />
+      <div className="dinfo">
+        <span>{row.label}</span>
+        <small>{row.hint}</small>
+      </div>
+      <select value={settings[row.key]} onChange={e => onSave({ [row.key]: Number(e.target.value) })} aria-label={row.label}>
+        {row.values.map(v => <option key={v} value={v}>{v === 0 ? 'Nada' : formatBytes(v * row.unit)}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function RamTab({ settings, onSave, snapshot }: {
+  settings: AppSettings;
+  onSave: (change: Partial<AppSettings>) => void;
+  snapshot?: Snapshot;
+}) {
+  const bounded = settings.memoryMode === 'bounded';
+  const mode = memoryModes.find(m => m.mode === settings.memoryMode) ?? memoryModes[0];
+  const sharedRow: RamRowDef = {
+    key: 'sharedRamMb',
+    label: 'Techo de RAM de toda la copia',
+    hint: bounded
+      ? 'Techo de seguridad: en acotado manda la RAM de cada dispositivo; solo se alcanza con varios destinos a la vez o con un fichero enorme que quepa en la RAM libre'
+      : 'Límite principal en este modo: lo que suman todos los dispositivos a la vez',
+    values: mb256,
+    unit: MB,
+  };
+
   return (
     <div className="page" role="tabpanel">
       <h2>Memoria</h2>
-      <p className="mute">Cómo reparte la RAM el lector entre los dispositivos que copian lo mismo. Se aplica al momento, también en plena copia.</p>
+      <p className="mute">El modo decide qué frena al lector. En acotada manda la RAM de cada dispositivo; en adelantamiento, el techo de toda la copia. Los topes por dispositivo se aplican al momento; el techo total, al reiniciar.</p>
+      {snapshot && (
+        <p className="mute note">
+          Ahora: {formatBytes(snapshot.sharedRamInUse)} en uso de {formatBytes(snapshot.sharedRamCapacity)}
+          {snapshot.sharedRamRetained > 0 && <> · {formatBytes(snapshot.sharedRamRetained)} en búferes libres</>}
+          {snapshot.process?.workingSet ? <> · proceso: {formatBytes(snapshot.process.workingSet)}</> : null}
+        </p>
+      )}
+
+      <h2 className="sp">Reparto</h2>
       <div className="devlist">
-        {ramRows.map(r => (
-          <label className="dev" key={r.key}>
-            <Icon name="stack" size={16} />
-            <div className="dinfo">
-              <span>{r.label}</span>
-              <small>{r.hint}</small>
-            </div>
-            <select value={settings[r.key]} onChange={e => onSave({ [r.key]: Number(e.target.value) })} aria-label={r.label}>
-              {r.values.map(v => <option key={v} value={v}>{v === 0 ? 'Nada' : formatBytes(v * r.unit)}</option>)}
-            </select>
-          </label>
-        ))}
+        <label className="dev">
+          <Icon name="stack" size={16} />
+          <div className="dinfo">
+            <span>Modo</span>
+            <small>{mode.hint}</small>
+          </div>
+          <select value={settings.memoryMode} onChange={e => onSave({ memoryMode: e.target.value as MemoryMode })} aria-label="Reparto de la memoria">
+            {memoryModes.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <h2 className="sp">Por dispositivo</h2>
+      <div className="devlist">
+        {deviceRamRows.map(row => <RamRow key={row.key} row={row} settings={settings} onSave={onSave} />)}
         <label className="dev">
           <Icon name="stack" size={16} />
           <div className="dinfo">
@@ -152,6 +217,22 @@ function RamTab({ settings, onSave }: { settings: AppSettings; onSave: (change: 
           <button className="switch" role="switch" aria-checked={settings.limitRam} aria-label="Limitar uso de la RAM"
             onClick={e => { e.preventDefault(); onSave({ limitRam: !settings.limitRam }); }} />
         </label>
+      </div>
+
+      <h2 className="sp">Toda la copia</h2>
+      <div className="devlist">
+        {bounded ? (
+          <details className="adv">
+            <summary>Avanzado: techo de RAM de toda la copia ({formatBytes(settings.sharedRamMb * MB)})</summary>
+            <p className="mute note">{sharedRow.hint}. Se aplica al reiniciar.</p>
+            <div className="devlist">
+              <RamRow row={sharedRow} settings={settings} onSave={onSave} />
+            </div>
+          </details>
+        ) : (
+          <RamRow row={sharedRow} settings={settings} onSave={onSave} />
+        )}
+        <RamRow row={freeRamRow} settings={settings} onSave={onSave} />
       </div>
     </div>
   );

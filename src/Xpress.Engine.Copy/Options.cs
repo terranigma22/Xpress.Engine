@@ -8,16 +8,43 @@ public static class SizeExtensions
     public static long GB(this int value) => value * 1024L * 1024L * 1024L;
 }
 
+/// <summary>
+/// Qué hace el lector compartido cuando un destino va lento a mitad de fichero.
+/// </summary>
+public enum MemoryMode
+{
+    /// <summary>
+    /// El lector no espera a ningún destino: la cola de cada uno no tiene tope y solo limita el
+    /// presupuesto compartido. Los rápidos se adelantan; la RAM puede subir hasta el presupuesto.
+    /// Es el comportamiento anterior.
+    /// </summary>
+    Throughput,
+
+    /// <summary>
+    /// Como el Copier: cada destino tiene una cola acotada por fichero (el fichero entero si cabe
+    /// en la RAM libre; si no, <see cref="EngineOptions.ProcessRam"/> + <see cref="EngineOptions.ExtraRam"/>)
+    /// y el lector espera al más lento. La RAM es predecible. Es el modo por defecto.
+    /// </summary>
+    Bounded,
+}
+
 /// <summary>Opciones globales del engine. Todo tiene un valor por defecto pensado para PCs modestos.</summary>
 public sealed record EngineOptions
 {
     /// <summary>
     /// RAM para el reparto compartido (todos los orígenes): los bloques leídos que esperan a que
-    /// cada destino los escriba. Es lo que deja a un destino rápido ir por delante de uno lento sin
-    /// esperarlo. Por defecto (<c>null</c>) se adapta a la RAM libre al crear el engine, como el
-    /// Copier: la mitad de la libre menos la reserva, entre 512 MB y 4 GB.
+    /// cada destino los escriba. Es un techo explícito, no una medición: por defecto 1 GB. Se fija
+    /// al crear el engine; para cambiarlo hay que crear otro.
     /// </summary>
-    public long? SharedRam { get; init; }
+    public long? SharedRam { get; init; } = 1.GB();
+
+    /// <summary>
+    /// Qué hace el lector con un destino lento a mitad de fichero (<see cref="MemoryMode"/>). Por
+    /// defecto <see cref="MemoryMode.Bounded"/>, como el Copier: cola acotada y RAM predecible.
+    /// Con <see cref="MemoryMode.Throughput"/> los destinos rápidos se adelantan y la RAM puede
+    /// subir hasta <see cref="SharedRam"/>.
+    /// </summary>
+    public MemoryMode MemoryMode { get; init; } = MemoryMode.Bounded;
 
     /// <summary>
     /// Tamaño de trozo de los lectores compartidos (uno por volumen de origen). Es el mismo para
@@ -31,6 +58,13 @@ public sealed record EngineOptions
     /// (<see cref="CopyEngine.KeepFreeRam"/>).
     /// </summary>
     public long KeepFreeRam { get; init; } = 1.GB();
+
+    /// <summary>
+    /// Opcional: en Windows, al quedar el engine ocioso, devolver al sistema el working set del
+    /// proceso (como el <c>FullFlushMemory</c> del Copier). Apagado por defecto: el reposo ya vacía
+    /// el pool y hace un GC completo. En macOS y Linux no hace nada.
+    /// </summary>
+    public bool TrimWorkingSetOnIdle { get; init; }
 
     /// <summary>Cómo saber la RAM libre del sistema. <c>null</c> desactiva la reserva.</summary>
     public IMemoryProbe? MemoryProbe { get; init; } = Xpress.Engine.Copy.MemoryProbe.Default;
@@ -100,8 +134,8 @@ public sealed record EngineOptions
     /// <summary>
     /// «Memoria RAM por proceso» del Copier (512 MB por defecto): lo que un destino compartido puede
     /// tener leído y sin escribir para aceptar un fichero nuevo. Con <see cref="LimitRam"/> es además
-    /// su tope duro. Un <see cref="SharedRead.MaxRam"/> del destino manda sobre este valor, y nunca
-    /// pasa de la mitad de la RAM compartida (así un lento no la ocupa entera).
+    /// su tope duro. Un <see cref="SharedRead.MaxRam"/> del destino manda sobre este valor; el único
+    /// techo global es <see cref="SharedRam"/>.
     /// </summary>
     public long ProcessRam { get; init; } = 512L * 1024 * 1024;
 
@@ -134,8 +168,9 @@ public abstract record ReadStrategy;
 /// <summary>Lee del lector compartido del origen. El tamaño de trozo lo fija el origen.</summary>
 /// <param name="MaxRam">
 /// RAM compartida que puede tener este destino esperando a ser escrita. Mientras la tenga ocupada,
-/// el lector sigue leyendo para los demás destinos y a este le llega lo siguiente después: un
-/// destino lento nunca frena a los rápidos. <c>null</c>: la mitad de la RAM compartida.
+/// el lector sigue leyendo para los demás destinos y a este le llega lo siguiente después. En
+/// <see cref="MemoryMode.Bounded"/> además acota la cola del fichero que se está leyendo.
+/// <c>null</c>: se usa <see cref="EngineOptions.ProcessRam"/>.
 /// </param>
 public sealed record SharedRead(long? MaxRam = null) : ReadStrategy;
 
@@ -145,7 +180,7 @@ public sealed record IsolatedRead(long Chunk, long MaxRam) : ReadStrategy;
 /// <summary>Atajos para crear estrategias de lectura con valores por defecto.</summary>
 public static class Read
 {
-    /// <summary>Lectura compartida. Por defecto, cada destino puede ocupar hasta la mitad de la RAM compartida.</summary>
+    /// <summary>Lectura compartida. Por defecto, cada destino puede ocupar <see cref="EngineOptions.ProcessRam"/>.</summary>
     public static SharedRead Shared(long? maxRam = null) => new(maxRam);
 
     /// <summary>Lectura aislada. Por defecto trozo de 2 MB y 200 MB de RAM, como Xpress.</summary>

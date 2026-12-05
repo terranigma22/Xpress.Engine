@@ -30,6 +30,10 @@ export interface AppSettings {
   extraRamMb: number;
   /** RAM libre que nunca se ocupa, en GB (0–8). */
   freeRamGb: number;
+  /** Presupuesto total del reparto compartido, en MB (256–4096). Se aplica al reiniciar. */
+  sharedRamMb: number;
+  /** `bounded` acota al dispositivo lento (como el Copier); `throughput` deja adelantar a los rápidos. */
+  memoryMode: 'bounded' | 'throughput';
   /** Indexado por categoría: discos y red, memorias, celulares. */
   indexDisk: IndexDepthMode;
   indexMemory: IndexDepthMode;
@@ -204,6 +208,12 @@ export interface Snapshot {
   readers: ReaderView[];
   sharedRamInUse: number;
   sharedRamCapacity: number;
+  /** Búferes libres guardados en el pool (memoria que el engine puede devolver). */
+  sharedRamRetained: number;
+  /** Modo del lector compartido. */
+  memoryMode: 'bounded' | 'throughput';
+  /** Memoria real del proceso (lo que ve el sistema), no la contabilidad del engine. */
+  process: ProcessMemoryView;
   systemRamTotal: number;
   systemRamAvailable?: number;
   sessionBytes: number;
@@ -213,6 +223,21 @@ export interface Snapshot {
   paused: boolean;
   /** Salud de los servicios de fondo: el engine sigue vivo aunque algo falle. */
   health?: EngineHealthView | null;
+}
+
+export interface ProcessMemoryView {
+  workingSet: number;
+  privateBytes: number;
+  gcHeap: number;
+  committed: number;
+}
+
+export interface EngineMemoryView {
+  mode: 'bounded' | 'throughput';
+  sharedRamInUse: number;
+  sharedRamCapacity: number;
+  sharedRamRetained: number;
+  process: ProcessMemoryView;
 }
 
 export interface EngineHealthView {
@@ -301,7 +326,7 @@ export interface DayDevice {
 }
 
 export const api = {
-  health: () => call<{ ok: boolean; engine?: EngineHealthView | null }>('/health'),
+  health: () => call<{ ok: boolean; engine?: EngineHealthView | null; memory?: EngineMemoryView }>('/health'),
   devices: () => call<Device[]>('/devices'),
   snapshot: () => call<Snapshot>('/snapshot'),
   events: (after: number) => call<FeedItem[]>(`/events?after=${after}`),

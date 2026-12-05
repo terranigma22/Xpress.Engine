@@ -13,6 +13,7 @@ pueden romper. Si vas a tocar contadores, borrados o el explorador, empieza por 
 | Un fichero que va hacia un destino | `Internal/Transfer.cs` |
 | Una tirada completa | `CopyJob.cs` |
 | Cómo se lee el origen | `Internal/SharedReader.cs` (compartido), `Internal/IsolatedWorker.cs` (aislado) |
+| Cómo se reparte y se devuelve la RAM | `docs/memoria.md` (`MemoryMode`, `Internal/RamBudget.cs`, `Internal/BlockPool.cs`) |
 | Cómo se escribe sin dejar basura | `Internal/FileWriter.cs` |
 | Cómo se decide qué copiar, omitir, mover o borrar | `Internal/Planner.cs`, `Internal/SyncPlanner.cs` |
 | La lista de trabajo y «Clonar lista» | `CopyEngine.WorkList.cs` |

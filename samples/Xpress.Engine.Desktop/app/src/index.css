@@ -254,6 +254,12 @@ button.chip:hover{border-color:var(--accent)}
 .ib.only.on{background:var(--accent-soft);color:var(--accent)}
 .page h2.sp{margin-top:18px}
 .page .note{margin-top:8px;font-size:11px}
+/* Ajustes avanzados plegados: no compiten con los que se tocan a diario. */
+.adv{margin-top:6px;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.adv summary{cursor:pointer;color:var(--mute);font-size:12px;font-weight:600}
+.adv[open] summary{margin-bottom:2px}
+.adv .note{margin-top:0}
+.adv .dev:last-child{border-bottom:0}
 .dev select,.txtin{font:inherit;font-size:12px;border:1px solid var(--line-2);border-radius:6px;background:var(--win);color:var(--ink);padding:3px 6px;flex:none}
 .txtin{width:150px;user-select:text}
 

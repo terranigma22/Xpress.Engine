@@ -8,11 +8,10 @@ namespace Xpress.Engine.Copy.Internal;
 /// destinos compartidos que lo necesitan. Nunca lee dos ficheros a la vez y nunca hay dos lectores
 /// vivos para el mismo volumen. No es un dispositivo: es trabajo en curso.
 ///
-/// <para><b>No espera a los escritores.</b> En cuanto un fichero está leído pasa al siguiente: cada
-/// destino escribe su cola de ficheros a su ritmo, uno tras otro (<see cref="Target.SharedTail"/>).
-/// Solo lo frena la RAM compartida. Y si un destino ya tiene ocupada su parte de RAM, el siguiente
-/// fichero se lee para los demás y a él le llega después: un destino lento nunca frena a los
-/// rápidos (como el Copier, que divide y reencola).</para>
+/// <para><b>Según <see cref="MemoryMode"/>.</b> En <see cref="MemoryMode.Bounded"/> cada destino
+/// tiene una cola acotada por fichero y el lector espera al más lento (como el Copier): la RAM es
+/// predecible. En <see cref="MemoryMode.Throughput"/> la cola no tiene tope y el lector no espera a
+/// nadie: los rápidos se adelantan y solo limita la RAM compartida.</para>
 /// </summary>
 internal sealed class SharedReader
 {
@@ -301,7 +300,8 @@ internal sealed class SharedReader
         {
             CancellationToken offline;
             lock (_engine.Sync) offline = t.Target.Offline.Token;
-            var lane = new Lane(t, ct, offline);
+            // En Bounded, la cola de este destino se acota al fichero; en Throughput, sin tope.
+            var lane = new Lane(t, ct, offline, _engine.LaneCapacityChunks(file, t.Target));
             lock (_engine.Sync)
             {
                 // Cada destino escribe sus ficheros de uno en uno y en orden: este espera al anterior.
@@ -386,7 +386,7 @@ internal sealed class SharedReader
             foreach (var lane in live)
             {
                 _step = $"publicando offset={offset} a T{lane.Transfer.Id}";
-                await PublishAsync(lane, block, ct).ConfigureAwait(false);
+                await PublishAsync(lane, block).ConfigureAwait(false);
             }
 
             offset += block.Length;
@@ -398,8 +398,8 @@ internal sealed class SharedReader
     }
 
     /// <summary>
-    /// Reserva RAM compartida. Si mientras espera se pausa un destino de este fichero, lo suelta
-    /// (libera sus bloques) y devuelve false para recalcular.
+    /// Reserva RAM compartida por el tamaño real del búfer. Si mientras espera se pausa un destino
+    /// de este fichero, lo suelta (libera sus bloques) y devuelve false para recalcular.
     /// </summary>
     private async Task<bool> RentAsync(int size, List<Lane> live, CancellationToken ct)
     {
@@ -407,7 +407,9 @@ internal sealed class SharedReader
             [ct, .. live.Select(l => l.Token), .. live.Select(l => l.Transfer.Target.Gate.PausedToken)]);
         try
         {
-            await Stats.WaitAsync(_engine.SharedBudget.RentAsync(size, wake.Token), ReaderState.WaitingWriters).ConfigureAwait(false);
+            await Stats.WaitAsync(
+                _engine.SharedBudget.RentAsync(_engine.SharedBudget.CapacityFor(size), wake.Token),
+                ReaderState.WaitingWriters).ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -419,18 +421,38 @@ internal sealed class SharedReader
     }
 
     /// <summary>
-    /// Entrega el bloque a un carril. La cola del destino no tiene tope: lo que la limita es la RAM
-    /// compartida, así el lector nunca espera a un destino concreto. Si el carril ya no está (pausa,
-    /// cancelación), el bloque se suelta.
+    /// Entrega el bloque a un carril. En <see cref="MemoryMode.Bounded"/> espera a que el destino
+    /// tenga sitio (cola acotada por fichero); en <see cref="MemoryMode.Throughput"/> no espera.
+    /// Si el carril ya no está (pausa, cancelación, fallo), el bloque se suelta.
     /// </summary>
-    private static Task PublishAsync(Lane lane, Block block, CancellationToken ct)
+    private static async Task PublishAsync(Lane lane, Block block)
     {
-        _ = ct;
-        if (lane.IsAlive && lane.Channel.Writer.TryWrite(block))
-            lane.Transfer.Target.AddSharedQueued(block.Length);
-        else
+        if (!lane.IsAlive)
+        {
             block.Release();
-        return Task.CompletedTask;
+            return;
+        }
+        try
+        {
+            if (lane.Bounded)
+                await lane.Channel.Writer.WriteAsync(block, lane.Token).ConfigureAwait(false);
+            else if (!lane.Channel.Writer.TryWrite(block))
+            {
+                block.Release();
+                return;
+            }
+            lane.Transfer.Target.AddSharedQueued(block.Length);
+        }
+        catch (ChannelClosedException)
+        {
+            // El carril terminó o falló mientras esperaba sitio.
+            block.Release();
+        }
+        catch (Exception) when (!lane.IsAlive || lane.Token.IsCancellationRequested)
+        {
+            // Pausa, desconexión o cierre mientras esperaba sitio: el bloque no se entrega.
+            block.Release();
+        }
     }
 
     private async Task WriteLaneAsync(Lane lane)
@@ -526,18 +548,26 @@ internal sealed class SharedReader
         private readonly CancellationTokenSource _cts;
         private int _state;
 
-        public Lane(Transfer transfer, CancellationToken engineToken, CancellationToken offline)
+        public Lane(Transfer transfer, CancellationToken engineToken, CancellationToken offline, int boundedCapacity)
         {
             Transfer = transfer;
             EngineToken = engineToken;
             // Si el dispositivo se da por desconectado, se corta también la escritura que espera.
             _cts = CancellationTokenSource.CreateLinkedTokenSource(transfer.Cts.Token, engineToken, offline);
-            // Sin tope propio: la RAM compartida y el tope por destino limitan lo que espera aquí.
-            Channel = System.Threading.Channels.Channel.CreateUnbounded<Block>(new UnboundedChannelOptions
-            {
-                SingleReader = true,
-                SingleWriter = true,
-            });
+            // Bounded: cola acotada al fichero (el lector espera al lento). Throughput: sin tope.
+            Bounded = boundedCapacity > 0;
+            Channel = Bounded
+                ? System.Threading.Channels.Channel.CreateBounded<Block>(new BoundedChannelOptions(boundedCapacity)
+                {
+                    SingleReader = true,
+                    SingleWriter = true,
+                    FullMode = BoundedChannelFullMode.Wait,
+                })
+                : System.Threading.Channels.Channel.CreateUnbounded<Block>(new UnboundedChannelOptions
+                {
+                    SingleReader = true,
+                    SingleWriter = true,
+                });
         }
 
         public volatile string Stage = "creado";
@@ -551,6 +581,8 @@ internal sealed class SharedReader
         public Transfer Transfer { get; }
         public CancellationToken EngineToken { get; }
         public Channel<Block> Channel { get; }
+        /// <summary>La cola está acotada (Bounded): el lector espera a que este destino tenga sitio.</summary>
+        public bool Bounded { get; }
         public FileWriter? Writer { get; set; }
         public Task Task { get; set; } = Task.CompletedTask;
         public Exception? Failure { get; private set; }

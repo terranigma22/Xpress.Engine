@@ -39,10 +39,12 @@ public sealed partial class CopyEngine : IAsyncDisposable
     private DateTime _healthSinceUtc = DateTime.UtcNow;
     // Destinos cuya sonda se colgó: no se vuelven a sondear hasta que pase este tiempo.
     private readonly Dictionary<Target, DateTime> _probeBackoff = [];
+    // Última devolución de RAM mientras había trabajo (cada 5 s como máximo).
+    private DateTime _lastMaintenanceUtc = DateTime.UtcNow;
 
     private CopyEngine(EngineOptions options)
     {
-        var sharedRam = options.SharedRam ?? AdaptiveSharedRam(options);
+        var sharedRam = options.SharedRam ?? 1.GB();
         if (sharedRam <= 0) throw new ArgumentException("SharedRam debe ser mayor que 0.", nameof(options));
         if (options.SharedChunk <= 0 || options.SharedChunk > int.MaxValue / 2)
             throw new ArgumentException("SharedChunk está fuera de rango.", nameof(options));
@@ -57,6 +59,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         Options = options;
         SharedBudget = new RamBudget(sharedRam, options.SharedChunk);
         LimitRam = options.LimitRam;
+        MemoryMode = options.MemoryMode;
         ProcessRam = options.ProcessRam;
         ExtraRam = options.ExtraRam;
         KeepFreeRam = options.KeepFreeRam;
@@ -255,7 +258,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         List<TargetSnapshot> targets;
         List<DeviceIndex?> indexes;
         List<ReaderSnapshot> readers;
-        long ramInUse, ramCapacity;
+        long ramInUse, ramCapacity, ramRetained;
         bool paused;
         EngineHealthInfo health;
         lock (Sync)
@@ -297,6 +300,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
             ramInUse = SharedBudget.InUse;
             ramCapacity = SharedBudget.Capacity;
+            ramRetained = SharedBudget.Pool.RetainedBytes
+                + _targets.Sum(t => t.IsolatedBudget?.Pool.RetainedBytes ?? 0);
             paused = IsPaused;
             health = Health;
         }
@@ -304,7 +309,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         // El estado del índice se lee fuera del candado: su lector de fondo también puede necesitarlo.
         for (var i = 0; i < targets.Count; i++)
             if (indexes[i] is { } index) targets[i] = targets[i] with { Index = index.State };
-        return new EngineSnapshot(targets, ramInUse, ramCapacity, readers, paused, health);
+        return new EngineSnapshot(targets, ramInUse, ramCapacity, readers, paused, health, ramRetained);
     }
 
     public async ValueTask DisposeAsync()
@@ -394,11 +399,17 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Solo para tests: se llama antes de escribir cada bloque compartido (para frenar un destino).</summary>
     internal Func<Target, int, Task>? TestBeforeWrite { get; set; }
 
-    /// <summary>RAM compartida efectiva (la configurada o la adaptada a la RAM libre).</summary>
+    /// <summary>RAM compartida efectiva (la configurada al crear el engine).</summary>
     public long SharedRam => SharedBudget.Capacity;
 
     /// <summary>«Limitar RAM» (ver <see cref="EngineOptions.LimitRam"/>). Se puede cambiar en marcha.</summary>
     public bool LimitRam { get; set; }
+
+    /// <summary>
+    /// Qué hace el lector con un destino lento a mitad de fichero (ver <see cref="EngineOptions.MemoryMode"/>).
+    /// Se puede cambiar en marcha; afecta a los ficheros que empiecen después.
+    /// </summary>
+    public MemoryMode MemoryMode { get; set; }
 
     /// <summary>«RAM por proceso» (ver <see cref="EngineOptions.ProcessRam"/>). Se puede cambiar en marcha.</summary>
     public long ProcessRam { get; set; }
@@ -417,27 +428,36 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Para pruebas: se llama antes de leer cada trozo del origen (ruta, tamaño), p. ej. para simular un disco lento.</summary>
     internal Func<string, int, Task>? TestBeforeRead { get; set; }
 
-    /// <summary>
-    /// RAM compartida por defecto, como el Copier: la mitad de la RAM libre menos la reserva, entre
-    /// 512 MB y 4 GB. Sin forma de medir la RAM libre, 1 GB.
-    /// </summary>
-    private static long AdaptiveSharedRam(EngineOptions options)
-    {
-        var free = options.MemoryProbe?.AvailableBytes();
-        if (free is not long available) return 1.GB();
-        return Math.Clamp((available - options.KeepFreeRam) / 2, 512.MB(), 4.GB());
-    }
-
-    /// <summary>Tope de RAM compartida de un destino (lo que puede tener esperando a ser escrito).</summary>
-    /// <summary>Hasta dónde puede estar un destino para sumarse a una lectura: su RAM por proceso más la extra, sin pasar de la mitad de la compartida.</summary>
-    internal long SharedRamWithExtraOf(Target target)
-    {
-        var cap = SharedRamOf(target);
-        return Math.Max(cap, Math.Min(cap + ExtraRam, SharedBudget.Capacity / 2));
-    }
-
+    /// <summary>Tope de RAM compartida de un destino: su <c>MaxRam</c> o la RAM por proceso configurada.</summary>
     internal long SharedRamOf(Target target) =>
-        Math.Max(Options.SharedChunk, (target.Config.Read as SharedRead)?.MaxRam ?? Math.Min(ProcessRam, SharedBudget.Capacity / 2));
+        Math.Max(Options.SharedChunk, (target.Config.Read as SharedRead)?.MaxRam ?? ProcessRam);
+
+    /// <summary>Hasta dónde puede estar un destino para sumarse a una lectura: su RAM por proceso más la extra.</summary>
+    internal long SharedRamWithExtraOf(Target target) =>
+        Math.Max(SharedRamOf(target), SharedRamOf(target) + ExtraRam);
+
+    /// <summary>
+    /// Bloques que caben en la cola de un destino para un fichero, según el modo. Devuelve 0 en
+    /// <see cref="MemoryMode.Throughput"/> (cola sin tope). En <see cref="MemoryMode.Bounded"/>:
+    /// el fichero entero si cabe en la RAM libre y no se limita; si no, ProcessRam + ExtraRam.
+    /// Nunca pasa de lo que cabe en el presupuesto compartido.
+    /// </summary>
+    internal int LaneCapacityChunks(SourceFile file, Target target)
+    {
+        if (MemoryMode != MemoryMode.Bounded) return 0;
+        var chunk = Options.SharedChunk;
+        var cap = !LimitRam && FitsInFreeRam(file.Length) ? file.Length : SharedRamWithExtraOf(target);
+        var budgetChunks = Math.Max(1, SharedBudget.Capacity / chunk);
+        var chunks = Math.Max(1, (cap + chunk - 1) / chunk);
+        return (int)Math.Min(int.MaxValue, Math.Min(chunks, budgetChunks));
+    }
+
+    /// <summary>Si el fichero cabe en la RAM libre que el engine puede ocupar (libre − reserva).</summary>
+    private bool FitsInFreeRam(long length)
+    {
+        if (Options.MemoryProbe?.AvailableBytes() is not long available) return false;
+        return length <= Math.Max(0, available - KeepFreeRam);
+    }
 
     // Fixed: ficheros con su ruta dentro del destino ya decidida (Clonar lista).
     private sealed record PlanRequest(CopyJob Job, IReadOnlyList<string> Paths, IReadOnlyList<(string Source, string Relative)>? Fixed = null);
@@ -1539,6 +1559,29 @@ public sealed partial class CopyEngine : IAsyncDisposable
         return used.Count > 0;
     }
 
+    /// <summary>
+    /// Con trabajo en curso: si el pool retiene más de lo que se está usando, se vacía y se
+    /// devuelve al sistema. Así la RAM baja cuando un destino termina aunque otro siga copiando.
+    /// </summary>
+    private void MaintainMemory(long inUse)
+    {
+        var retained = RetainedRam();
+        if (retained <= MaintainMinRetained || retained <= inUse) return;
+        ReleaseIdleRam();
+        BlockPool.ReleaseToSystem();
+    }
+
+    /// <summary>Solo para tests: ejecuta la devolución de RAM que haría la telemetría con trabajo en curso.</summary>
+    internal void MaintainMemoryForTest(long inUse) => MaintainMemory(inUse);
+
+    /// <summary>Bytes que los pools guardan libres ahora mismo (no es RAM en uso).</summary>
+    internal long RetainedRam()
+    {
+        lock (Sync)
+            return SharedBudget.Pool.RetainedBytes
+                + _targets.Sum(t => t.IsolatedBudget?.Pool.RetainedBytes ?? 0);
+    }
+
     private long EngineRamInUse()
     {
         lock (Sync)
@@ -1742,6 +1785,12 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Solo para tests: se ejecuta en cada tick; si lanza, el tick se salta sin matar el bucle.</summary>
     internal Action? TestTelemetryTick { get; set; }
 
+    /// <summary>Solo para tests: cada cuánto se devuelve RAM mientras hay trabajo.</summary>
+    internal TimeSpan MaintenanceInterval { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Solo para tests: retenido mínimo para vaciar el pool en plena copia.</summary>
+    internal long MaintainMinRetained { get; set; } = 64.MB();
+
     private async Task RunTelemetryAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(Options.TelemetryInterval);
@@ -1768,9 +1817,24 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     private void TickTelemetry(ref DateTime idleSince)
     {
-        // Sin bloques en uso durante 2 s: se devuelve al sistema la RAM de la copia.
-        if (EngineRamInUse() > 0) idleSince = DateTime.UtcNow;
-        else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam()) BlockPool.ReleaseToSystem();
+        var inUse = EngineRamInUse();
+        if (inUse > 0)
+        {
+            idleSince = DateTime.UtcNow;
+            // Mientras hay trabajo: si el pool guarda más de lo que se usa (porque un destino ya
+            // terminó), se devuelve al sistema aunque otro siga copiando. No se espera a que el
+            // engine entero quede ocioso: con un disco aún copiando, eso no llega nunca.
+            if (DateTime.UtcNow - _lastMaintenanceUtc >= MaintenanceInterval)
+            {
+                _lastMaintenanceUtc = DateTime.UtcNow;
+                MaintainMemory(inUse);
+            }
+        }
+        else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam())
+        {
+            BlockPool.ReleaseToSystem();
+            if (Options.TrimWorkingSetOnIdle) MemoryTrim.TrimWorkingSet();
+        }
 
         if (_journalDirty && DateTime.UtcNow - _journalWritten >= JournalDelay) SaveJournal();
 

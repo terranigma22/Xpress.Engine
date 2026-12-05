@@ -18,6 +18,8 @@ public sealed record SettingsRequest(
     int? ProcessRamMb,
     int? ExtraRamMb,
     int? FreeRamGb,
+    int? SharedRamMb,
+    string? MemoryMode,
     string? IndexDisk,
     string? IndexMemory,
     string? IndexCell);
@@ -32,6 +34,9 @@ public sealed class Settings
 
     /// <summary>Modos de indexado del explorador: no, solo la raíz, dos niveles o todo.</summary>
     public static readonly string[] IndexModes = ["off", "root", "two", "full"];
+
+    /// <summary>Cómo reparte la memoria el lector compartido: acotada (Copier) o con adelantamiento.</summary>
+    public static readonly string[] MemoryModes = ["bounded", "throughput"];
 
     private readonly Lock _sync = new();
 
@@ -55,6 +60,14 @@ public sealed class Settings
     public int ProcessRamMb { get; set; } = 512;
     public int ExtraRamMb { get; set; } = 256;
     public int FreeRamGb { get; set; } = 1;
+    // Presupuesto total del reparto compartido (256–4096 MB). Se fija al crear el engine: cambiarlo
+    // requiere reiniciar. `Bounded` (Copier) por defecto; `Throughput` deja adelantar a los rápidos.
+    public int SharedRamMb { get; set; } = 1024;
+    public string MemoryMode { get; set; } = "bounded";
+
+    /// <summary>Modo de memoria del motor a partir del ajuste guardado. Desconocido ⇒ Bounded.</summary>
+    public static Xpress.Engine.Copy.MemoryMode ToMemoryMode(string? mode) =>
+        mode == "throughput" ? Xpress.Engine.Copy.MemoryMode.Throughput : Xpress.Engine.Copy.MemoryMode.Bounded;
 
     // Indexado por categoría, como la estructura: por defecto solo la raíz (el primer nivel visible).
     // Recorrer todo el dispositivo es una decisión manual.
@@ -225,11 +238,11 @@ public sealed class Settings
             {
                 DiskStructure, MemoryStructure, CellStructure, CustomFolder, AddDateToCustomFolder, CustomFolderToday = CustomFolderName(),
                 UnbufferedInternal, UnbufferedNetwork, UnbufferedExternal, UnbufferedMemory, LimitRam, ProcessRamMb, ExtraRamMb, FreeRamGb,
-                IndexDisk, IndexMemory, IndexCell,
+                SharedRamMb, MemoryMode, IndexDisk, IndexMemory, IndexCell,
             };
     }
 
-    /// <summary>Lleva al engine las opciones de memoria.</summary>
+    /// <summary>Lleva al engine las opciones de memoria que se pueden cambiar en caliente.</summary>
     public void ApplyTo(CopyEngine engine)
     {
         lock (_sync)
@@ -238,6 +251,7 @@ public sealed class Settings
             engine.ProcessRam = ProcessRamMb * 1024L * 1024;
             engine.ExtraRam = ExtraRamMb * 1024L * 1024;
             engine.KeepFreeRam = FreeRamGb * 1024L * 1024 * 1024;
+            engine.MemoryMode = ToMemoryMode(MemoryMode);
         }
     }
 
@@ -248,6 +262,8 @@ public sealed class Settings
             if (mode is not null && !Modes.Contains(mode)) return $"Estructura desconocida: {mode}";
         foreach (var mode in new[] { r.IndexDisk, r.IndexMemory, r.IndexCell })
             if (mode is not null && !IndexModes.Contains(mode)) return $"Modo de indexado desconocido: {mode}";
+        if (r.MemoryMode is not null && !MemoryModes.Contains(r.MemoryMode))
+            return $"Modo de memoria desconocido: {r.MemoryMode}";
         if (r.CustomFolder is { } custom)
         {
             try { _ = Structure.Custom(custom); }
@@ -269,6 +285,8 @@ public sealed class Settings
             if (r.ProcessRamMb is { } pm) ProcessRamMb = Math.Clamp(pm, 256, 4096);
             if (r.ExtraRamMb is { } em) ExtraRamMb = Math.Clamp(em, 0, 1024);
             if (r.FreeRamGb is { } fg) FreeRamGb = Math.Clamp(fg, 0, 8);
+            if (r.SharedRamMb is { } sr) SharedRamMb = Math.Clamp(sr, 256, 4096);
+            if (r.MemoryMode is not null) MemoryMode = r.MemoryMode;
             if (r.IndexDisk is not null) IndexDisk = NormalizeIndex(r.IndexDisk);
             if (r.IndexMemory is not null) IndexMemory = NormalizeIndex(r.IndexMemory);
             if (r.IndexCell is not null) IndexCell = NormalizeIndex(r.IndexCell);

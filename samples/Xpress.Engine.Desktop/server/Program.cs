@@ -45,9 +45,20 @@ var sessions = new Sessions(Settings.DataDir);
 sessions.TakePrevious();
 // El engine anota cada fichero copiado o fallido en su historial del día (historial/aaaa-mm-dd.jsonl).
 var historyDir = Path.Combine(Settings.DataDir, "historial");
-builder.Services.AddSingleton(_ => CopyEngine.Create(new EngineOptions { JournalPath = sessions.JournalPath, HistoryDir = historyDir }));
-builder.Services.AddSingleton(new EventFeed { LogDir = Path.Combine(Settings.DataDir, "registro") });
 builder.Services.AddSingleton(_ => Settings.Load());
+builder.Services.AddSingleton(sp =>
+{
+    var settings = sp.GetRequiredService<Settings>();
+    return CopyEngine.Create(new EngineOptions
+    {
+        JournalPath = sessions.JournalPath,
+        HistoryDir = historyDir,
+        // El presupuesto total se fija al crear el engine: cambiarlo requiere reiniciar.
+        SharedRam = settings.SharedRamMb * 1024L * 1024,
+        MemoryMode = Settings.ToMemoryMode(settings.MemoryMode),
+    });
+});
+builder.Services.AddSingleton(new EventFeed { LogDir = Path.Combine(Settings.DataDir, "registro") });
 builder.Services.AddSingleton<AutoAttach>();
 
 var app = builder.Build();
@@ -106,11 +117,21 @@ Device? DeviceOf(string root) => Devices()
     .FirstOrDefault();
 
 
+// Memoria real del proceso (lo que ve el sistema), no la contabilidad del presupuesto del engine.
+static (long WorkingSet, long PrivateBytes, long GcHeap, long Committed) ProcessMemory()
+{
+    using var process = System.Diagnostics.Process.GetCurrentProcess();
+    return (process.WorkingSet64, process.PrivateMemorySize64,
+        GC.GetTotalMemory(forceFullCollection: false), GC.GetGCMemoryInfo().TotalCommittedBytes);
+}
+
 const int MaxPriority = 5;
 
 app.MapGet("/api/health", () =>
 {
-    var health = engine.GetSnapshot().Health;
+    var snapshot = engine.GetSnapshot();
+    var health = snapshot.Health;
+    var memory = ProcessMemory();
     return Results.Ok(new
     {
         // Degradado: el engine sigue vivo, pero algún servicio de fondo está reintentando.
@@ -121,6 +142,21 @@ app.MapGet("/api/health", () =>
             health.Component,
             health.Reason,
             health.Faults,
+        },
+        // La cifra del engine es contabilidad; la del proceso es la real.
+        memory = new
+        {
+            mode = engine.MemoryMode == MemoryMode.Bounded ? "bounded" : "throughput",
+            sharedRamInUse = snapshot.SharedRamInUse,
+            sharedRamCapacity = snapshot.SharedRamCapacity,
+            sharedRamRetained = snapshot.SharedRamRetained,
+            process = new
+            {
+                workingSet = memory.WorkingSet,
+                privateBytes = memory.PrivateBytes,
+                gcHeap = memory.GcHeap,
+                committed = memory.Committed,
+            },
         },
     });
 });
@@ -603,6 +639,7 @@ app.MapPost("/api/copy/preview", (CopyRequest request) =>
 app.MapGet("/api/snapshot", () =>
 {
     var snapshot = engine.GetSnapshot();
+    var memory = ProcessMemory();
     // Los ocultos no salen, salvo con trabajo en curso (como el Copier con los que leen).
     var hidden = engine.Targets.Where(t => !IsVisible(t)).Select(t => t.Id).ToHashSet();
     var targets = snapshot.Targets
@@ -705,6 +742,16 @@ app.MapGet("/api/snapshot", () =>
         }).ToList(),
         snapshot.SharedRamInUse,
         snapshot.SharedRamCapacity,
+        // Búferes libres guardados en el pool y modo de memoria del lector compartido.
+        snapshot.SharedRamRetained,
+        memoryMode = engine.MemoryMode == MemoryMode.Bounded ? "bounded" : "throughput",
+        process = new
+        {
+            workingSet = memory.WorkingSet,
+            privateBytes = memory.PrivateBytes,
+            gcHeap = memory.GcHeap,
+            committed = memory.Committed,
+        },
         // Salud de los servicios de fondo: el engine nunca falla en silencio.
         health = snapshot.Health is { } healthState ? new
         {

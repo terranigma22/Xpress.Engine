@@ -7,7 +7,8 @@ public sealed record EngineSnapshot(
     long SharedRamCapacity,
     IReadOnlyList<ReaderSnapshot> Readers,   // lectores con trabajo ahora
     bool IsPaused = false,                    // pausa general (CopyEngine.Pause)
-    EngineHealthInfo? Health = null);         // salud de los servicios de fondo
+    EngineHealthInfo? Health = null,          // salud de los servicios de fondo
+    long SharedRamRetained = 0);              // búferes libres guardados en el pool
 
 /// <summary>Salud del engine: si algún servicio de fondo falló y se está recuperando.</summary>
 public enum EngineHealth

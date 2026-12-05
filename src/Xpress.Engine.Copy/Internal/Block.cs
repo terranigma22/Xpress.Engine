@@ -25,6 +25,10 @@ internal sealed class Block
     public ReadOnlyMemory<byte> Data => _buffer.AsMemory(0, Length);
 
     /// <summary>Alquila un buffer ya reservado en el presupuesto y lo rellena desde el origen.</summary>
+    /// <remarks>
+    /// Quien llama debe haber reservado <c>budget.Pool.CapacityFor(size)</c> bytes (el tamaño real
+    /// del búfer), no <paramref name="size"/>: aquí se devuelve esa misma capacidad al presupuesto.
+    /// </remarks>
     public static async ValueTask<Block> ReadAsync(
         Microsoft.Win32.SafeHandles.SafeFileHandle source, long offset, int size, RamBudget budget, CancellationToken ct)
     {
@@ -34,12 +38,12 @@ internal sealed class Block
             var read = await RandomAccess.ReadAsync(source, buffer.AsMemory(0, size), offset, ct).ConfigureAwait(false);
             if (read <= 0)
                 throw new IOException("El origen es más corto de lo esperado: ¿cambió durante la copia?");
-            return new Block(buffer, read, offset, budget, size);
+            return new Block(buffer, read, offset, budget, buffer.Length);
         }
         catch
         {
             budget.Pool.Return(buffer);
-            budget.Return(size);
+            budget.Return(buffer.Length);
             throw;
         }
     }

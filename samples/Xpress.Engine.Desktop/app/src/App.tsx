@@ -383,7 +383,7 @@ export default function App() {
         </>}
         {page === 'today' && <TodayView />}
         {page === 'log' && <main className="list"><LogView feed={feed} sessions={sessions} onSessionsChange={loadSessions} fail={fail} /></main>}
-        {page === 'config' && <main className="list"><ConfigView settings={settings} onSave={saveSettings} /></main>}
+        {page === 'config' && <main className="list"><ConfigView settings={settings} onSave={saveSettings} snapshot={snapshot} /></main>}
         {page === 'settings' && <main className="list"><SettingsView devices={devices ?? []} fail={fail} /></main>}
 
         <footer className="actions">
