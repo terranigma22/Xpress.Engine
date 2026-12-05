@@ -1,6 +1,5 @@
 # En cada subida a main: los tests del engine en Windows y la app (Xpress Copy) para Windows,
 # macOS (Apple Silicon e Intel) y Linux. Los instaladores se descargan desde la ejecución, en «Artifacts».
-# En refactor/engine-hardening solo se construye Windows.
 name: Build
 
 on:
@@ -47,8 +46,6 @@ jobs:
     name: App · ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    # En refactor/engine-hardening solo Windows; en main (y PRs), todas las plataformas.
-    if: (github.ref != 'refs/heads/refactor/engine-hardening' && github.head_ref != 'refactor/engine-hardening') || matrix.name == 'Windows'
     strategy:
       fail-fast: false   # que un sistema falle no deja sin instalador a los demás
       matrix:
