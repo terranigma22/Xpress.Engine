@@ -7,6 +7,9 @@ export type DeviceKind = 'boot' | 'hdd' | 'external' | 'memory' | 'cell' | 'netw
 /** Modos de estructura, los del Copier. */
 export type StructureMode = 'preserve' | 'keepFolder' | 'onlyFiles' | 'customFolder' | 'noStructure' | 'topFolder';
 
+/** Modos de indexado del explorador: no, solo la raíz, dos niveles o todo. */
+export type IndexDepthMode = 'off' | 'root' | 'two' | 'full';
+
 export interface AppSettings {
   diskStructure: StructureMode;
   memoryStructure: StructureMode;
@@ -27,6 +30,10 @@ export interface AppSettings {
   extraRamMb: number;
   /** RAM libre que nunca se ocupa, en GB (0–8). */
   freeRamGb: number;
+  /** Indexado por categoría: discos y red, memorias, celulares. */
+  indexDisk: IndexDepthMode;
+  indexMemory: IndexDepthMode;
+  indexCell: IndexDepthMode;
 }
 
 /** Copiar, o dejar el destino igual que lo tirado. */
@@ -65,7 +72,21 @@ export interface Device {
   visible: boolean;
   /** Desde el explorador se puede borrar en él. */
   canDelete: boolean;
+  /** Cuánto indexa el explorador: off, root, two o full (lo suyo o lo de su categoría). */
+  indexDepth: IndexDepthMode;
+  /** Profundidad de su categoría: se aplica al marcar «Indexar» sin override propio. */
+  indexCategory: IndexDepthMode;
+  /** Progreso del indexado (null si no indexa o aún no se ha creado). */
+  index?: DeviceIndexView | null;
   targetId?: number;
+}
+
+export interface DeviceIndexView {
+  depth: IndexDepthMode;
+  folders: number;
+  pending: number;
+  complete: boolean;
+  reads: number;
 }
 
 export interface TargetView {
@@ -292,6 +313,9 @@ export const api = {
   /** Deja o no borrar desde el explorador en esos dispositivos (se recuerda). */
   setDevicesCanDelete: (ids: string[], allowed: boolean) =>
     call<Device[]>('/devices/delete-allowed', { method: 'POST', body: JSON.stringify({ ids, allowed }) }),
+  /** Profundidad de indexado de esos dispositivos; null vuelve a la de su categoría. */
+  setDevicesIndex: (ids: string[], depth: IndexDepthMode | null) =>
+    call<Device[]>('/devices/index', { method: 'POST', body: JSON.stringify({ ids, depth }) }),
   settings: () => call<AppSettings>('/settings'),
   /** Cambia el tipo de un dispositivo; null vuelve al detectado. */
   setDeviceKind: (id: string, kind: DeviceKind | null) =>

@@ -51,27 +51,26 @@ public sealed record EngineOptions
     public bool ExplorerCache { get; init; } = true;
 
     /// <summary>
-    /// Con <see cref="ExplorerCache"/>: recorrer de fondo todo el dispositivo, poco a poco, para saber
-    /// el tamaño de cada carpeta antes de entrar. Mientras el destino escribe va despacio para no
-    /// quitarle velocidad a la copia. Por defecto sí. Desactivado, solo se conoce lo visitado y su primer nivel.
+    /// Con <see cref="ExplorerCache"/>: cuántas carpetas se recuerdan como mucho por dispositivo. Al
+    /// pasarse, se olvidan las leídas hace más tiempo (nunca la raíz). Por defecto 20 000.
     /// </summary>
-    public bool ExplorerBackgroundIndex { get; init; } = true;
+    public int ExplorerCacheMaxFolders { get; init; } = 20_000;
 
     /// <summary>
     /// Con <see cref="ExplorerCache"/>: anotar en el historial (<see cref="HistoryEvent.Deleted"/>, con
     /// motivo «Borrado fuera de la app») los ficheros que desaparecen del dispositivo sin que los borre
-    /// el engine: desde el Finder, el Explorador o el propio teléfono. Se notan al releer las carpetas
-    /// del dispositivo: cada destino conectado se recorre de fondo y se vigila entero, así cualquier
-    /// fichero que estaba y desaparece se anota, aunque nadie lo explore. Lo que pasa con el
-    /// dispositivo desconectado o el engine cerrado no se puede saber. Por defecto sí.
+    /// el engine: desde el Finder, el Explorador o el propio teléfono. Se notan al releer una carpeta
+    /// (la vigilada que se está mirando o cualquiera que se vuelva a visitar), nunca recorriendo el
+    /// dispositivo entero por detrás. Lo que pasa con el dispositivo desconectado o el engine cerrado
+    /// no se puede saber. Por defecto sí.
     /// </summary>
     public bool RecordOutsideDeletes { get; init; } = true;
 
     /// <summary>
     /// Con <see cref="ExplorerCache"/>: anotar en el historial (<see cref="HistoryEvent.Copied"/>, con
-    /// motivo «Copiado fuera de la app») los ficheros que aparecen en un destino conectado sin que los
-    /// copie el engine: desde el Finder, el Explorador o el propio teléfono. Se anotan cuando dejan de
-    /// crecer, con su tamaño final; un renombrado no cuenta. Por defecto sí.
+    /// motivo «Copiado fuera de la app») los ficheros que aparecen en una carpeta del destino sin que
+    /// los copie el engine: desde el Finder, el Explorador o el propio teléfono. Se anotan cuando dejan
+    /// de crecer, con su tamaño final; un renombrado no cuenta. Por defecto sí.
     /// </summary>
     public bool RecordOutsideCopies { get; init; } = true;
 
@@ -179,12 +178,50 @@ public enum VerifyMode
     Size,
 }
 
+/// <summary>
+/// Cuánto indexa un dispositivo para el explorador. El recorrido se hace de fondo y con pausas
+/// mientras el destino escribe; nunca quita velocidad a la copia. Lo que se visita siempre se lee,
+/// aunque esté por debajo de la profundidad: esto solo limita el recorrido anticipado.
+/// </summary>
+public enum IndexDepth
+{
+    /// <summary>No se indexa: cada visita lee el disco.</summary>
+    Off = 0,
+
+    /// <summary>Solo la raíz (el primer nivel visible). Por defecto.</summary>
+    Root = 1,
+
+    /// <summary>La raíz y un nivel más de carpetas.</summary>
+    Two = 2,
+
+    /// <summary>Todo el dispositivo, poco a poco. Solo se elige a mano.</summary>
+    Full = -1,
+}
+
+/// <summary>Profundidad efectiva como niveles de carpeta (raíz = 0).</summary>
+internal static class IndexDepthExtensions
+{
+    public static int MaxFolderDepth(this IndexDepth depth) => depth switch
+    {
+        IndexDepth.Root => 0,
+        IndexDepth.Two => 1,
+        IndexDepth.Full => int.MaxValue,
+        _ => -1,
+    };
+}
+
 /// <summary>Configuración de un destino. Solo se escribe lo que se quiere cambiar.</summary>
 public sealed record TargetConfig
 {
     public ReadStrategy Read { get; init; } = Xpress.Engine.Copy.Read.Shared();
     public WriteMode WriteMode { get; init; } = WriteMode.Buffered;
     public VerifyMode Verify { get; init; } = VerifyMode.Size;
+
+    /// <summary>
+    /// Cuánto indexa el explorador para este dispositivo. Por defecto solo la raíz; recorrer todo
+    /// (<see cref="IndexDepth.Full"/>) es una decisión manual, porque recorre el dispositivo entero.
+    /// </summary>
+    public IndexDepth IndexDepth { get; init; } = IndexDepth.Root;
 
     /// <summary>
     /// Escribe en la raíz del dispositivo un fichero oculto con el id de la sesión mientras tenga

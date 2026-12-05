@@ -17,7 +17,10 @@ public sealed record SettingsRequest(
     bool? LimitRam,
     int? ProcessRamMb,
     int? ExtraRamMb,
-    int? FreeRamGb);
+    int? FreeRamGb,
+    string? IndexDisk,
+    string? IndexMemory,
+    string? IndexCell);
 
 /// <summary>
 /// Ajustes de la app, guardados en disco. La estructura va por categoría de dispositivo, como en el
@@ -26,6 +29,9 @@ public sealed record SettingsRequest(
 public sealed class Settings
 {
     public static readonly string[] Modes = ["preserve", "keepFolder", "onlyFiles", "customFolder", "noStructure", "topFolder"];
+
+    /// <summary>Modos de indexado del explorador: no, solo la raíz, dos niveles o todo.</summary>
+    public static readonly string[] IndexModes = ["off", "root", "two", "full"];
 
     private readonly Lock _sync = new();
 
@@ -49,6 +55,65 @@ public sealed class Settings
     public int ProcessRamMb { get; set; } = 512;
     public int ExtraRamMb { get; set; } = 256;
     public int FreeRamGb { get; set; } = 1;
+
+    // Indexado por categoría, como la estructura: por defecto solo la raíz (el primer nivel visible).
+    // Recorrer todo el dispositivo es una decisión manual.
+    public string IndexDisk { get; set; } = "root";
+    public string IndexMemory { get; set; } = "root";
+    public string IndexCell { get; set; } = "root";
+
+    // Profundidad elegida a mano por dispositivo (Id del volumen); sin entrada, la de su categoría.
+    public Dictionary<string, string> IndexDepths { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public static IndexDepth ToIndexDepth(string? mode) => mode switch
+    {
+        "off" => IndexDepth.Off,
+        "two" => IndexDepth.Two,
+        "full" => IndexDepth.Full,
+        _ => IndexDepth.Root,
+    };
+
+    private static string NormalizeIndex(string? mode) => mode is not null && IndexModes.Contains(mode) ? mode : "root";
+
+    /// <summary>Profundidad efectiva de un dispositivo: la suya si se eligió a mano; si no, la de su categoría.</summary>
+    public IndexDepth IndexDepthFor(string id, string kind)
+    {
+        lock (_sync)
+        {
+            if (IndexDepths.TryGetValue(id, out var custom)) return ToIndexDepth(custom);
+            var mode = kind switch
+            {
+                "memory" => IndexMemory,
+                "cell" => IndexCell,
+                _ => IndexDisk,
+            };
+            return ToIndexDepth(mode);
+        }
+    }
+
+    /// <summary>
+    /// Fija la profundidad de esos dispositivos. <paramref name="mode"/> null quita el override y
+    /// vuelve a la de su categoría. Si coincide con la de la categoría, tampoco se guarda.
+    /// </summary>
+    public void SetIndexDepth(IEnumerable<(string Id, string Kind)> devices, string? mode)
+    {
+        lock (_sync)
+        {
+            var wanted = mode is null ? null : NormalizeIndex(mode);
+            foreach (var (id, kind) in devices)
+            {
+                var category = kind switch
+                {
+                    "memory" => IndexMemory,
+                    "cell" => IndexCell,
+                    _ => IndexDisk,
+                };
+                if (wanted is null || wanted == NormalizeIndex(category)) IndexDepths.Remove(id);
+                else IndexDepths[id] = wanted;
+            }
+            Save();
+        }
+    }
 
     // Tipo elegido a mano (clic derecho), por Id del volumen, como CustomDeviceType del Copier.
     public Dictionary<string, string> CustomKinds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -157,6 +222,7 @@ public sealed class Settings
             {
                 DiskStructure, MemoryStructure, CellStructure, CustomFolder, AddDateToCustomFolder, CustomFolderToday = CustomFolderName(),
                 UnbufferedInternal, UnbufferedNetwork, UnbufferedExternal, UnbufferedMemory, LimitRam, ProcessRamMb, ExtraRamMb, FreeRamGb,
+                IndexDisk, IndexMemory, IndexCell,
             };
     }
 
@@ -177,6 +243,8 @@ public sealed class Settings
     {
         foreach (var mode in new[] { r.DiskStructure, r.MemoryStructure, r.CellStructure })
             if (mode is not null && !Modes.Contains(mode)) return $"Estructura desconocida: {mode}";
+        foreach (var mode in new[] { r.IndexDisk, r.IndexMemory, r.IndexCell })
+            if (mode is not null && !IndexModes.Contains(mode)) return $"Modo de indexado desconocido: {mode}";
         if (r.CustomFolder is { } custom)
         {
             try { _ = Structure.Custom(custom); }
@@ -198,6 +266,9 @@ public sealed class Settings
             if (r.ProcessRamMb is { } pm) ProcessRamMb = Math.Clamp(pm, 256, 4096);
             if (r.ExtraRamMb is { } em) ExtraRamMb = Math.Clamp(em, 0, 1024);
             if (r.FreeRamGb is { } fg) FreeRamGb = Math.Clamp(fg, 0, 8);
+            if (r.IndexDisk is not null) IndexDisk = NormalizeIndex(r.IndexDisk);
+            if (r.IndexMemory is not null) IndexMemory = NormalizeIndex(r.IndexMemory);
+            if (r.IndexCell is not null) IndexCell = NormalizeIndex(r.IndexCell);
             Save();
         }
         return null;

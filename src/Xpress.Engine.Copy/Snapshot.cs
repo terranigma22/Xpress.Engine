@@ -37,6 +37,14 @@ public sealed record EngineHealthInfo(EngineHealth State, string? Component, str
     public static EngineHealthInfo Healthy { get; } = new(EngineHealth.Healthy, null, null, 0, DateTime.UtcNow);
 }
 
+/// <summary>Estado del indexado de un dispositivo, para la interfaz y el registro.</summary>
+/// <param name="Depth">Profundidad configurada.</param>
+/// <param name="Folders">Carpetas recordadas ahora.</param>
+/// <param name="Pending">Carpetas que faltan por leer en la cola de fondo.</param>
+/// <param name="Complete">No queda nada por leer.</param>
+/// <param name="DiskReads">Lecturas de carpeta hechas en el disco desde que arrancó el índice.</param>
+public sealed record IndexInfo(IndexDepth Depth, int Folders, int Pending, bool Complete, long DiskReads);
+
 /// <summary>Qué hace un lector ahora.</summary>
 public enum ReaderState
 {
@@ -135,7 +143,8 @@ public sealed record TargetSnapshot(
     int FilesDeleted = 0,
     int FilesMoved = 0,
     long RamInUse = 0,
-    long RamLimit = 0)
+    long RamLimit = 0,
+    IndexInfo? Index = null)
 {
     // RamInUse/RamLimit: lo leído que espera en RAM a escribirse en este destino, y su tope.
     // FilesDeleted/FilesMoved: borrados y movidos en la sesión por Diferencias, Espejo o Sincronización.

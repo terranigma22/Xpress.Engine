@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatBytes, type AppSettings, type StructureMode } from '../api';
+import { formatBytes, type AppSettings, type IndexDepthMode, type StructureMode } from '../api';
 import { Icon, type IconName } from '../icons';
 import { structureCategories, structureOf, structures } from '../model';
 
@@ -17,6 +17,7 @@ const tabs = [
   { id: 'structure', icon: 'tree', label: 'Estructura', hint: 'Dónde quedan los ficheros' },
   { id: 'write', icon: 'hdd', label: 'Escritura', hint: 'Cómo se escribe en cada tipo de dispositivo' },
   { id: 'ram', icon: 'stack', label: 'Memoria', hint: 'Cuánta RAM usa la copia' },
+  { id: 'index', icon: 'search', label: 'Indexado', hint: 'Cuánto recuerda el explorador de cada dispositivo' },
 ] as const;
 type Tab = typeof tabs[number]['id'];
 
@@ -41,7 +42,8 @@ export function ConfigView({ settings, onSave }: {
         ? <div className="page"><p className="mute">Cargando la configuración…</p></div>
         : tab === 'structure' ? <StructureTab settings={settings} onSave={onSave} />
         : tab === 'write' ? <WriteTab settings={settings} onSave={onSave} />
-        : <RamTab settings={settings} onSave={onSave} />}
+        : tab === 'ram' ? <RamTab settings={settings} onSave={onSave} />
+        : <IndexTab settings={settings} onSave={onSave} />}
     </div>
   );
 }
@@ -151,6 +153,48 @@ function RamTab({ settings, onSave }: { settings: AppSettings; onSave: (change: 
             onClick={e => { e.preventDefault(); onSave({ limitRam: !settings.limitRam }); }} />
         </label>
       </div>
+    </div>
+  );
+}
+
+type IndexKey = 'indexDisk' | 'indexMemory' | 'indexCell';
+
+const indexRows: { key: IndexKey; icon: IconName; label: string }[] = [
+  { key: 'indexDisk', icon: 'disk', label: 'Discos y red' },
+  { key: 'indexMemory', icon: 'usb', label: 'Memorias' },
+  { key: 'indexCell', icon: 'phone', label: 'Celulares' },
+];
+
+const indexModes: { mode: IndexDepthMode; label: string; hint: string }[] = [
+  { mode: 'off', label: 'No', hint: 'Cada visita lee el dispositivo' },
+  { mode: 'root', label: 'Solo la raíz', hint: 'El primer nivel visible; lo de dentro se lee al entrar' },
+  { mode: 'two', label: 'Dos niveles', hint: 'La raíz y un nivel más de carpetas' },
+  { mode: 'full', label: 'Todo el dispositivo', hint: 'Se recorre de fondo, poco a poco; solo se elige a mano' },
+];
+
+function IndexTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
+  return (
+    <div className="page" role="tabpanel">
+      <h2>Indexado</h2>
+      <p className="mute">Cuánto recuerda el explorador de cada dispositivo. Se recuerda lo que visitas y, por adelantado, solo hasta la profundidad de aquí: por defecto la raíz, el primer nivel visible. El índice va de fondo y nunca quita velocidad a la copia. En Dispositivos se puede ajustar uno a uno.</p>
+      <div className="devlist">
+        {indexRows.map(r => {
+          const mode = indexModes.find(m => m.mode === settings[r.key]) ?? indexModes[1];
+          return (
+            <label className="dev" key={r.key}>
+              <Icon name={r.icon} size={16} />
+              <div className="dinfo">
+                <span>{r.label}</span>
+                <small>{mode.hint}</small>
+              </div>
+              <select value={settings[r.key]} onChange={e => onSave({ [r.key]: e.target.value as IndexDepthMode })} aria-label={`Indexado: ${r.label}`}>
+                {indexModes.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
+              </select>
+            </label>
+          );
+        })}
+      </div>
+      <p className="mute note">«Todo» recorre el dispositivo entero de fondo; en un disco grande tarda y gasta batería. Lo normal es la raíz o dos niveles.</p>
     </div>
   );
 }

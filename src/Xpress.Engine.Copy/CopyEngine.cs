@@ -252,10 +252,18 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Foto del estado actual, para pintar una interfaz.</summary>
     public EngineSnapshot GetSnapshot()
     {
+        List<TargetSnapshot> targets;
+        List<DeviceIndex?> indexes;
+        List<ReaderSnapshot> readers;
+        long ramInUse, ramCapacity;
+        bool paused;
+        EngineHealthInfo health;
         lock (Sync)
         {
-            var targets = _targets.Select(t =>
+            indexes = new List<DeviceIndex?>(_targets.Count);
+            targets = _targets.Select(t =>
             {
+                indexes.Add(t.Index);
                 var done = t.CompletedBytes + t.RunningBytes;
                 // Una recopia reemplaza al fichero ya entregado: no suma a lo entregado (no es una entrega
                 // nueva), pero en lo que se ve vuelve a estar por copiar. Copiar 6, borrarlos y volver a
@@ -282,11 +290,20 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 var files = pending.DistinctBy(t => t.File.FullPath, StringComparer.Ordinal).ToList();
                 return stats.Snapshot(files.Sum(t => t.File.Length), files.Count);
             }
-            List<ReaderSnapshot> readers = [
+            readers = [
                 .. _readers.Values.Select(r => WithPending(r.Stats, r.Pending)),
                 .. _targets.Where(t => t.Isolated is not null).Select(t => WithPending(t.Isolated!.Stats, t.Isolated!.Pending))];
-            return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity, readers, IsPaused, Health);
+
+            ramInUse = SharedBudget.InUse;
+            ramCapacity = SharedBudget.Capacity;
+            paused = IsPaused;
+            health = Health;
         }
+
+        // El estado del índice se lee fuera del candado: su lector de fondo también puede necesitarlo.
+        for (var i = 0; i < targets.Count; i++)
+            if (indexes[i] is { } index) targets[i] = targets[i] with { Index = index.State };
+        return new EngineSnapshot(targets, ramInUse, ramCapacity, readers, paused, health);
     }
 
     public async ValueTask DisposeAsync()
@@ -296,7 +313,14 @@ public sealed partial class CopyEngine : IAsyncDisposable
         SaveJournal(closing: true);
         await _shutdown.CancelAsync().ConfigureAwait(false);
         _plans.Writer.TryComplete();
-        lock (Sync) foreach (var target in _targets) StopDeviceWatch(target);
+        // El lector de fondo de cada índice se para con el engine; no queda nada abierto.
+        List<DeviceIndex> indexes;
+        lock (Sync)
+        {
+            indexes = [.. _targets.Select(t => t.Index).OfType<DeviceIndex>()];
+            foreach (var target in _targets) target.Index = null;
+        }
+        foreach (var index in indexes) index.Dispose();
 
         try { await _planner.ConfigureAwait(false); }
         catch (OperationCanceledException) { /* cierre normal */ }

@@ -22,6 +22,7 @@ public sealed class Target
         Id = id;
         _root = root;
         Config = config;
+        IndexDepth = config.IndexDepth;
         Identity = identity;
         IsolatedBudget = config.Read is IsolatedRead read ? new RamBudget(read.MaxRam, read.Chunk) : null;
         // Llega con el engine en pausa general: espera como los demás.
@@ -34,6 +35,35 @@ public sealed class Target
     public string Root => _root;
 
     public TargetConfig Config { get; }
+
+    private volatile IndexDepth _indexDepth;
+
+    /// <summary>
+    /// Profundidad de indexado efectiva. Se puede cambiar en caliente
+    /// (<see cref="SetIndexDepth"/>); el índice se rehace con la nueva.
+    /// </summary>
+    public IndexDepth IndexDepth
+    {
+        get => _indexDepth;
+        internal set => _indexDepth = value;
+    }
+
+    /// <summary>
+    /// Cómo va el indexado de este dispositivo, o null si no indexa o aún no se ha creado.
+    /// No lee el disco.
+    /// </summary>
+    public IndexInfo? IndexState
+    {
+        get
+        {
+            DeviceIndex? index;
+            lock (_engine.Sync) index = Index;
+            return index?.State;
+        }
+    }
+
+    /// <summary>Cambia la profundidad de indexado y rehace el índice, sin tocar la copia en curso.</summary>
+    public void SetIndexDepth(IndexDepth depth) => _engine.SetIndexDepth(this, depth);
 
     /// <summary>Datos opcionales del dispositivo que dio el cliente (para reconocerlo y para estadísticas).</summary>
     public DeviceIdentity Identity { get; }
@@ -204,9 +234,6 @@ public sealed class Target
 
     /// <summary>Memoria del explorador (null hasta que se explora, o si está desactivada). Bajo <see cref="CopyEngine.Sync"/>.</summary>
     internal DeviceIndex? Index { get; set; }
-
-    /// <summary>Vigila todo el dispositivo para notar lo que se borra fuera de la app (<see cref="EngineOptions.RecordOutsideDeletes"/>).</summary>
-    internal FileSystemWatcher? DeviceWatcher { get; set; }
 
     /// <summary>Carpetas que se están vigilando. Bajo su propio candado.</summary>
     internal List<FolderWatch> Watches { get; } = [];

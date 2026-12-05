@@ -10,10 +10,17 @@ namespace Xpress.Engine.Server;
 /// <param name="Bus">Conexión del disco: USB, SATA, NVMe, SAS, RAID...</param>
 /// <param name="Visible">Sale en Destinos y recibe copias. Oculto: ni se activa solo ni se le tira nada.</param>
 /// <param name="CanDelete">Desde el explorador se puede borrar en él.</param>
+/// <param name="IndexDepth">Cuánto indexa: off, root, two o full (lo elegido para este dispositivo o su categoría).</param>
+/// <param name="IndexCategory">Profundidad de su categoría: lo que se aplica al encender la casilla sin override.</param>
+/// <param name="Index">Cómo va el indexado (null si no indexa o aún no se ha creado).</param>
 public sealed record Device(
     string Id, string Name, string Root, long TotalBytes, long FreeBytes, string Format, bool IsSystem, int? TargetId,
     string Kind, string DetectedKind, string Bus, string? Model, bool Visible, bool CanDelete,
+    string IndexDepth, string IndexCategory, DeviceIndexState? Index,
     [property: System.Text.Json.Serialization.JsonIgnore] DeviceIdentity Identity);
+
+/// <summary>Progreso del indexado de un dispositivo.</summary>
+public sealed record DeviceIndexState(string Depth, int Folders, int Pending, bool Complete, long Reads);
 
 /// <summary>
 /// Dispositivos para la app, a partir del proveedor de <c>Xpress.Engine.Devices</c> (tipo por bus,
@@ -37,10 +44,27 @@ public static class DeviceScanner
     private static Device ToDevice(DeviceInfo info, string root, string name, bool isSystem, IReadOnlyList<Target> targets, Settings settings)
     {
         var detected = KindText(info.Kind);
-        return new Device(info.Id, name, root, info.TotalBytes, info.FreeBytes, info.FileSystem, isSystem, TargetIn(targets, root),
-            settings.KindFor(info.Id) ?? detected, detected, BusText(info.Bus), info.Model, settings.VisibleFor(info.Id, isSystem),
-            settings.CanDeleteFor(info.Id, isSystem), info.Identity);
+        var kind = settings.KindFor(info.Id) ?? detected;
+        var target = TargetsIn(targets, root).FirstOrDefault();
+        return new Device(info.Id, name, root, info.TotalBytes, info.FreeBytes, info.FileSystem, isSystem, target?.Id,
+            kind, detected, BusText(info.Bus), info.Model, settings.VisibleFor(info.Id, isSystem),
+            settings.CanDeleteFor(info.Id, isSystem),
+            IndexDepthText(target?.IndexDepth ?? settings.IndexDepthFor(info.Id, kind)),
+            IndexDepthText(settings.IndexDepthFor(info.Id, kind)),
+            target?.IndexState is { } state
+                ? new DeviceIndexState(IndexDepthText(state.Depth), state.Folders, state.Pending, state.Complete, state.DiskReads)
+                : null,
+            info.Identity);
     }
+
+    /// <summary>Modo de indexado como texto para la interfaz y los ajustes.</summary>
+    public static string IndexDepthText(IndexDepth depth) => depth switch
+    {
+        IndexDepth.Off => "off",
+        IndexDepth.Two => "two",
+        IndexDepth.Full => "full",
+        _ => "root",
+    };
 
     /// <summary>«DATOS (D:)» en Windows, «Disco local (D:)» sin etiqueta; en Mac y Linux, el nombre del volumen.</summary>
     private static string NameOf(DeviceInfo info)
@@ -94,8 +118,15 @@ public static class DeviceScanner
             var name = OperatingSystem.IsMacOS() ? "Este Mac" : "Este equipo";
             if (system is not null) return ToDevice(system, home, name, true, targets, settings);
             var drive = new DriveInfo(Path.GetPathRoot(home)!);
-            return new Device(home, name, home, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, true, TargetIn(targets, home),
-                "boot", "boot", "", null, settings.VisibleFor(home, true), settings.CanDeleteFor(home, true), DeviceIdentity.Empty);
+            var target = TargetsIn(targets, home).FirstOrDefault();
+            return new Device(home, name, home, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, true, target?.Id,
+                "boot", "boot", "", null, settings.VisibleFor(home, true), settings.CanDeleteFor(home, true),
+                IndexDepthText(target?.IndexDepth ?? settings.IndexDepthFor(home, "boot")),
+                IndexDepthText(settings.IndexDepthFor(home, "boot")),
+                target?.IndexState is { } state
+                    ? new DeviceIndexState(IndexDepthText(state.Depth), state.Folders, state.Pending, state.Complete, state.DiskReads)
+                    : null,
+                DeviceIdentity.Empty);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -193,6 +224,7 @@ public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings setti
         {
             Read = DeviceScanner.ReadsIsolated(device) ? Read.Isolated() : Read.Shared(),
             WriteMode = settings.WriteModeFor(device.Kind),
+            IndexDepth = settings.IndexDepthFor(device.Id, device.Kind),
         };
         var target = engine.AddTarget(device.Root, config, device.Identity);
         // Nombre y tipo van con cada fichero al historial del día.

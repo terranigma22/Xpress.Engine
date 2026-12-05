@@ -81,6 +81,16 @@ var startedAt = DateTime.Now;
 
 Target? FindTarget(int id) => engine.Targets.FirstOrDefault(t => t.Id == id);
 
+// Lleva a los destinos activos la profundidad de indexado que toca (por categoría o por dispositivo).
+void ApplyIndexDepths()
+{
+    foreach (var device in DeviceScanner.List(engine.Targets, settings))
+    {
+        if (device.TargetId is not { } id || FindTarget(id) is not { } target) continue;
+        target.SetIndexDepth(Settings.ToIndexDepth(device.IndexDepth));
+    }
+}
+
 // Los datos de los dispositivos (formato, libre) se refrescan como mucho cada 1,5 s.
 IReadOnlyList<Device> cachedDevices = [];
 var devicesAt = DateTime.MinValue;
@@ -140,6 +150,7 @@ app.MapPost("/api/devices/kind", (DeviceKindRequest request) =>
     foreach (var t in engine.Targets.Where(t => Path.GetFullPath(t.Root) == Path.GetFullPath(device.Root)))
         t.Labels = new Dictionary<string, string>(t.Labels) { ["kind"] = kind };
     feed.Note($"{device.Name}: tipo cambiado a mano; la lectura y la escritura se aplican al volver a conectarlo", "acc");
+    ApplyIndexDepths();
     return Results.Ok(DeviceScanner.List(engine.Targets, settings));
 });
 
@@ -171,6 +182,19 @@ app.MapPost("/api/devices/delete-allowed", (DeviceDeleteRequest request) =>
     return Results.Ok(DeviceScanner.List(engine.Targets, settings));
 });
 
+// Profundidad de indexado del explorador por dispositivo. null: la de su categoría.
+app.MapPost("/api/devices/index", (DeviceIndexRequest request) =>
+{
+    if (request.Depth is not null && !Settings.IndexModes.Contains(request.Depth))
+        return Results.BadRequest(new { error = $"Modo de indexado desconocido: {request.Depth}" });
+    var chosen = DeviceScanner.List(engine.Targets, settings).Where(d => request.Ids?.Contains(d.Id) == true).ToList();
+    if (chosen.Count == 0) return Results.BadRequest(new { error = "Ese dispositivo no está disponible." });
+    settings.SetIndexDepth(chosen.Select(d => (d.Id, d.Kind)), request.Depth);
+    ApplyIndexDepths();
+    devicesAt = DateTime.MinValue;
+    return Results.Ok(DeviceScanner.List(engine.Targets, settings));
+});
+
 // ¿Sale en Destinos y recibe lo que se tira «a todos»? Sin dispositivo conocido, sí.
 var lastNames = new Dictionary<int, string>();
 // Borrados en curso por destino (uno a la vez en cada uno) y los que siguen en segundo plano.
@@ -194,6 +218,7 @@ app.MapPost("/api/settings", (SettingsRequest request) =>
 {
     var error = settings.Apply(request);
     settings.ApplyTo(engine);
+    ApplyIndexDepths();
     return error is null ? Results.Ok(settings.View()) : Results.BadRequest(new { error });
 });
 
@@ -604,6 +629,10 @@ app.MapGet("/api/snapshot", () =>
         WorkCount = FindTarget(t.Id)?.WorkCount ?? 0,
         // Borrando en segundo plano: cuántos ficheros de cuántos.
         Deleting = deletes.TryGetValue(t.Id, out var del) && del.Last is { } dp ? new { dp.Files, dp.Total } : null,
+        // Cómo va el indexado del explorador (no afecta a la copia).
+        Index = t.Index is { } idx
+            ? new { Depth = DeviceScanner.IndexDepthText(idx.Depth), idx.Folders, idx.Pending, idx.Complete, idx.DiskReads }
+            : null,
         t.Priority,
         t.BytesDone,
         t.BytesTotal,
@@ -1047,6 +1076,7 @@ internal sealed record DeviceKindRequest(string Id, string? Kind);
 internal sealed record DeviceVisibleRequest(string[]? Ids, bool Visible);
 
 internal sealed record DeviceDeleteRequest(string[]? Ids, bool Allowed);
+internal sealed record DeviceIndexRequest(string[]? Ids, string? Depth);
 internal sealed record CloneRequest(int FromId, int[]? ToIds);
 internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles, string? Mode = null, string? Folder = null);
 internal sealed record SwitchReaderRequest(string Root, string To);

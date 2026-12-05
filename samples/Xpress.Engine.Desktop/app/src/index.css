@@ -207,7 +207,7 @@ button.chip:hover{border-color:var(--accent)}
 .logrow{display:flex;gap:10px}
 .logrow time{color:var(--mute);flex:none}
 .devtable{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums;margin-top:6px}
-.devtable .c-free{width:150px}.devtable .c-check{width:64px}
+.devtable .c-check{width:64px}.devtable .c-index{width:72px}
 .devtable th{vertical-align:bottom;text-align:left;font-size:11px;font-weight:500;color:var(--mute);padding:4px 8px;border-bottom:1px solid var(--line)}
 .devtable td{padding:0 8px;height:48px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}
 .devtable tbody tr{cursor:pointer}

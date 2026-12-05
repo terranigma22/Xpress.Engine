@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { api, formatBytes, type Device } from '../api';
+import { api, type Device, type IndexDepthMode } from '../api';
 import { Icon } from '../icons';
 import { KindMenuItems } from '../KindMenu';
 import { deviceDescription, kindIcon } from '../model';
 
 /**
  * Dispositivos, como en la configuración del Copier: una fila por dispositivo y una casilla por
- * opción. «Visible»: sale en Destinos y recibe copias. «Eliminar»: el explorador puede borrar en él. Clic derecho: cambiar el tipo.
+ * opción. «Visible»: sale en Destinos y recibe copias. «Eliminar»: el explorador puede borrar en él.
+ * «Indexar»: el explorador conoce ese dispositivo por adelantado; cuánto se indexa se elige por
+ * categoría en Configuración › Indexado. Clic derecho: cambiar el tipo.
  */
 export function SettingsView({ devices, fail }: { devices: Device[]; fail: (e: unknown) => void }) {
   const [menu, setMenu] = useState<{ x: number; y: number; device: Device } | null>(null);
@@ -45,16 +47,45 @@ export function SettingsView({ devices, fail }: { devices: Device[]; fail: (e: u
   const shown = devices.filter(visible).length;
   const all = devices.length > 0 && shown === devices.length;
 
+  // «Indexar»: el explorador conoce el dispositivo por adelantado. Solo sí o no; la profundidad se
+  // elige por categoría en Configuración › Indexado.
+  const [pendingIndex, setPendingIndex] = useState<Record<string, boolean>>({});
+  const indexing = (d: Device) => pendingIndex[d.id] ?? d.indexDepth !== 'off';
+  const setIndex = (list: Device[], on: boolean) => {
+    setPendingIndex(p => ({ ...p, ...Object.fromEntries(list.map(d => [d.id, on])) }));
+    // Al encender, cada uno usa la profundidad de su categoría (la raíz si su categoría no indexa).
+    // El servidor solo guarda un override si difiere, así que se manda una vez por profundidad.
+    const groups = new Map<IndexDepthMode, Device[]>();
+    for (const d of list) {
+      const depth = on ? (d.indexCategory === 'off' ? 'root' : d.indexCategory) : 'off';
+      groups.set(depth, [...(groups.get(depth) ?? []), d]);
+    }
+    for (const [depth, group] of groups)
+      api.setDevicesIndex(group.map(d => d.id), depth).catch(e => {
+        setPendingIndex(p => { const next = { ...p }; group.forEach(d => delete next[d.id]); return next; });
+        fail(e);
+      });
+  };
+  // Cómo va el índice, sin esperar al disco: se enseña al pasar por encima.
+  const indexTip = (d: Device) => {
+    if (!indexing(d)) return 'Sin índice';
+    if (!d.index || d.index.depth === 'off') return 'Preparando…';
+    return d.index.complete
+      ? `${d.index.folders} ${d.index.folders === 1 ? 'carpeta' : 'carpetas'}`
+      : `${d.index.folders} · ${d.index.pending} por leer`;
+  };
+  const indexCount = devices.filter(indexing).length;
+  const allIndex = devices.length > 0 && indexCount === devices.length;
+
   return (
     <div className="page wide">
       <h2>Dispositivos</h2>
-      <p className="mute">Los visibles salen en Destinos y reciben copias. Un dispositivo oculto no se usa hasta que lo vuelvas a marcar; se recuerda al volver a conectarlo. «Eliminar» deja borrar desde el explorador de la app. Clic derecho para cambiar el tipo.</p>
+      <p className="mute">Los visibles salen en Destinos y reciben copias. Un dispositivo oculto no se usa hasta que lo vuelvas a marcar; se recuerda al volver a conectarlo. «Eliminar» deja borrar desde el explorador de la app. «Indexar» hace que el explorador conozca ese dispositivo por adelantado; cuánto se indexa se elige por categoría en Configuración. Clic derecho para cambiar el tipo.</p>
       <table className="devtable">
-        <colgroup><col /><col className="c-free" /><col className="c-check" /><col className="c-check" /></colgroup>
+        <colgroup><col /><col className="c-check" /><col className="c-check" /><col className="c-index" /></colgroup>
         <thead>
           <tr>
             <th>Dispositivo</th>
-            <th className="r">Libre</th>
             <th className="c vis" data-tip={all ? 'Ocultar todos' : 'Mostrar todos'}>
               <span>Visible</span>
               <input type="checkbox" className="bigchk" checked={all} ref={el => { if (el) el.indeterminate = shown > 0 && !all; }}
@@ -64,6 +95,11 @@ export function SettingsView({ devices, fail }: { devices: Device[]; fail: (e: u
               <span>Eliminar</span>
               <input type="checkbox" className="bigchk" checked={allDelete} ref={el => { if (el) el.indeterminate = deletable > 0 && !allDelete; }}
                 aria-label={allDelete ? 'No dejar eliminar en ninguno' : 'Dejar eliminar en todos'} onChange={() => setCanDelete(devices, !allDelete)} />
+            </th>
+            <th className="c vis" data-tip={allIndex ? 'No indexar ninguno' : 'Indexar todos (con la profundidad de su categoría)'} data-tip-end="">
+              <span>Indexar</span>
+              <input type="checkbox" className="bigchk" checked={allIndex} ref={el => { if (el) el.indeterminate = indexCount > 0 && !allIndex; }}
+                aria-label={allIndex ? 'No indexar ninguno' : 'Indexar todos'} onChange={() => setIndex(devices, !allIndex)} />
             </th>
           </tr>
         </thead>
@@ -84,7 +120,6 @@ export function SettingsView({ devices, fail }: { devices: Device[]; fail: (e: u
                   </div>
                 </div>
               </td>
-              <td className="r">{formatBytes(d.freeBytes)}<small> de {formatBytes(d.totalBytes)}</small></td>
               <td className="c">
                 <input type="checkbox" className="bigchk" checked={visible(d)} aria-label={`${d.name} visible`}
                   onClick={e => e.stopPropagation()} onChange={() => setVisible([d], !visible(d))} />
@@ -92,6 +127,10 @@ export function SettingsView({ devices, fail }: { devices: Device[]; fail: (e: u
               <td className="c" onClick={e => { e.stopPropagation(); setCanDelete([d], !canDelete(d)); }}>
                 <input type="checkbox" className="bigchk" checked={canDelete(d)} aria-label={`Eliminar en ${d.name} desde el explorador`}
                   onClick={e => e.stopPropagation()} onChange={() => setCanDelete([d], !canDelete(d))} />
+              </td>
+              <td className="c" onClick={e => e.stopPropagation()} data-tip={indexTip(d)} data-tip-end="">
+                <input type="checkbox" className="bigchk" checked={indexing(d)} aria-label={`Indexar ${d.name}`}
+                  onChange={() => setIndex([d], !indexing(d))} />
               </td>
             </tr>
           ))}
