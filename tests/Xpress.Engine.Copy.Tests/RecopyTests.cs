@@ -52,6 +52,49 @@ public sealed class RecopyTests
     }
 
     [Fact]
+    public async Task Deleting_updates_the_device_stats_and_copying_again_counts_once()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        src.File("Show/E01.mkv", 1_000_000, seed: 1);
+        src.File("Show/E02.mkv", 2_000_000, seed: 2);
+        src.File("Show/E03.mkv", 3_000_000, seed: 3);
+        var show = Path.Combine(src.Path, "Show");
+
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct);
+        var first = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((3, 6_000_000L), (first.FilesDone, first.BytesDone));
+
+        // Se borra uno desde la app: las estadísticas dicen lo que hay ahora, no lo que hubo.
+        var deleted = target.Delete([Path.Combine("Show", "E02.mkv")]);
+        Assert.Equal(1, deleted.Files);
+        Assert.Equal(2, target.GetDelivered().Count);
+        var afterDelete = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((2, 4_000_000L), (afterDelete.FilesDone, afterDelete.BytesDone));
+        Assert.Equal((2, 4_000_000L), (afterDelete.FilesTotal, afterDelete.BytesTotal));
+
+        // Se vuelve a tirar: se copia solo el que falta y las estadísticas vuelven a 3 y 6 MB.
+        var again = await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct);
+        Assert.Equal(1, again.Completed);
+        Assertions.SameTree(show, Path.Combine(dst.Path, "Show"));
+
+        var t = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((3, 6_000_000L), (t.FilesDone, t.BytesDone));
+        Assert.Equal((3, 6_000_000L), (t.FilesTotal, t.BytesTotal));
+        Assert.Equal(0, t.FilesRecopied);                       // no es una recopia: se borró y volvió
+        Assert.Equal(100, t.Percent);
+        Assert.All(target.GetDelivered(), d => Assert.Equal(1, d.Copies));
+
+        // Y así todas las veces: nunca se cuentan 6 ficheros.
+        target.Delete([Path.Combine("Show", "E02.mkv")]);
+        await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct);
+        var thrice = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((3, 6_000_000L), (thrice.FilesDone, thrice.BytesDone));
+    }
+
+    [Fact]
     public async Task Replacing_a_delivered_file_with_other_content_still_counts_once()
     {
         using var src = new TempDir("src");
@@ -98,7 +141,7 @@ public sealed class RecopyTests
         var t = engine.GetSnapshot().Targets.Single();
         Assert.Equal(1, t.FilesDone);
         Assert.Equal(1, t.FilesRecopied);
-        Assert.Equal(1000, t.BytesDone);                        // lo entregado no cambia con el reemplazo
+        Assert.Equal(sizeInB, t.BytesDone);                     // el tamaño que hay ahora en el dispositivo
         var d = Assert.Single(target.GetDelivered());
         Assert.Equal(fromB, d.SourcePath);                      // el registro sabe de dónde vino la última copia
         Assert.Equal(2, d.Copies);

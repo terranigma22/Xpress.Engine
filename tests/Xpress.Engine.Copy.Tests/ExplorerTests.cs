@@ -150,7 +150,7 @@ public sealed class ExplorerTests
     }
 
     [Fact]
-    public async Task Deleting_forgets_the_delivery_so_a_new_drop_copies_again()
+    public async Task Deleting_updates_the_device_stats_and_a_new_drop_counts_once()
     {
         using var src = new TempDir("src");
         using var dst = new TempDir("dst");
@@ -165,16 +165,26 @@ public sealed class ExplorerTests
         Assert.Equal(1, result.Files);
         Assert.Equal(50_000, result.Bytes);
         Assert.Empty(result.Failed);
+        // Lo borrado deja de contar: 2 ficheros y 100 000 bytes, no 3 y 150 000.
         Assert.Equal(2, target.GetDelivered().Count);
+        Assert.DoesNotContain(target.GetWork(), w => w.Path.EndsWith("e1.bin"));
+        var stats = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((2, 100_000L), (stats.FilesDone, stats.BytesDone));
+        Assert.Equal((2, 100_000L), (stats.FilesTotal, stats.BytesTotal));
         await log.WaitForAsync(e => e is FileDeleted { Path: var p } && p.EndsWith("e1.bin"));
 
         var again = await engine.Copy([show], [target], options).Completion.WaitAsync(Timeout, Ct);
         Assert.Equal(1, again.Completed);
         Assert.True(File.Exists(Path.Combine(dst.Path, "Show", "e1.bin")));
+        var t = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((3, 150_000L), (t.FilesDone, t.BytesDone));
+        Assert.Equal((3, 150_000L), (t.FilesTotal, t.BytesTotal));
+        Assert.Equal(0, t.FilesRecopied);
 
         var folder = target.Delete(["Show"]);
         Assert.Equal(3, folder.Files);
         Assert.False(Directory.Exists(Path.Combine(dst.Path, "Show")));
+        Assert.Empty(target.GetWork());
         Assert.Empty(target.GetDelivered());
     }
 

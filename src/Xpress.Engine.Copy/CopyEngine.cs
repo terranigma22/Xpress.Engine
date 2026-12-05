@@ -652,12 +652,19 @@ public sealed partial class CopyEngine : IAsyncDisposable
         foreach (var (from, to, length) in done.Moved ?? [])
         {
             placed.Add(to);
+            // Lo movido sigue contando, con su ruta nueva.
+            var oldRel = Rel(from);
+            var newRel = Rel(to);
+            if (target.Delivered.Remove(oldRel, out var moved))
+                target.Delivered[newRel] = moved with { RelativePath = newRel };
             target.FilesMoved++;
-            LogSync(target, HistoryEvent.Moved, Rel(to), Rel(from), length);
-            _hub.Publish(new FileMoved(job.Id, target.Id, Rel(from), Rel(to), length));
+            LogSync(target, HistoryEvent.Moved, newRel, oldRel, length);
+            _hub.Publish(new FileMoved(job.Id, target.Id, oldRel, newRel, length));
         }
         foreach (var (path, length) in done.Deleted ?? [])
         {
+            // Ya no está: deja de contar en el dispositivo.
+            ForgetDelivered(target, Rel(path));
             target.FilesDeleted++;
             LogSync(target, HistoryEvent.Deleted, Rel(path), "", length);
             _hub.Publish(new FileDeleted(job.Id, target.Id, Rel(path), length));
@@ -1691,12 +1698,42 @@ public sealed partial class CopyEngine : IAsyncDisposable
         var now = DateTime.UtcNow;
         var f = t.File;
         var relative = RelativeOf(t);
-        // Un reemplazo actualiza el registro (de dónde vino y cómo es ahora) sin sumar una entrega nueva.
-        t.Target.Delivered[relative] = t.Target.Delivered.TryGetValue(relative, out var d)
-            ? d with { SourcePath = f.FullPath, Length = f.Length, SourceLastWriteUtc = f.LastWriteUtc, LastCopiedUtc = now, Copies = d.Copies + 1 }
-            : new DeliveredFile(relative, f.FullPath, f.Length, f.LastWriteUtc, now, now, 1);
+        if (t.Target.Delivered.TryGetValue(relative, out var d))
+        {
+            // Un reemplazo actualiza el registro sin sumar una entrega nueva. Lo que hay en el
+            // dispositivo pasa a medir lo nuevo: las estadísticas siguen al contenido actual.
+            var delta = f.Length - d.Length;
+            t.Target.CompletedBytes += delta;
+            t.Target.TotalBytes += delta;
+            t.Target.Delivered[relative] = d with
+            {
+                SourcePath = f.FullPath,
+                Length = f.Length,
+                SourceLastWriteUtc = f.LastWriteUtc,
+                LastCopiedUtc = now,
+                Copies = d.Copies + 1,
+            };
+        }
+        else
+        {
+            t.Target.Delivered[relative] = new DeliveredFile(relative, f.FullPath, f.Length, f.LastWriteUtc, now, now, 1);
+        }
         // La memoria del explorador lo ve sin leer el disco.
         t.Target.Index?.FileWritten(t.DestinationPath, f.Length);
+    }
+
+    /// <summary>
+    /// Un fichero ya no está en el dispositivo: deja de contar. Si vuelve a copiarse, contará otra
+    /// vez, pero solo una. Bajo <see cref="Sync"/>.
+    /// </summary>
+    private static void ForgetDelivered(Target target, string relative)
+    {
+        if (!target.Delivered.Remove(relative, out var d)) return;
+        target.FilesDone = Math.Max(0, target.FilesDone - 1);
+        target.FilesTotal = Math.Max(0, target.FilesTotal - 1);
+        target.CompletedBytes = Math.Max(0, target.CompletedBytes - d.Length);
+        target.TotalBytes = Math.Max(0, target.TotalBytes - d.Length);
+        target.CompletedSample.RemoveAll(s => Planner.PathComparer.Equals(s.Relative, relative));
     }
 
     private void Skip(Transfer t, string reason)

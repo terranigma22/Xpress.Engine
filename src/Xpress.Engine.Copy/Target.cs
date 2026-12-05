@@ -247,9 +247,9 @@ public sealed class Target
     internal bool HasOpenWork => FilesDone < FilesTotal || RepeatsOpen > 0 || Running.Count > 0;
 
     /// <summary>
-    /// Lo entregado en esta sesión, por ruta dentro del destino. Nunca se borra mientras el destino
-    /// exista: si un fichero vuelve a entrar (lo borraron en el dispositivo), se copia y se
-    /// actualiza su registro, pero no cuenta como copia nueva. Bajo Sync.
+    /// Lo entregado en esta sesión, por ruta dentro del destino. Al borrar un fichero del dispositivo
+    /// se quita de aquí y se descuenta de los contadores: las estadísticas del destino dicen lo que
+    /// hay ahora. Si se vuelve a tirar, se copia y cuenta otra vez una sola vez. Bajo Sync.
     /// </summary>
     internal Dictionary<string, DeliveredFile> Delivered { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -333,6 +333,8 @@ public sealed class Target
 
     // Estado bajo CopyEngine.Sync.
     internal HashSet<Transfer> Running { get; } = [];
+    // Lo que hay ahora en el dispositivo más lo que falta por copiar. Borrar un fichero lo descuenta;
+    // volver a copiar la misma ruta lo cuenta una sola vez.
     internal long TotalBytes { get; set; }
     internal long CompletedBytes { get; set; }
     internal int FilesTotal { get; set; }

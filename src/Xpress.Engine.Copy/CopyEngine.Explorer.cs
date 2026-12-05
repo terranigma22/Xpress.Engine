@@ -225,8 +225,8 @@ public sealed partial class CopyEngine
                 lock (Sync)
                     foreach (var (rel, length) in gone)
                     {
-                        // Ya no está: una tirada nueva lo vuelve a copiar.
-                        target.Delivered.Remove(rel);
+                        // Ya no está: una tirada nueva lo vuelve a copiar y deja de contar en el dispositivo.
+                        ForgetDelivered(target, rel);
                         LogSync(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
                         _hub.Publish(new FileDeleted(0, target.Id, rel, length));
                     }
@@ -398,8 +398,8 @@ public sealed partial class CopyEngine
             foreach (var (full, length) in deleted)
             {
                 var rel = Path.GetRelativePath(root, full);
-                // Ya no está en el dispositivo: una tirada nueva lo vuelve a copiar y «Clonar lista» no lo cuenta.
-                target.Delivered.Remove(rel);
+                // Ya no está en el dispositivo: deja de contar, y una tirada nueva lo vuelve a copiar.
+                ForgetDelivered(target, rel);
                 LogSync(target, HistoryEvent.Deleted, rel, "", length);
                 _hub.Publish(new FileDeleted(0, target.Id, rel, length));
             }
