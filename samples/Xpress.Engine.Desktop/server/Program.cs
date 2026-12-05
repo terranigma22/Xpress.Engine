@@ -82,14 +82,7 @@ var startedAt = DateTime.Now;
 Target? FindTarget(int id) => engine.Targets.FirstOrDefault(t => t.Id == id);
 
 // Lleva a los destinos activos la profundidad de indexado que toca (por categoría o por dispositivo).
-void ApplyIndexDepths()
-{
-    foreach (var device in DeviceScanner.List(engine.Targets, settings))
-    {
-        if (device.TargetId is not { } id || FindTarget(id) is not { } target) continue;
-        target.SetIndexDepth(Settings.ToIndexDepth(device.IndexDepth));
-    }
-}
+void ApplyIndexDepths() => IndexDepths.ApplyAll(engine, settings);
 
 // Los datos de los dispositivos (formato, libre) se refrescan como mucho cada 1,5 s.
 IReadOnlyList<Device> cachedDevices = [];
@@ -219,6 +212,7 @@ app.MapPost("/api/settings", (SettingsRequest request) =>
     var error = settings.Apply(request);
     settings.ApplyTo(engine);
     ApplyIndexDepths();
+    devicesAt = DateTime.MinValue;   // que la próxima lectura de dispositivos ya vea la profundidad nueva
     return error is null ? Results.Ok(settings.View()) : Results.BadRequest(new { error });
 });
 

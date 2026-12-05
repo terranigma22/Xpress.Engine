@@ -146,6 +146,26 @@ public static class DeviceScanner
 }
 
 /// <summary>
+/// Lleva a los destinos activos la profundidad de indexado que dicen los ajustes: la elegida a mano
+/// para el dispositivo o, si no, la de su categoría. Es idempotente: si no cambia, el engine no
+/// rehace nada.
+/// </summary>
+public static class IndexDepths
+{
+    public static void ApplyAll(CopyEngine engine, Settings settings)
+    {
+        foreach (var device in DeviceScanner.List(engine.Targets, settings)) Apply(engine, settings, device);
+    }
+
+    public static void Apply(CopyEngine engine, Settings settings, Device device)
+    {
+        if (device.TargetId is not { } id) return;
+        engine.Targets.FirstOrDefault(t => t.Id == id)
+            ?.SetIndexDepth(settings.IndexDepthFor(device.Id, device.Kind));
+    }
+}
+
+/// <summary>
 /// Activa como destino cada dispositivo externo que aparece, sin que el operador toque nada.
 /// Si vuelve uno que se desconectó, el engine lo reengancha a su sesión (marca o identidad).
 /// </summary>
@@ -190,6 +210,9 @@ public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings setti
                 feed.Note($"{device.Name}: no se puede usar como destino ({e.Message})", "bad");
             }
         }
+        // Si la categoría o el override cambiaron mientras estaba desconectado, al volver se aplica
+        // la profundidad que dicen los ajustes (antes se quedaba la de cuando se conectó).
+        foreach (var device in devices) IndexDepths.Apply(engine, settings, device);
     }
 
     /// <summary>
