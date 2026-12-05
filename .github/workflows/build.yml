@@ -38,23 +38,66 @@ jobs:
           path: diag
           if-no-files-found: ignore
 
-  installer:
+  installer-windows:
+    name: App · Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: npm
+          cache-dependency-path: samples/Xpress.Engine.Desktop/app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: samples/Xpress.Engine.Desktop/app/src-tauri
+          key: x86_64-pc-windows-msvc
+
+      - name: Publicar el servidor del engine
+        run: |
+          dotnet publish samples/Xpress.Engine.Desktop/server -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out/server
+          mkdir -p samples/Xpress.Engine.Desktop/app/src-tauri/binaries
+          cp "out/server/xpress-engine-server.exe" "samples/Xpress.Engine.Desktop/app/src-tauri/binaries/xpress-engine-server-x86_64-pc-windows-msvc.exe"
+
+      - name: Compilar la app y el instalador
+        working-directory: samples/Xpress.Engine.Desktop/app
+        run: |
+          npm ci
+          npx tauri build --target x86_64-pc-windows-msvc --config '{"bundle":{"externalBin":["binaries/xpress-engine-server"]}}'
+
+      - name: Subir Windows .exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xpress-Copy-Windows-exe
+          path: samples/Xpress.Engine.Desktop/app/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          if-no-files-found: error
+      - name: Subir Windows .msi
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xpress-Copy-Windows-msi
+          path: samples/Xpress.Engine.Desktop/app/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+          if-no-files-found: error
+
+  installer-otros:
     name: App · ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    if: (github.ref != 'refs/heads/refactor/engine-hardening' && github.head_ref != 'refactor/engine-hardening') || matrix.name == 'Windows'
+    # En refactor/engine-hardening solo interesa Windows: este job se salta.
+    if: github.ref != 'refs/heads/refactor/engine-hardening' && github.head_ref != 'refactor/engine-hardening'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: Windows
-            os: windows-latest
-            rid: win-x64
-            triple: x86_64-pc-windows-msvc
-            exe: .exe
-            bundles: |
-              Xpress-Copy-Windows-exe|nsis/*.exe
-              Xpress-Copy-Windows-msi|msi/*.msi
           - name: macOS Apple Silicon
             os: macos-latest
             rid: osx-arm64
@@ -104,7 +147,7 @@ jobs:
         run: |
           dotnet publish samples/Xpress.Engine.Desktop/server -c Release -r ${{ matrix.rid }} --self-contained -p:PublishSingleFile=true -o out/server
           mkdir -p samples/Xpress.Engine.Desktop/app/src-tauri/binaries
-          cp "out/server/xpress-engine-server${{ matrix.exe }}" "samples/Xpress.Engine.Desktop/app/src-tauri/binaries/xpress-engine-server-${{ matrix.triple }}${{ matrix.exe }}"
+          cp "out/server/xpress-engine-server" "samples/Xpress.Engine.Desktop/app/src-tauri/binaries/xpress-engine-server-${{ matrix.triple }}"
 
       - name: Compilar la app y el instalador
         working-directory: samples/Xpress.Engine.Desktop/app
