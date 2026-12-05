@@ -167,8 +167,8 @@ const indexRows: { key: IndexKey; icon: IconName; label: string }[] = [
 
 const indexModes: { mode: IndexDepthMode; label: string; hint: string }[] = [
   { mode: 'off', label: 'No', hint: 'Cada visita lee el dispositivo' },
-  { mode: 'root', label: 'Solo la raíz', hint: 'El primer nivel visible; lo de dentro se lee al entrar' },
-  { mode: 'two', label: 'Dos niveles', hint: 'La raíz y un nivel más de carpetas' },
+  { mode: 'root', label: 'Solo la raíz', hint: 'Solo la carpeta que abres; lo de dentro se lee al entrar' },
+  { mode: 'two', label: 'Dos niveles', hint: 'La carpeta que abres y un nivel más' },
   { mode: 'full', label: 'Todo el dispositivo', hint: 'Se recorre de fondo, poco a poco; solo se elige a mano' },
 ];
 
@@ -176,7 +176,7 @@ function IndexTab({ settings, onSave }: { settings: AppSettings; onSave: (change
   return (
     <div className="page" role="tabpanel">
       <h2>Indexado</h2>
-      <p className="mute">Cuánto recuerda el explorador de cada dispositivo. Se recuerda lo que visitas y, por adelantado, solo hasta la profundidad de aquí: por defecto la raíz, el primer nivel visible. El índice va de fondo y nunca quita velocidad a la copia. En Dispositivos se puede ajustar uno a uno.</p>
+      <p className="mute">Cuánto recuerda el explorador de cada dispositivo. La profundidad se cuenta desde la carpeta que abres: «Dos niveles» guarda esa carpeta y un nivel más, estés donde estés. El índice va de fondo y nunca quita velocidad a la copia. En Dispositivos se puede ajustar uno a uno.</p>
       <div className="devlist">
         {indexRows.map(r => {
           const mode = indexModes.find(m => m.mode === settings[r.key]) ?? indexModes[1];

@@ -345,6 +345,29 @@ public sealed class ExplorerTests
     }
 
     [Fact]
+    public async Task Two_levels_index_the_folder_you_open_and_one_more()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("A/B/C/d.bin", 1_000, seed: 1);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path, new TargetConfig { IndexDepth = IndexDepth.Two });
+
+        // Desde la raíz: la raíz y A (un nivel más), pero no B.
+        await Until(() => target.IndexState is { Complete: true, Folders: >= 1 }, "raíz y A indexadas");
+        Assert.NotNull(target.Index!.Info("A", []).Items);
+        Assert.Null(target.Index.Info(Path.Combine("A", "B"), []).Items);
+
+        // Entrar en A: se indexa A y un nivel más (B). C queda para cuando se entre en B.
+        Assert.Equal(["B"], target.Browse("A").Entries.Select(e => e.Name));
+        await Until(() => target.Index!.Info(Path.Combine("A", "B"), []).Items is not null, "B indexada al entrar en A");
+        Assert.Null(target.Index.Info(Path.Combine("A", "B", "C"), []).Items);
+
+        // Entrar en B: ahora el nivel siguiente es C.
+        Assert.Equal(["C"], target.Browse(Path.Combine("A", "B")).Entries.Select(e => e.Name));
+        await Until(() => target.Index!.Info(Path.Combine("A", "B", "C"), []).Items is not null, "C indexada al entrar en B");
+    }
+
+    [Fact]
     public async Task Full_indexing_is_opt_in_and_crawls_the_device()
     {
         using var dst = new TempDir("dst");

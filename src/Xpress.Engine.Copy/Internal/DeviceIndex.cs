@@ -156,11 +156,14 @@ internal sealed class DeviceIndex
         fromCache = cached is not null;
         var entries = cached ?? Read(rel);
         if (revalidate) Enqueue(rel, Priority.Revalidate);
+        // La profundidad se cuenta desde la carpeta que se está mirando, no desde la raíz: con
+        // «dos niveles», entrar en una carpeta indexa esa carpeta y un nivel más, en cualquier
+        // profundidad. Así la memoria del explorador sigue a la navegación.
+        var baseDepth = DepthOf(rel);
         foreach (var sub in entries.Where(e => e.IsFolder))
         {
             var child = Path.Combine(rel, sub.Name);
-            // Más allá de la profundidad configurada no se lee por adelantado: se leerá si se entra.
-            if (DepthOf(child) > _maxDepth) continue;
+            if (DepthOf(child) - baseDepth > _maxDepth) continue;
             bool known;
             lock (_sync) known = _folders.ContainsKey(child);
             if (!known) Enqueue(child, Priority.Prefetch);
