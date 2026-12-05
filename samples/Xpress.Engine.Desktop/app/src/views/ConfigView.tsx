@@ -5,11 +5,11 @@ import { structureCategories, structureOf, structures } from '../model';
 
 type BoolKey = 'unbufferedInternal' | 'unbufferedNetwork' | 'unbufferedExternal' | 'unbufferedMemory';
 
-const writeRows: { key: BoolKey; icon: IconName; label: string; hint: string }[] = [
-  { key: 'unbufferedInternal', icon: 'hdd', label: 'Discos internos y de arranque', hint: 'En un disco mecánico el búfer retrasa el fichero completo y le hace perder rendimiento con muchos ficheros seguidos' },
-  { key: 'unbufferedNetwork', icon: 'net', label: 'Discos de red', hint: 'Como el Copier: sin búfer' },
-  { key: 'unbufferedExternal', icon: 'disk', label: 'Discos externos', hint: 'Como el Copier: con búfer' },
-  { key: 'unbufferedMemory', icon: 'usb', label: 'Memorias y celulares', hint: 'Como el Copier: con búfer' },
+const writeRows: { key: BoolKey; icon: IconName; label: string }[] = [
+  { key: 'unbufferedInternal', icon: 'hdd', label: 'Discos internos y de arranque' },
+  { key: 'unbufferedNetwork', icon: 'net', label: 'Discos de red' },
+  { key: 'unbufferedExternal', icon: 'disk', label: 'Discos externos' },
+  { key: 'unbufferedMemory', icon: 'usb', label: 'Memorias y celulares' },
 ];
 
 /** Pestañas de la configuración: cada una agrupa lo que afecta a lo mismo. */
@@ -94,17 +94,17 @@ function StructureTab({ settings, onSave }: { settings: AppSettings; onSave: (ch
 function WriteTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
   return (
     <div className="page" role="tabpanel">
-      <h2>Escritura sin búfer</h2>
-      <p className="mute">Escribir sin la caché del sistema, por tipo de dispositivo. Se aplica a los dispositivos que se conecten después de cambiarlo.</p>
+      <h2>Escritura</h2>
+      <p className="mute">Con o sin la caché del sistema, por tipo de dispositivo. <b>Marcado: sin búfer · desmarcado: con búfer.</b> Se aplica a los dispositivos que se conecten después de cambiarlo.</p>
       <div className="devlist">
         {writeRows.map(r => (
           <label className="dev" key={r.key}>
             <Icon name={r.icon} size={16} />
             <div className="dinfo">
               <span>{r.label}</span>
-              <small>{r.hint}</small>
             </div>
-            <button className="switch" role="switch" aria-checked={settings[r.key]} aria-label={`Sin búfer: ${r.label}`}
+            <span className={settings[r.key] ? 'bufstate on' : 'bufstate'}>{settings[r.key] ? 'Sin búfer' : 'Con búfer'}</span>
+            <button className="switch" role="switch" aria-checked={settings[r.key]} aria-label={`${r.label}: ${settings[r.key] ? 'sin búfer' : 'con búfer'}`}
               onClick={e => { e.preventDefault(); onSave({ [r.key]: !settings[r.key] }); }} />
           </label>
         ))}
