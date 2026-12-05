@@ -205,6 +205,45 @@ public sealed class PerformanceTests
     }
 
     [Fact]
+    public async Task A_finished_writer_releases_its_ram_while_another_keeps_copying()
+    {
+        using var src = new TempDir("src");
+        using var fastDir = new TempDir("fast");
+        using var slowDir = new TempDir("slow");
+        var fastFile = src.File("rapido.bin", 3 * Chunk, seed: 1);
+        var slowFile = src.File("lento.bin", 40 * Chunk, seed: 2);
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = Chunk });
+        var fast = engine.AddTarget(fastDir.Path, new TargetConfig { Read = Read.Isolated(chunk: Chunk, maxRam: 8 * Chunk) });
+        var slow = engine.AddTarget(slowDir.Path, new TargetConfig { Read = Read.Isolated(chunk: Chunk, maxRam: 8 * Chunk) });
+        engine.TestBeforeWrite = (target, _) => target == slow ? Task.Delay(30, Ct) : Task.CompletedTask;
+
+        // Primero el lento, para que siga copiando cuando el rápido termine.
+        var slowJob = engine.Copy([slowFile], [slow]);
+        await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single(t => t.Id == slow.Id).Running.Count > 0, "el lento empieza");
+        var fastJob = engine.Copy([fastFile], [fast]);
+        await fastJob.Completion.WaitAsync(Timeout, Ct);
+        await WaitUntilAsync(() => fast.Isolated is null, "el escritor rápido termina");
+
+        Assert.False(slowJob.Completion.IsCompleted, "el lento sigue copiando");
+        // El rápido ya soltó sus búferes; antes se quedaban retenidos hasta que el engine entero parase.
+        Assert.Equal(0, fast.IsolatedBudget!.Pool.Retained);
+        Assert.False(fast.IsolatedBudget.Pool.Used);
+
+        await slowJob.Completion.WaitAsync(Timeout, Ct);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, string what)
+    {
+        var until = DateTime.UtcNow + Timeout;
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < until, what);
+            await Task.Delay(10, Ct);
+        }
+    }
+
+    [Fact]
     public async Task The_snapshot_shows_what_each_reader_is_doing()
     {
         using var src = new TempDir("src");

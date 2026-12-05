@@ -1285,6 +1285,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 if (other.FilesTotal + other.FilesSkipped + other.FilesFailed > 0 || other.Running.Count > 0)
                     throw new InvalidOperationException($"En '{full}' ya hay otro destino con trabajo.");
                 _targets.Remove(other);
+                other.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene
             }
             Reattach(target, full, "manual");
         }
@@ -1601,6 +1602,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             target.Isolated = null;
             _finishedLoops.Add(worker.Loop);
+            // El escritor terminó: su RAM guardada se suelta ya, sin esperar a que el engine entero
+            // se quede sin trabajo. Así varios dispositivos no acumulan búferes ociosos.
+            worker.Budget.Pool.Clear();
         }
     }
 
@@ -1939,7 +1943,11 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     {
                         root = found;
                         var empty = _targets.FirstOrDefault(t => Planner.PathComparer.Equals(t.Root, found) && IsEmptyConnected(t));
-                        if (empty is not null) _targets.Remove(empty);
+                        if (empty is not null)
+                        {
+                            _targets.Remove(empty);
+                            empty.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene
+                        }
                     }
                     target = new Target(this, ++_targetIds, root, config, identity, entry.SessionId)
                     {
