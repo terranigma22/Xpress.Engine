@@ -41,7 +41,7 @@ public sealed partial class CopyEngine
                     t.File.Length))];
             failed = target.Failed.Where(t => t.DestinationPath.StartsWith(prefix, PathCase))
                 .Select(t => t.DestinationPath).ToHashSet(Planner.PathComparer);
-            delivered = target.Delivered.Keys.ToHashSet(Planner.PathComparer);
+            delivered = target.Deliveries.Paths.ToHashSet(Planner.PathComparer);
         }
         var liveByPath = new Dictionary<string, (EntryState State, double Progress, long Length)>(Planner.PathComparer);
         foreach (var l in live) liveByPath[l.Path] = (l.State, l.Progress, l.Length);

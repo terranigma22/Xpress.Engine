@@ -240,18 +240,14 @@ public sealed class Target
     internal bool MarkerOnDisk { get; set; }
     internal bool MarkerFailed { get; set; }
 
-    /// <summary>Algunos ficheros ya completados (ruta relativa y tamaño), como prueba al reconocer el dispositivo. Bajo Sync.</summary>
-    internal List<(string Relative, long Length)> CompletedSample { get; } = [];
+    /// <summary>
+    /// Las entregas de este destino y los contadores que salen de ellas. Es el único sitio que sabe
+    /// cuántos ficheros y bytes hay en el dispositivo. Bajo <see cref="CopyEngine.Sync"/>.
+    /// </summary>
+    internal TargetDeliveries Deliveries { get; } = new();
 
     /// <summary>Le queda trabajo pendiente o en curso. Bajo Sync.</summary>
-    internal bool HasOpenWork => FilesDone < FilesTotal || RepeatsOpen > 0 || Running.Count > 0;
-
-    /// <summary>
-    /// Lo entregado en esta sesión, por ruta dentro del destino. Al borrar un fichero del dispositivo
-    /// se quita de aquí y se descuenta de los contadores: las estadísticas del destino dicen lo que
-    /// hay ahora. Si se vuelve a tirar, se copia y cuenta otra vez una sola vez. Bajo Sync.
-    /// </summary>
-    internal Dictionary<string, DeliveredFile> Delivered { get; } = new(StringComparer.OrdinalIgnoreCase);
+    internal bool HasOpenWork => Deliveries.FilesDone < Deliveries.FilesTotal || RepeatsOpen > 0 || Running.Count > 0;
 
     /// <summary>Recopias (ficheros ya entregados que se vuelven a copiar) pendientes o en curso. Bajo Sync.</summary>
     internal int RepeatsOpen { get; set; }
@@ -280,7 +276,7 @@ public sealed class Target
     /// </summary>
     public IReadOnlyList<DeliveredFile> GetDelivered()
     {
-        lock (_engine.Sync) return [.. Delivered.Values];
+        lock (_engine.Sync) return [.. Deliveries.All];
     }
 
     /// <summary>
@@ -333,12 +329,6 @@ public sealed class Target
 
     // Estado bajo CopyEngine.Sync.
     internal HashSet<Transfer> Running { get; } = [];
-    // Lo que hay ahora en el dispositivo más lo que falta por copiar. Borrar un fichero lo descuenta;
-    // volver a copiar la misma ruta lo cuenta una sola vez.
-    internal long TotalBytes { get; set; }
-    internal long CompletedBytes { get; set; }
-    internal int FilesTotal { get; set; }
-    internal int FilesDone { get; set; }
     internal int FilesFailed { get; set; }
     internal int FilesSkipped { get; set; }
     internal int FilesDeleted { get; set; }

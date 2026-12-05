@@ -240,7 +240,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             if (!_targets.Contains(from)) throw new ArgumentException("El origen debe estar registrado en este engine.", nameof(from));
             var list = new Dictionary<string, string>(Planner.PathComparer);
-            foreach (var d in from.Delivered.Values) list[d.RelativePath] = d.SourcePath;
+            foreach (var d in from.Deliveries.All) list[d.RelativePath] = d.SourcePath;
             // Lo que tiene en cola o copiándose (lo cancelado y lo fallido ya no está aquí).
             foreach (var t in _transfers.Values.Where(t => t.Target == from)) list[RelativeOf(t)] = t.File.FullPath;
             items = [.. list.Select(e => (e.Value, e.Key))];
@@ -264,19 +264,20 @@ public sealed partial class CopyEngine : IAsyncDisposable
             targets = _targets.Select(t =>
             {
                 indexes.Add(t.Index);
-                var done = t.CompletedBytes + t.RunningBytes;
+                var deliveries = t.Deliveries;
+                var done = deliveries.CompletedBytes + t.RunningBytes;
                 // Una recopia reemplaza al fichero ya entregado: no suma a lo entregado (no es una entrega
                 // nueva), pero en lo que se ve vuelve a estar por copiar. Copiar 6, borrarlos y volver a
                 // tirarlos se ve como una copia normal: de 0 a 6, no de 6 a 12.
                 var repeatWritten = t.Running.Where(r => r.Repeat).Sum(r => r.BytesWritten);
                 // Lo cancelado desde la última tirada sigue en el total: cancelar no se ve como «100 %».
-                var progressTotal = t.TotalBytes + t.CancelledRecentBytes;
+                var progressTotal = deliveries.TotalBytes + t.CancelledRecentBytes;
                 var progressDone = Math.Clamp(done - t.RepeatBytesOpen + repeatWritten, 0, progressTotal);
-                var remaining = Math.Max(0, t.TotalBytes - done) + Math.Max(0, t.RepeatBytesOpen - repeatWritten);
+                var remaining = Math.Max(0, deliveries.TotalBytes - done) + Math.Max(0, t.RepeatBytesOpen - repeatWritten);
                 // La ETA sale de la media, no de la instantánea: así no salta con la caché del sistema.
                 TimeSpan? eta = t.AverageSpeed > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.AverageSpeed) : null;
                 return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.IsConnected, t.Priority,
-                    done, t.TotalBytes, t.FilesDone, t.FilesTotal, t.FilesFailed, t.FilesSkipped,
+                    done, deliveries.TotalBytes, deliveries.FilesDone, deliveries.FilesTotal, t.FilesFailed, t.FilesSkipped,
                     t.AverageSpeed, t.CurrentSpeed, eta,
                     [.. t.Running.OrderBy(r => r.Id).Select(r => new RunningFile(r.Id, RelativeOf(r), r.BytesWritten, r.File.Length, r.Writing))],
                     t.FilesRecopied, t.WorkingTime, progressDone, progressTotal, t.RepeatsOpen,
@@ -542,7 +543,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     if (mode == CopyMode.Differences) continue;
                 }
                 var free = Planner.FreeSpace(target.Root);
-                var reserved = target.TotalBytes - target.CompletedBytes;
+                var reserved = target.Deliveries.TotalBytes - target.Deliveries.CompletedBytes;
                 // Cada destino con su estructura: el cliente puede dar una distinta a cada uno.
                 var structure = StructureFor(job.Options, target);
 
@@ -655,8 +656,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
             // Lo movido sigue contando, con su ruta nueva.
             var oldRel = Rel(from);
             var newRel = Rel(to);
-            if (target.Delivered.Remove(oldRel, out var moved))
-                target.Delivered[newRel] = moved with { RelativePath = newRel };
+            target.Deliveries.Move(oldRel, newRel);
             target.FilesMoved++;
             LogSync(target, HistoryEvent.Moved, newRel, oldRel, length);
             _hub.Publish(new FileMoved(job.Id, target.Id, oldRel, newRel, length));
@@ -664,7 +664,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         foreach (var (path, length) in done.Deleted ?? [])
         {
             // Ya no está: deja de contar en el dispositivo.
-            ForgetDelivered(target, Rel(path));
+            target.Deliveries.Forget(Rel(path));
             target.FilesDeleted++;
             LogSync(target, HistoryEvent.Deleted, Rel(path), "", length);
             _hub.Publish(new FileDeleted(job.Id, target.Id, Rel(path), length));
@@ -781,22 +781,18 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             LeaveRunning(t);
             t.State = TransferState.Completed;
+            var deliveries = t.Target.Deliveries;
             if (t.Repeat)
             {
                 Count(t, -1);   // una recopia no es una entrega nueva: sale de lo abierto y no suma
                 t.Target.FilesRecopied++;
                 t.Target.RecopiedBytes += t.File.Length;
             }
-            else
-            {
-                t.Target.CompletedBytes += t.File.Length;
-                t.Target.FilesDone++;
-            }
+            else deliveries.Complete(t.File.Length);
             Deliver(t);
             t.Job.Open--;
-            var sample = t.Target.CompletedSample;
-            sample.Add((Path.GetRelativePath(t.Target.Root, t.DestinationPath), t.File.Length));
-            if (sample.Count > 20) sample.RemoveAt(0);
+            deliveries.Sample.Add((RelativeOf(t), t.File.Length));
+            deliveries.TrimSample();
             Forget(t);
             _journalDirty = true;
             LogHistory(t, HistoryEvent.Copied);
@@ -1289,7 +1285,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
             var other = _targets.FirstOrDefault(t => t != target && t.IsConnected && Planner.PathComparer.Equals(t.Root, full));
             if (other is not null)
             {
-                if (other.FilesTotal + other.FilesSkipped + other.FilesFailed > 0 || other.Running.Count > 0)
+                if (other.Deliveries.FilesTotal + other.FilesSkipped + other.FilesFailed > 0 || other.Running.Count > 0)
                     throw new InvalidOperationException($"En '{full}' ya hay otro destino con trabajo.");
                 _targets.Remove(other);
                 other.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene
@@ -1304,7 +1300,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// nueva ruta con el mismo tamaño. Sin ficheros completados no hay prueba (no se reengancha solo).
     /// </summary>
     private static bool HasEvidence(Target target, string root) =>
-        target.CompletedSample.Any(c =>
+        target.Deliveries.Sample.Any(c =>
         {
             var info = new FileInfo(Path.Combine(root, c.Relative));
             return info.Exists && info.Length == c.Length;
@@ -1672,8 +1668,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         }
         else
         {
-            t.Target.FilesTotal += sign;
-            t.Target.TotalBytes += sign * t.File.Length;
+            t.Target.Deliveries.Plan(sign, t.File.Length);
         }
     }
 
@@ -1684,56 +1679,19 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Ruta del fichero dentro de su destino (la clave del registro de entregados).</summary>
     private static string RelativeOf(Transfer t) => Path.GetRelativePath(t.Target.Root, t.DestinationPath);
 
-    /// <summary>¿Este mismo fichero (ruta, tamaño y fecha del origen) ya se entregó a ese destino? Bajo <see cref="Sync"/>.</summary>
     /// <summary>
     /// ¿Esa ruta del destino ya se entregó en la sesión? Una ruta cuenta como una sola entrega: si se
     /// vuelve a copiar (desde otro origen, o con otra fecha u otro tamaño) se reemplaza, pero nunca
     /// se cuenta ni se cobra dos veces. Bajo <see cref="Sync"/>.
     /// </summary>
-    private static bool IsDelivered(Target target, string relative) => target.Delivered.ContainsKey(relative);
+    private static bool IsDelivered(Target target, string relative) => target.Deliveries.Contains(relative);
 
     /// <summary>Anota la entrega: nueva, o una copia más de una ya entregada. Bajo <see cref="Sync"/>.</summary>
     private static void Deliver(Transfer t)
     {
-        var now = DateTime.UtcNow;
-        var f = t.File;
-        var relative = RelativeOf(t);
-        if (t.Target.Delivered.TryGetValue(relative, out var d))
-        {
-            // Un reemplazo actualiza el registro sin sumar una entrega nueva. Lo que hay en el
-            // dispositivo pasa a medir lo nuevo: las estadísticas siguen al contenido actual.
-            var delta = f.Length - d.Length;
-            t.Target.CompletedBytes += delta;
-            t.Target.TotalBytes += delta;
-            t.Target.Delivered[relative] = d with
-            {
-                SourcePath = f.FullPath,
-                Length = f.Length,
-                SourceLastWriteUtc = f.LastWriteUtc,
-                LastCopiedUtc = now,
-                Copies = d.Copies + 1,
-            };
-        }
-        else
-        {
-            t.Target.Delivered[relative] = new DeliveredFile(relative, f.FullPath, f.Length, f.LastWriteUtc, now, now, 1);
-        }
+        t.Target.Deliveries.Record(RelativeOf(t), t.File, DateTime.UtcNow);
         // La memoria del explorador lo ve sin leer el disco.
-        t.Target.Index?.FileWritten(t.DestinationPath, f.Length);
-    }
-
-    /// <summary>
-    /// Un fichero ya no está en el dispositivo: deja de contar. Si vuelve a copiarse, contará otra
-    /// vez, pero solo una. Bajo <see cref="Sync"/>.
-    /// </summary>
-    private static void ForgetDelivered(Target target, string relative)
-    {
-        if (!target.Delivered.Remove(relative, out var d)) return;
-        target.FilesDone = Math.Max(0, target.FilesDone - 1);
-        target.FilesTotal = Math.Max(0, target.FilesTotal - 1);
-        target.CompletedBytes = Math.Max(0, target.CompletedBytes - d.Length);
-        target.TotalBytes = Math.Max(0, target.TotalBytes - d.Length);
-        target.CompletedSample.RemoveAll(s => Planner.PathComparer.Equals(s.Relative, relative));
+        t.Target.Index?.FileWritten(t.DestinationPath, t.File.Length);
     }
 
     private void Skip(Transfer t, string reason)
@@ -1826,7 +1784,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 target.UpdateSpeed(Options.TelemetryInterval,
                     writing: target.Running.Count > 0,
                     paused: !target.CanWork,
-                    idle: target.Running.Count == 0 && target.FilesDone == target.FilesTotal);
+                    idle: target.Running.Count == 0 && target.Deliveries.FilesDone == target.Deliveries.FilesTotal);
                 // Una escritura que no avanza: ¿sigue ahí el dispositivo? Si no, se corta.
                 if (target.CanWork && !target.Probing && target.Running.Any(r => r.Writing)
                     && DateTime.UtcNow - target.LastProgressUtc > StallProbeAfter)
@@ -1882,7 +1840,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 var failed = target.Failed.Where(f => !f.Transient).OrderBy(t => t.Id).Select(FileOf).ToList();
                 if (open.Count + failed.Count == 0) continue;
                 targets.Add(new JournalTarget(target.SessionId, target.Root, target.Identity.Values, JournalConfig.Of(target.Config),
-                    target.MarkerFailed, [.. target.Delivered.Values], open, failed, target.Labels));
+                    target.MarkerFailed, [.. target.Deliveries.All], open, failed, target.Labels));
             }
             return targets.Count == 0 ? null : new JournalSession(DateTime.UtcNow, targets);
         }
@@ -1995,16 +1953,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     target.SetConnected(found is not null);
                     _targets.Add(target);
                 }
-                foreach (var d in entry.Delivered)
-                {
-                    if (!target.Delivered.TryAdd(d.RelativePath, d)) continue;
-                    target.FilesDone++;
-                    target.FilesTotal++;
-                    target.CompletedBytes += d.Length;
-                    target.TotalBytes += d.Length;
-                    target.CompletedSample.Add((d.RelativePath, d.Length));
-                }
-                if (target.CompletedSample.Count > 20) target.CompletedSample.RemoveRange(0, target.CompletedSample.Count - 20);
+                foreach (var d in entry.Delivered) target.Deliveries.Restore(d);
+                target.Deliveries.TrimSample();
                 restored.Add((entry, target));
             }
 
@@ -2044,8 +1994,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     /// <summary>Un destino conectado sin nada hecho ni pendiente (recién registrado). Bajo <see cref="Sync"/>.</summary>
     private bool IsEmptyConnected(Target t) =>
-        t.IsConnected && t.FilesTotal + t.FilesSkipped + t.FilesFailed + t.RepeatsOpen == 0 && t.Running.Count == 0
-        && t.Delivered.Count == 0 && !_transfers.Values.Any(x => x.Target == t);
+        t.IsConnected && t.Deliveries.FilesTotal + t.FilesSkipped + t.FilesFailed + t.RepeatsOpen == 0 && t.Running.Count == 0
+        && t.Deliveries.Count == 0 && !_transfers.Values.Any(x => x.Target == t);
 
     private Transfer RestoredTransfer(CopyJob job, Target target, JournalFile f, Func<string, string> volumeOf)
     {
@@ -2108,8 +2058,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         }
         else
         {
-            t.Target.CompletedBytes += t.File.Length;
-            t.Target.FilesDone++;
+            t.Target.Deliveries.Complete(t.File.Length);
         }
         Deliver(t);
         t.Job.Open--;
@@ -2148,7 +2097,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
             var lines = new List<string> { $"SharedRam en uso: {SharedBudget.InUse}/{SharedBudget.Capacity}" };
             lines.AddRange(_targets.Select(t =>
                 $"Destino {t.Id} pausado={t.IsPaused} aislado={t.IsIsolated} running={t.Running.Count} " +
-                $"hechos={t.FilesDone}/{t.FilesTotal} ram={(t.IsolatedBudget?.InUse ?? 0)} " +
+                $"hechos={t.Deliveries.FilesDone}/{t.Deliveries.FilesTotal} ram={(t.IsolatedBudget?.InUse ?? 0)} " +
                 $"escritor={(t.Isolated is null ? "no" : $"cola {t.Isolated.Pending.Count}")}"));
             lines.AddRange(_readers.Values.Select(r => $"Lector {r.Volume} cola={r.Pending.Count} {r.DebugState}"));
             lines.AddRange(_transfers.Values.Select(t =>

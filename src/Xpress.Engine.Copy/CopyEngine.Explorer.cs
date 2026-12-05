@@ -37,7 +37,7 @@ public sealed partial class CopyEngine
                     t.File.Length))];
             failed = target.Failed.Where(t => t.DestinationPath.StartsWith(prefix, PathCase))
                 .Select(t => t.DestinationPath).ToHashSet(Planner.PathComparer);
-            delivered = target.Delivered.Keys.ToHashSet(Planner.PathComparer);
+            delivered = target.Deliveries.Paths.ToHashSet(Planner.PathComparer);
         }
         // Lo que hay en el disco: de la memoria del explorador si se tiene, o leído ahora. Una carpeta
         // que aún no existe se puede abrir si tiene copias en cola dentro.
@@ -226,7 +226,7 @@ public sealed partial class CopyEngine
                     foreach (var (rel, length) in gone)
                     {
                         // Ya no está: una tirada nueva lo vuelve a copiar y deja de contar en el dispositivo.
-                        ForgetDelivered(target, rel);
+                        target.Deliveries.Forget(rel);
                         LogSync(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
                         _hub.Publish(new FileDeleted(0, target.Id, rel, length));
                     }
@@ -302,17 +302,7 @@ public sealed partial class CopyEngine
         finally { index?.Done(oldRel); index?.Done(newRel); }
 
         // Lo entregado sigue siendo lo entregado, con su ruta nueva.
-        lock (Sync)
-        {
-            foreach (var key in target.Delivered.Keys.ToList())
-            {
-                if (!(Planner.PathComparer.Equals(key, oldRel) || key.StartsWith(oldRel + Path.DirectorySeparatorChar, PathCase))) continue;
-                var moved = newRel + key[oldRel.Length..];
-                var entry = target.Delivered[key];
-                target.Delivered.Remove(key);
-                target.Delivered[moved] = entry with { RelativePath = moved };
-            }
-        }
+        lock (Sync) target.Deliveries.RenamePrefix(oldRel, newRel, PathCase);
         return newRel;
     }
 
@@ -399,7 +389,7 @@ public sealed partial class CopyEngine
             {
                 var rel = Path.GetRelativePath(root, full);
                 // Ya no está en el dispositivo: deja de contar, y una tirada nueva lo vuelve a copiar.
-                ForgetDelivered(target, rel);
+                target.Deliveries.Forget(rel);
                 LogSync(target, HistoryEvent.Deleted, rel, "", length);
                 _hub.Publish(new FileDeleted(0, target.Id, rel, length));
             }
