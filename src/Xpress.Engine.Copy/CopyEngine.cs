@@ -32,6 +32,14 @@ public sealed partial class CopyEngine : IAsyncDisposable
     private long _jobIds;
     private int _targetIds;
 
+    // Salud: un fallo de un servicio de fondo se apunta y se borra en cuanto vuelve a responder.
+    private readonly Lock _healthSync = new();
+    private readonly Dictionary<string, string> _faults = new(StringComparer.Ordinal);
+    private int _faultCount;
+    private DateTime _healthSinceUtc = DateTime.UtcNow;
+    // Destinos cuya sonda se colgó: no se vuelven a sondear hasta que pase este tiempo.
+    private readonly Dictionary<Target, DateTime> _probeBackoff = [];
+
     private CopyEngine(EngineOptions options)
     {
         var sharedRam = options.SharedRam ?? AdaptiveSharedRam(options);
@@ -52,10 +60,12 @@ public sealed partial class CopyEngine : IAsyncDisposable
         ProcessRam = options.ProcessRam;
         ExtraRam = options.ExtraRam;
         KeepFreeRam = options.KeepFreeRam;
-        _telemetry = RunTelemetryAsync(_shutdown.Token);
-        _planner = RunPlannerAsync(_shutdown.Token);
+        // Los servicios de fondo se supervisan: si uno falla, se registra y se reinicia; el engine
+        // sigue vivo y coherente. Un bucle nunca puede quedarse muerto en silencio.
+        _telemetry = SuperviseAsync("telemetría", RunTelemetryAsync, _shutdown.Token);
+        _planner = SuperviseAsync("planificador", RunPlannerAsync, _shutdown.Token);
         _history = options.HistoryDir is { Length: > 0 } dir ? new HistoryWriter(dir) : null;
-        _watch = RunReconnectWatchAsync(_shutdown.Token);
+        _watch = SuperviseAsync("reconexión", RunReconnectWatchAsync, _shutdown.Token);
     }
 
     /// <summary>Crea un engine. Sin argumentos, usa los valores por defecto.</summary>
@@ -275,7 +285,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
             List<ReaderSnapshot> readers = [
                 .. _readers.Values.Select(r => WithPending(r.Stats, r.Pending)),
                 .. _targets.Where(t => t.Isolated is not null).Select(t => WithPending(t.Isolated!.Stats, t.Isolated!.Pending))];
-            return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity, readers, IsPaused);
+            return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity, readers, IsPaused, Health);
         }
     }
 
@@ -429,7 +439,19 @@ public sealed partial class CopyEngine : IAsyncDisposable
         try
         {
             await foreach (var request in _plans.Reader.ReadAllAsync(ct).ConfigureAwait(false))
-                Plan(request);
+            {
+                // Un plan malo no puede llevarse por delante al planificador ni dejar el trabajo colgado.
+                try
+                {
+                    Plan(request);
+                    ReportClear("planificador");
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    ReportFault("planificador", e);
+                    PlanDropped(request.Job);
+                }
+            }
         }
         catch (OperationCanceledException) { /* cierre normal */ }
     }
@@ -1026,13 +1048,163 @@ public sealed partial class CopyEngine : IAsyncDisposable
         }
     }
 
-    /// <summary>Sigue una tarea de fondo: el cierre del engine la espera.</summary>
+    /// <summary>Sigue una tarea de fondo: el cierre del engine la espera y su fallo se registra.</summary>
     private void Track(Task task)
     {
         lock (_markerTasks)
         {
             _markerTasks.RemoveAll(x => x.IsCompleted);
             _markerTasks.Add(task);
+        }
+        ObserveFault(task, "fondo");
+    }
+
+    /// <summary>Observa una tarea sin añadirla al cierre: si falla, queda registrado y no se pierde.</summary>
+    private void ObserveFault(Task task, string component)
+    {
+        _ = task.ContinueWith(
+            t =>
+            {
+                var error = t.Exception?.GetBaseException();
+                if (error is not null) ReportFault(component, error);
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    // ───────── salud y supervisión ─────────
+
+    /// <summary>Salud actual. Nunca lanza.</summary>
+    internal EngineHealthInfo Health
+    {
+        get
+        {
+            lock (_healthSync)
+            {
+                if (_shutdown.IsCancellationRequested)
+                    return new EngineHealthInfo(EngineHealth.Stopped, null, null, _faultCount, _healthSinceUtc);
+                if (_faults.Count == 0)
+                    return new EngineHealthInfo(EngineHealth.Healthy, null, null, _faultCount, _healthSinceUtc);
+                string? component = null, reason = null;
+                foreach (var fault in _faults) { component = fault.Key; reason = fault.Value; break; }
+                var state = DateTime.UtcNow - _healthSinceUtc < TimeSpan.FromSeconds(5)
+                    ? EngineHealth.Recovering
+                    : EngineHealth.Degraded;
+                return new EngineHealthInfo(state, component, reason, _faultCount, _healthSinceUtc);
+            }
+        }
+    }
+
+    /// <summary>Apunta un fallo de un servicio. No lanza y no toca la E/S.</summary>
+    private void ReportFault(string component, Exception error)
+    {
+        lock (_healthSync)
+        {
+            if (_faults.Count == 0) _healthSinceUtc = DateTime.UtcNow;
+            _faults[component] = error.GetBaseException().Message;
+            _faultCount++;
+        }
+    }
+
+    /// <summary>El servicio volvió a responder: se borra su fallo.</summary>
+    private void ReportClear(string component)
+    {
+        lock (_healthSync)
+        {
+            if (_faults.Remove(component) && _faults.Count == 0) _healthSinceUtc = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>
+    /// Envuelve un bucle de fondo: captura cualquier fallo, lo registra, espera con backoff y lo
+    /// reinicia. Solo termina cuando el engine se cierra. Un bucle no puede morir en silencio.
+    /// </summary>
+    private async Task SuperviseAsync(string component, Func<CancellationToken, Task> body, CancellationToken ct)
+    {
+        var backoff = TimeSpan.FromMilliseconds(200);
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await body(ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested) break;
+                ReportFault(component, new InvalidOperationException($"{component} terminó sin que el engine se cerrara."));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception e)
+            {
+                ReportFault(component, e);
+            }
+
+            try { await Task.Delay(backoff, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
+            backoff = TimeSpan.FromMilliseconds(Math.Min(backoff.TotalMilliseconds * 2, 5000));
+        }
+    }
+
+    // ───────── sondas con plazo ─────────
+
+    private enum ProbeResult { Alive, Dead, Unknown }
+
+    /// <summary>Cuánto puede tardar una sonda de dispositivo antes de darla por colgada.</summary>
+    internal TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Cuánto se espera antes de volver a sondear un dispositivo que se colgó.</summary>
+    internal TimeSpan ProbeBackoff { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Solo para tests: ticks de reconexión completados (para probar que una sonda no lo para).</summary>
+    internal int ReconnectTicks { get; private set; }
+
+    /// <summary>
+    /// Comprueba una condición del dispositivo fuera del bucle de fondo y con plazo. Una ruta muerta
+    /// no bloquea al engine: se abandona la sonda y se cuarentena.
+    /// </summary>
+    private async Task<ProbeResult> ProbeAsync(Func<bool> probe, CancellationToken ct)
+    {
+        var task = Task.Run(probe, CancellationToken.None);
+        try
+        {
+            return await task.WaitAsync(ProbeTimeout, ct).ConfigureAwait(false) ? ProbeResult.Alive : ProbeResult.Dead;
+        }
+        catch (TimeoutException)
+        {
+            ObserveFault(task, "sonda de dispositivo");
+            return ProbeResult.Unknown;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return ProbeResult.Dead;
+        }
+    }
+
+    /// <summary>Sonda que devuelve un valor (por ejemplo, la marca de sesión) con plazo.</summary>
+    private async Task<(bool Ok, T? Value)> ProbeValueAsync<T>(Func<T> probe, CancellationToken ct)
+    {
+        var task = Task.Run(probe, CancellationToken.None);
+        try
+        {
+            return (true, await task.WaitAsync(ProbeTimeout, ct).ConfigureAwait(false));
+        }
+        catch (TimeoutException)
+        {
+            ObserveFault(task, "sonda de dispositivo");
+            return (false, default);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return (false, default);
         }
     }
 
@@ -1118,37 +1290,102 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {
-                try { WatchDevices(); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* se reintenta en el próximo tick */ }
-
-                // Un dispositivo que ya no está, aunque no tenga trabajo: se da por desconectado (nadie
-                // más lo notaría si no escribe nada). Sus fallidos esperan a que vuelva y el cliente sabe
-                // que no está. Su sesión sigue: si vuelve, se reengancha como cualquier desconectado.
-                List<Target> connected;
-                lock (Sync) connected = [.. _targets.Where(t => t.IsConnected)];
-                foreach (var target in connected.Where(t => !t.RootExists))
-                    lock (Sync) MarkDisconnected(target);
-
-                List<Target> offline;
-                lock (Sync) offline = [.. _targets.Where(t => !t.IsConnected)];
-                foreach (var target in offline)
+                // Un fallo (o una ruta muerta) no puede parar la reconexión de los demás.
+                try
                 {
-                    var root = target.Root;
-                    if (!target.RootExists) continue;
-                    var marker = SessionMarker.Read(root);
-                    var hadMarker = target.Config.SessionMarker && !target.MarkerFailed;
-                    var same = marker == target.SessionId || (marker is null && !hadMarker && HasEvidence(target, root));
-                    if (!same) continue;
-                    lock (Sync)
-                    {
-                        if (target.IsConnected || !_targets.Contains(target)) continue;
-                        Reattach(target, root, marker is null ? "ruta" : "marca");
-                    }
-                    AfterReattach(target);
+                    await ReconnectTickAsync(ct).ConfigureAwait(false);
+                    ReportClear("reconexión");
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    ReportFault("reconexión", e);
                 }
             }
         }
         catch (OperationCanceledException) { /* cierre normal */ }
+    }
+
+    /// <summary>
+    /// Un tick de reconexión: sondea los dispositivos con plazo (una ruta muerta se abandona, no
+    /// bloquea), marca desconectados y reengancha los que volvieron con su marca.
+    /// </summary>
+    private async Task ReconnectTickAsync(CancellationToken ct)
+    {
+        List<Target> all;
+        var now = DateTime.UtcNow;
+        lock (Sync) all = [.. _targets];
+
+        var probes = new List<Task<(Target Target, ProbeResult Result)>>(all.Count);
+        foreach (var target in all)
+        {
+            var blocked = false;
+            lock (Sync) blocked = _probeBackoff.TryGetValue(target, out var until) && until > now;
+            probes.Add(blocked
+                ? Task.FromResult((target, ProbeResult.Unknown))
+                : ProbeTargetAsync(target, ct));
+        }
+        var results = await Task.WhenAll(probes).ConfigureAwait(false);
+
+        var alive = new HashSet<Target>();
+        List<Target> reconnected = [];
+        foreach (var (target, result) in results)
+        {
+            lock (Sync)
+            {
+                if (!_targets.Contains(target)) continue;
+                if (result == ProbeResult.Alive)
+                {
+                    alive.Add(target);
+                    if (!target.IsConnected) reconnected.Add(target);
+                }
+                else if (target.IsConnected)
+                {
+                    // Ya no responde (o no se sabe): se cuarentena y su E/S se corta. El resto sigue.
+                    MarkDisconnected(target);
+                }
+            }
+        }
+
+        try { WatchDevices(alive); }
+        catch (Exception e) when (e is not OperationCanceledException) { ReportFault("watcher", e); }
+
+        foreach (var target in reconnected)
+        {
+            var root = target.Root;
+            var (markerOk, marker) = await ProbeValueAsync(() => SessionMarker.Read(root), ct).ConfigureAwait(false);
+            if (!markerOk) continue;
+
+            var hadMarker = target.Config.SessionMarker && !target.MarkerFailed;
+            var same = marker == target.SessionId;
+            if (!same)
+            {
+                if (marker is not null || hadMarker) continue;
+                var (evidenceOk, evidence) = await ProbeValueAsync(() => HasEvidence(target, root), ct).ConfigureAwait(false);
+                same = evidenceOk && evidence;
+            }
+            if (!same) continue;
+
+            lock (Sync)
+            {
+                if (target.IsConnected || !_targets.Contains(target)) continue;
+                Reattach(target, root, marker is null ? "ruta" : "marca");
+            }
+            AfterReattach(target);
+        }
+
+        ReconnectTicks++;
+    }
+
+    /// <summary>Sondea un destino con plazo y recuerda un tiempo de espera si quedó colgado.</summary>
+    private async Task<(Target Target, ProbeResult Result)> ProbeTargetAsync(Target target, CancellationToken ct)
+    {
+        var result = await ProbeAsync(() => target.RootExists, ct).ConfigureAwait(false);
+        lock (Sync)
+        {
+            if (result == ProbeResult.Unknown) _probeBackoff[target] = DateTime.UtcNow + ProbeBackoff;
+            else _probeBackoff.Remove(target);
+        }
+        return (target, result);
     }
 
     // ───────── marca de sesión ─────────
@@ -1479,6 +1716,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
         }
     }
 
+    /// <summary>Solo para tests: se ejecuta en cada tick; si lanza, el tick se salta sin matar el bucle.</summary>
+    internal Action? TestTelemetryTick { get; set; }
+
     private async Task RunTelemetryAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(Options.TelemetryInterval);
@@ -1487,35 +1727,50 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {
-                // Sin bloques en uso durante 2 s: se devuelve al sistema la RAM de la copia.
-                if (EngineRamInUse() > 0) idleSince = DateTime.UtcNow;
-                else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam()) BlockPool.ReleaseToSystem();
-
-                if (_journalDirty && DateTime.UtcNow - _journalWritten >= JournalDelay) SaveJournal();
-
-                List<ReaderStats> readerStats;
-                lock (Sync) readerStats = [.. _readerStats.Values];
-                foreach (var stats in readerStats) stats.UpdateSpeed(Options.TelemetryInterval);
-                lock (Sync)
+                // Un tick malo no puede dejar al engine sin velocidad, sin ETA ni sin liberar RAM.
+                try
                 {
-                    foreach (var target in _targets)
-                    {
-                        target.UpdateSpeed(Options.TelemetryInterval,
-                            writing: target.Running.Count > 0,
-                            paused: !target.CanWork,
-                            idle: target.Running.Count == 0 && target.FilesDone == target.FilesTotal);
-                        // Una escritura que no avanza: ¿sigue ahí el dispositivo? Si no, se corta.
-                        if (target.CanWork && !target.Probing && target.Running.Any(r => r.Writing)
-                            && DateTime.UtcNow - target.LastProgressUtc > StallProbeAfter)
-                        {
-                            target.Probing = true;
-                            Track(ProbeStalledAsync(target));
-                        }
-                    }
+                    TestTelemetryTick?.Invoke();
+                    TickTelemetry(ref idleSince);
+                    ReportClear("telemetría");
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    ReportFault("telemetría", e);
                 }
             }
         }
         catch (OperationCanceledException) { /* cierre normal */ }
+    }
+
+    private void TickTelemetry(ref DateTime idleSince)
+    {
+        // Sin bloques en uso durante 2 s: se devuelve al sistema la RAM de la copia.
+        if (EngineRamInUse() > 0) idleSince = DateTime.UtcNow;
+        else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam()) BlockPool.ReleaseToSystem();
+
+        if (_journalDirty && DateTime.UtcNow - _journalWritten >= JournalDelay) SaveJournal();
+
+        List<ReaderStats> readerStats;
+        lock (Sync) readerStats = [.. _readerStats.Values];
+        foreach (var stats in readerStats) stats.UpdateSpeed(Options.TelemetryInterval);
+        lock (Sync)
+        {
+            foreach (var target in _targets)
+            {
+                target.UpdateSpeed(Options.TelemetryInterval,
+                    writing: target.Running.Count > 0,
+                    paused: !target.CanWork,
+                    idle: target.Running.Count == 0 && target.FilesDone == target.FilesTotal);
+                // Una escritura que no avanza: ¿sigue ahí el dispositivo? Si no, se corta.
+                if (target.CanWork && !target.Probing && target.Running.Any(r => r.Writing)
+                    && DateTime.UtcNow - target.LastProgressUtc > StallProbeAfter)
+                {
+                    target.Probing = true;
+                    Track(ProbeStalledAsync(target));
+                }
+            }
+        }
     }
 
     /// <summary>Tiempo sin escribir nada tras el que se comprueba si el dispositivo sigue ahí.</summary>

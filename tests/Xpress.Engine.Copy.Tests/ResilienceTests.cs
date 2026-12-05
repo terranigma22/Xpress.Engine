@@ -1,0 +1,81 @@
+namespace Xpress.Engine.Copy.Tests;
+
+/// <summary>
+/// El engine es la pieza angular: un fallo de un servicio de fondo no puede dejarlo mudo, y una
+/// sonda colgada no puede parar la reconexión de los demás.
+/// </summary>
+public sealed class ResilienceTests
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task WaitUntilAsync(Func<bool> condition, string what)
+    {
+        var limit = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > limit) throw new TimeoutException($"No se cumplió: {what}");
+            await Task.Delay(20, Ct);
+        }
+    }
+
+    [Fact]
+    public async Task A_bad_telemetry_tick_does_not_stop_the_copy()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        src.File("Show/a.bin", 256_000);
+
+        await using var engine = CopyEngine.Create(new EngineOptions
+        {
+            TelemetryInterval = TimeSpan.FromMilliseconds(20),
+            CopyEmptyFiles = true,
+        });
+        engine.TestTelemetryTick = () => throw new InvalidOperationException("tick roto");
+
+        var result = await engine.Copy(Path.Combine(src.Path, "Show"), [dst.Path])
+            .Completion.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(1, result.Completed);
+        await WaitUntilAsync(() => engine.GetSnapshot().Health?.State != EngineHealth.Healthy,
+            "el fallo de telemetría se publica");
+
+        var health = engine.GetSnapshot().Health;
+        Assert.NotNull(health);
+        Assert.Equal("telemetría", health.Component);
+        Assert.True(health.Faults > 0);
+    }
+
+    [Fact]
+    public async Task Health_recovers_when_the_bad_tick_stops()
+    {
+        await using var engine = CopyEngine.Create(new EngineOptions
+        {
+            TelemetryInterval = TimeSpan.FromMilliseconds(20),
+        });
+        engine.TestTelemetryTick = () => throw new InvalidOperationException("tick roto");
+        await WaitUntilAsync(() => engine.GetSnapshot().Health?.State != EngineHealth.Healthy,
+            "el fallo se publica");
+
+        engine.TestTelemetryTick = null;
+        await WaitUntilAsync(() => engine.GetSnapshot().Health?.State == EngineHealth.Healthy,
+            "la salud vuelve sola");
+    }
+
+    [Fact]
+    public async Task A_hung_device_probe_does_not_stop_the_reconnect_loop()
+    {
+        using var root = new TempDir("hung");
+        await using var engine = CopyEngine.Create();
+        engine.ProbeTimeout = TimeSpan.FromMilliseconds(100);
+        var target = engine.AddTarget(root.Path);
+        target.TestUnplugged = () =>
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(5));
+            return false;
+        };
+
+        // Con la sonda bloqueada, el bucle debe seguir latiendo cada segundo.
+        await WaitUntilAsync(() => engine.ReconnectTicks >= 3, "la reconexión sigue latiendo");
+    }
+}

@@ -6,7 +6,36 @@ public sealed record EngineSnapshot(
     long SharedRamInUse,
     long SharedRamCapacity,
     IReadOnlyList<ReaderSnapshot> Readers,   // lectores con trabajo ahora
-    bool IsPaused = false);                    // pausa general (CopyEngine.Pause)
+    bool IsPaused = false,                    // pausa general (CopyEngine.Pause)
+    EngineHealthInfo? Health = null);         // salud de los servicios de fondo
+
+/// <summary>Salud del engine: si algún servicio de fondo falló y se está recuperando.</summary>
+public enum EngineHealth
+{
+    /// <summary>Todo funciona.</summary>
+    Healthy,
+    /// <summary>Algo falló; el engine sigue vivo y lo está reintentando.</summary>
+    Degraded,
+    /// <summary>Se está recuperando de un fallo.</summary>
+    Recovering,
+    /// <summary>El engine se está cerrando.</summary>
+    Stopped,
+}
+
+/// <summary>
+/// Estado de salud para la interfaz y el registro. Un fallo nunca deja el engine mudo: se publica
+/// aquí con el componente y el motivo, y desaparece en cuanto ese componente vuelve a responder.
+/// </summary>
+/// <param name="State">Salud actual.</param>
+/// <param name="Component">Servicio que falló (telemetría, reconexión, planificador…), o null.</param>
+/// <param name="Reason">Último error, o null.</param>
+/// <param name="Faults">Fallos acumulados desde que arrancó el engine.</param>
+/// <param name="SinceUtc">Desde cuándo está en este estado.</param>
+public sealed record EngineHealthInfo(EngineHealth State, string? Component, string? Reason, int Faults, DateTime SinceUtc)
+{
+    /// <summary>Todo bien.</summary>
+    public static EngineHealthInfo Healthy { get; } = new(EngineHealth.Healthy, null, null, 0, DateTime.UtcNow);
+}
 
 /// <summary>Qué hace un lector ahora.</summary>
 public enum ReaderState

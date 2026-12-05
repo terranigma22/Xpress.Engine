@@ -190,6 +190,15 @@ export interface Snapshot {
   sessionPercent: number;
   /** Pausa general: todo el trabajo de la app está en pausa. */
   paused: boolean;
+  /** Salud de los servicios de fondo: el engine sigue vivo aunque algo falle. */
+  health?: EngineHealthView | null;
+}
+
+export interface EngineHealthView {
+  state: 'Healthy' | 'Degraded' | 'Recovering' | 'Stopped';
+  component?: string | null;
+  reason?: string | null;
+  faults: number;
 }
 
 export interface FeedItem {
@@ -271,7 +280,7 @@ export interface DayDevice {
 }
 
 export const api = {
-  health: () => call<{ ok: boolean }>('/health'),
+  health: () => call<{ ok: boolean; engine?: EngineHealthView | null }>('/health'),
   devices: () => call<Device[]>('/devices'),
   snapshot: () => call<Snapshot>('/snapshot'),
   events: (after: number) => call<FeedItem[]>(`/events?after=${after}`),

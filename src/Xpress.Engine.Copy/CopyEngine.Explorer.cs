@@ -138,14 +138,14 @@ public sealed partial class CopyEngine
     /// y se vigila entero, así se sabe qué fichero desaparece aunque nadie lo esté explorando. Al
     /// desconectarse se deja de vigilar. Lo llama el bucle de reconexión cada segundo.
     /// </summary>
-    private void WatchDevices()
+    private void WatchDevices(ISet<Target> alive)
     {
         if (!Options.ExplorerCache || !(Options.RecordOutsideDeletes || Options.RecordOutsideCopies)) return;
         List<Target> all;
         lock (Sync) all = [.. _targets];
         foreach (var target in all)
         {
-            if (!target.IsConnected || !target.RootExists) { StopDeviceWatch(target); continue; }
+            if (!target.IsConnected || !alive.Contains(target)) { StopDeviceWatch(target); continue; }
             if (IndexFor(target) is not { } index) continue;
             if (target.DeviceWatcher is { } current && Planner.PathComparer.Equals(Path.TrimEndingDirectorySeparator(current.Path), index.Root)) continue;
             StopDeviceWatch(target);

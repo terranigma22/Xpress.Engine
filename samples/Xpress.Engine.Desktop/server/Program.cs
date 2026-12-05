@@ -105,7 +105,22 @@ Device? DeviceOf(string root) => Devices()
 
 const int MaxPriority = 5;
 
-app.MapGet("/api/health", () => Results.Ok(new { ok = true }));
+app.MapGet("/api/health", () =>
+{
+    var health = engine.GetSnapshot().Health;
+    return Results.Ok(new
+    {
+        // Degradado: el engine sigue vivo, pero algún servicio de fondo está reintentando.
+        ok = health is null || health.State != EngineHealth.Degraded,
+        engine = health is null ? null : new
+        {
+            state = health.State.ToString(),
+            health.Component,
+            health.Reason,
+            health.Faults,
+        },
+    });
+});
 
 // Dispositivos detectados (esto es del cliente, no del engine).
 app.MapGet("/api/devices", () => DeviceScanner.List(engine.Targets, settings));
@@ -667,6 +682,14 @@ app.MapGet("/api/snapshot", () =>
         }).ToList(),
         snapshot.SharedRamInUse,
         snapshot.SharedRamCapacity,
+        // Salud de los servicios de fondo: el engine nunca falla en silencio.
+        health = snapshot.Health is { } healthState ? new
+        {
+            state = healthState.State.ToString(),
+            healthState.Component,
+            healthState.Reason,
+            healthState.Faults,
+        } : null,
         // RAM del equipo: el total lo da el runtime; la disponible, el sondeo del engine.
         systemRamTotal = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes,
         systemRamAvailable = MemoryProbe.Default?.AvailableBytes(),
