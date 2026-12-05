@@ -50,7 +50,7 @@ public static class DeviceScanner
             kind, detected, BusText(info.Bus), info.Model, settings.VisibleFor(info.Id, isSystem),
             settings.CanDeleteFor(info.Id, isSystem),
             IndexDepthText(target?.IndexDepth ?? settings.IndexDepthFor(info.Id, kind)),
-            IndexDepthText(settings.IndexDepthFor(info.Id, kind)),
+            IndexDepthText(settings.CategoryDepthFor(kind)),
             target?.IndexState is { } state
                 ? new DeviceIndexState(IndexDepthText(state.Depth), state.Folders, state.Pending, state.Complete, state.DiskReads)
                 : null,
@@ -122,7 +122,7 @@ public static class DeviceScanner
             return new Device(home, name, home, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, true, target?.Id,
                 "boot", "boot", "", null, settings.VisibleFor(home, true), settings.CanDeleteFor(home, true),
                 IndexDepthText(target?.IndexDepth ?? settings.IndexDepthFor(home, "boot")),
-                IndexDepthText(settings.IndexDepthFor(home, "boot")),
+                IndexDepthText(settings.CategoryDepthFor("boot")),
                 target?.IndexState is { } state
                     ? new DeviceIndexState(IndexDepthText(state.Depth), state.Folders, state.Pending, state.Complete, state.DiskReads)
                     : null,

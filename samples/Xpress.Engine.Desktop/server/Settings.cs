@@ -75,20 +75,28 @@ public sealed class Settings
 
     private static string NormalizeIndex(string? mode) => mode is not null && IndexModes.Contains(mode) ? mode : "root";
 
+    // Profundidad de la categoría, sin mirar la elegida a mano para el dispositivo.
+    private string CategoryMode(string kind) => kind switch
+    {
+        "memory" => IndexMemory,
+        "cell" => IndexCell,
+        _ => IndexDisk,
+    };
+
     /// <summary>Profundidad efectiva de un dispositivo: la suya si se eligió a mano; si no, la de su categoría.</summary>
     public IndexDepth IndexDepthFor(string id, string kind)
     {
         lock (_sync)
         {
             if (IndexDepths.TryGetValue(id, out var custom)) return ToIndexDepth(custom);
-            var mode = kind switch
-            {
-                "memory" => IndexMemory,
-                "cell" => IndexCell,
-                _ => IndexDisk,
-            };
-            return ToIndexDepth(mode);
+            return ToIndexDepth(CategoryMode(kind));
         }
+    }
+
+    /// <summary>Profundidad de la categoría del dispositivo, ignorando la elegida a mano para él.</summary>
+    public IndexDepth CategoryDepthFor(string kind)
+    {
+        lock (_sync) return ToIndexDepth(CategoryMode(kind));
     }
 
     /// <summary>
@@ -102,13 +110,8 @@ public sealed class Settings
             var wanted = mode is null ? null : NormalizeIndex(mode);
             foreach (var (id, kind) in devices)
             {
-                var category = kind switch
-                {
-                    "memory" => IndexMemory,
-                    "cell" => IndexCell,
-                    _ => IndexDisk,
-                };
-                if (wanted is null || wanted == NormalizeIndex(category)) IndexDepths.Remove(id);
+                var category = NormalizeIndex(CategoryMode(kind));
+                if (wanted is null || wanted == category) IndexDepths.Remove(id);
                 else IndexDepths[id] = wanted;
             }
             Save();
