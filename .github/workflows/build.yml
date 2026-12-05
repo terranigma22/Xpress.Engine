@@ -1,5 +1,6 @@
 # En cada subida a main: los tests del engine en Windows y la app (Xpress Copy) para Windows,
 # macOS (Apple Silicon e Intel) y Linux. Los instaladores se descargan desde la ejecución, en «Artifacts».
+# En refactor/engine-hardening solo se construye Windows (para iterar rápido en el endurecimiento del engine).
 name: Build
 
 on:
@@ -49,35 +50,8 @@ jobs:
     strategy:
       fail-fast: false   # que un sistema falle no deja sin instalador a los demás
       matrix:
-        include:
-          - name: Windows
-            os: windows-latest
-            rid: win-x64
-            triple: x86_64-pc-windows-msvc
-            exe: .exe
-            bundles: |
-              Xpress-Copy-Windows-exe|nsis/*.exe
-              Xpress-Copy-Windows-msi|msi/*.msi
-          - name: macOS Apple Silicon
-            os: macos-latest
-            rid: osx-arm64
-            triple: aarch64-apple-darwin
-            bundles: Xpress-Copy-macOS-AppleSilicon-dmg|dmg/*.dmg
-          # Intel se compila en el mismo Mac (Apple Silicon) para x86_64: .NET y Rust lo hacen sin un Mac Intel.
-          - name: macOS Intel
-            os: macos-latest
-            rid: osx-x64
-            triple: x86_64-apple-darwin
-            bundles: Xpress-Copy-macOS-Intel-dmg|dmg/*.dmg
-          # 22.04: el AppImage y el .deb funcionan también en distribuciones algo más viejas.
-          - name: Linux
-            os: ubuntu-22.04
-            rid: linux-x64
-            triple: x86_64-unknown-linux-gnu
-            bundles: |
-              Xpress-Copy-Linux-deb|deb/*.deb
-              Xpress-Copy-Linux-rpm|rpm/*.rpm
-              Xpress-Copy-Linux-AppImage|appimage/*.AppImage
+        # En refactor/engine-hardening solo interesa Windows; en main, todas las plataformas.
+        include: ${{ github.ref == 'refs/heads/refactor/engine-hardening' && fromJSON('[{"name":"Windows","os":"windows-latest","rid":"win-x64","triple":"x86_64-pc-windows-msvc","exe":".exe","bundles":"Xpress-Copy-Windows-exe|nsis/*.exe\nXpress-Copy-Windows-msi|msi/*.msi"}]') || fromJSON('[{"name":"Windows","os":"windows-latest","rid":"win-x64","triple":"x86_64-pc-windows-msvc","exe":".exe","bundles":"Xpress-Copy-Windows-exe|nsis/*.exe\nXpress-Copy-Windows-msi|msi/*.msi"},{"name":"macOS Apple Silicon","os":"macos-latest","rid":"osx-arm64","triple":"aarch64-apple-darwin","bundles":"Xpress-Copy-macOS-AppleSilicon-dmg|dmg/*.dmg"},{"name":"macOS Intel","os":"macos-latest","rid":"osx-x64","triple":"x86_64-apple-darwin","bundles":"Xpress-Copy-macOS-Intel-dmg|dmg/*.dmg"},{"name":"Linux","os":"ubuntu-22.04","rid":"linux-x64","triple":"x86_64-unknown-linux-gnu","bundles":"Xpress-Copy-Linux-deb|deb/*.deb\nXpress-Copy-Linux-rpm|rpm/*.rpm\nXpress-Copy-Linux-AppImage|appimage/*.AppImage"}]') }}
     defaults:
       run:
         shell: bash
