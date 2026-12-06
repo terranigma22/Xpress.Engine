@@ -57,15 +57,20 @@ public sealed class PerformanceTests
     }
 
     [Fact]
-    public async Task Shared_ram_is_explicit_defaults_to_1_GB_and_is_bounded_by_default()
+    public async Task Shared_ram_is_auto_by_default_and_explicit_when_set()
     {
         await using var engine = CopyEngine.Create();
-        Assert.Equal(1L * 1024 * 1024 * 1024, engine.SharedRam);
+        var auto = Math.Max(7.MB(), GC.GetGCMemoryInfo().TotalAvailableMemoryBytes - 1.GB());
+        Assert.Equal(auto, engine.SharedRam);
         Assert.Equal(MemoryMode.Bounded, engine.MemoryMode);
 
         await using var other = CopyEngine.Create(new EngineOptions { SharedRam = 2L * 1024 * 1024 * 1024 });
         Assert.Equal(2L * 1024 * 1024 * 1024, other.SharedRam);
         Assert.Equal(MemoryMode.Bounded, other.MemoryMode);
+
+        // Sin tope de 4 GB: un equipo grande puede fijar un techo mucho mayor.
+        await using var huge = CopyEngine.Create(new EngineOptions { SharedRam = 64L * 1024 * 1024 * 1024 });
+        Assert.Equal(64L * 1024 * 1024 * 1024, huge.SharedRam);
     }
 
     [Fact]

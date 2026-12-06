@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatBytes, type AppSettings, type IndexDepthMode, type Snapshot, type StructureMode } from '../api';
+import { Confirm } from '../Confirm';
 import { Icon, type IconName } from '../icons';
 import { structureCategories, structureOf, structures } from '../model';
 
@@ -40,7 +41,7 @@ export function ConfigView({ settings, onSave, snapshot }: {
         ))}
       </div>
       {!settings
-        ? <div className="page"><p className="mute">Cargando la configuración…</p></div>
+        ? <div className="page wide"><p className="mute">Cargando la configuración…</p></div>
         : tab === 'structure' ? <StructureTab settings={settings} onSave={onSave} />
         : tab === 'write' ? <WriteTab settings={settings} onSave={onSave} />
         : tab === 'ram' ? <RamTab settings={settings} onSave={onSave} snapshot={snapshot} />
@@ -51,7 +52,7 @@ export function ConfigView({ settings, onSave, snapshot }: {
 
 function StructureTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
   return (
-    <div className="page" role="tabpanel">
+    <div className="page wide" role="tabpanel">
       <h2>Estructura</h2>
       <p className="mute">Dónde quedan los ficheros dentro de cada dispositivo. Cada categoría tiene la suya, como en el Copier.</p>
       <div className="devlist">
@@ -94,7 +95,7 @@ function StructureTab({ settings, onSave }: { settings: AppSettings; onSave: (ch
 
 function WriteTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
   return (
-    <div className="page" role="tabpanel">
+    <div className="page wide" role="tabpanel">
       <h2>Escritura</h2>
       <p className="mute">Con o sin la caché del sistema, por tipo de dispositivo. <b>Marcado: sin búfer · desmarcado: con búfer.</b> Se aplica a los dispositivos que se conecten después de cambiarlo.</p>
       <div className="devlist">
@@ -116,9 +117,10 @@ function WriteTab({ settings, onSave }: { settings: AppSettings; onSave: (change
 
 type RamKey = 'sharedRamMb' | 'processRamMb' | 'extraRamMb' | 'freeRamGb';
 
-type RamRowDef = { key: RamKey; label: string; hint: string; values: number[]; unit: number };
+type RamRowDef = { key: RamKey; label: string; hint: string; values: number[]; unit: number; zeroLabel?: string };
 
 const MB = 1024 * 1024;
+const GB = 1024 * MB;
 const mb256 = Array.from({ length: 16 }, (_, i) => (i + 1) * 256);
 
 // La RAM de cada dispositivo: lo que de verdad se toca en el día a día.
@@ -139,9 +141,19 @@ const freeRamRow: RamRowDef = {
 type MemoryMode = 'bounded' | 'throughput';
 
 const memoryModes: { mode: MemoryMode; label: string; hint: string }[] = [
-  { mode: 'bounded', label: 'Acotada (como el Copier)', hint: 'Cada dispositivo tiene una cola acotada por fichero y el lector espera al más lento: manda la RAM de cada dispositivo y la memoria es predecible' },
+  { mode: 'bounded', label: 'Acotada (como el Copier)', hint: 'Cola acotada por dispositivo: si el fichero cabe en la RAM libre (y «Limitar RAM» está apagado) se encola entero y el lector sigue; si no, la cola es la RAM por dispositivo + extra y espera al más lento de ese fichero' },
   { mode: 'throughput', label: 'Con adelantamiento', hint: 'La cola no tiene tope: los dispositivos rápidos se adelantan a los lentos, hasta el techo de toda la copia' },
 ];
+
+/** Valores del preset Básico; el servidor los fuerza igualmente. */
+const basicMemory: Pick<AppSettings, 'memoryMode' | 'sharedRamMb' | 'processRamMb' | 'extraRamMb' | 'freeRamGb' | 'limitRam'> = {
+  memoryMode: 'bounded',
+  sharedRamMb: 0,
+  processRamMb: 512,
+  extraRamMb: 0,
+  freeRamGb: 1,
+  limitRam: false,
+};
 
 function RamRow({ row, settings, onSave }: {
   row: RamRowDef;
@@ -156,7 +168,7 @@ function RamRow({ row, settings, onSave }: {
         <small>{row.hint}</small>
       </div>
       <select value={settings[row.key]} onChange={e => onSave({ [row.key]: Number(e.target.value) })} aria-label={row.label}>
-        {row.values.map(v => <option key={v} value={v}>{v === 0 ? 'Nada' : formatBytes(v * row.unit)}</option>)}
+        {row.values.map(v => <option key={v} value={v}>{v === 0 ? (row.zeroLabel ?? 'Nada') : formatBytes(v * row.unit)}</option>)}
       </select>
     </label>
   );
@@ -167,73 +179,123 @@ function RamTab({ settings, onSave, snapshot }: {
   onSave: (change: Partial<AppSettings>) => void;
   snapshot?: Snapshot;
 }) {
+  const advanced = settings.memoryPreset === 'advanced';
+  const [askBasic, setAskBasic] = useState(false);
   const bounded = settings.memoryMode === 'bounded';
   const mode = memoryModes.find(m => m.mode === settings.memoryMode) ?? memoryModes[0];
+  // El techo manual puede llegar a la RAM del equipo: nada de un tope fijo de 4 GB.
+  const ramTotalGb = Math.max(0, Math.floor((snapshot?.systemRamTotal ?? 0) / GB));
+  const autoGb = Math.max(0, Math.floor(((snapshot?.systemRamTotal ?? 0) - settings.freeRamGb * GB) / GB));
+  const maxGb = ramTotalGb > 0 ? ramTotalGb : Math.max(16, Math.ceil(settings.sharedRamMb / 1024));
+  const sharedValues = [0, ...Array.from({ length: maxGb }, (_, i) => (i + 1) * 1024)];
+  if (settings.sharedRamMb > 0 && !sharedValues.includes(settings.sharedRamMb)) {
+    sharedValues.push(settings.sharedRamMb);
+    sharedValues.sort((a, b) => a - b);
+  }
+  const autoLabel = autoGb > 0 ? `Automático (${autoGb} GB)` : 'Automático';
   const sharedRow: RamRowDef = {
     key: 'sharedRamMb',
     label: 'Techo de RAM de toda la copia',
     hint: bounded
-      ? 'Techo de seguridad: en acotado manda la RAM de cada dispositivo; solo se alcanza con varios destinos a la vez o con un fichero enorme que quepa en la RAM libre'
-      : 'Límite principal en este modo: lo que suman todos los dispositivos a la vez',
-    values: mb256,
+      ? 'Automático: toda la RAM del sistema menos la reserva. En acotado mandan los topes por dispositivo; el techo solo evita pasarse de la RAM del equipo'
+      : 'Automático: toda la RAM del sistema menos la reserva. Un valor manual limita cuánto puede sumar toda la copia a la vez',
+    values: sharedValues,
     unit: MB,
+    zeroLabel: autoLabel,
   };
 
+  // El engine fija el techo al arrancar: si el ajuste guardado ya no coincide, hay que reiniciar.
+  const expectedCeiling = settings.sharedRamMb > 0
+    ? settings.sharedRamMb * MB
+    : Math.max(7 * MB, (snapshot?.systemRamTotal ?? 0) - settings.freeRamGb * GB);
+  const ceilingPending = !!snapshot && Math.abs(expectedCeiling - snapshot.sharedRamCapacity) > MB;
+
+  const chooseBasic = () => {
+    const differs = settings.memoryMode !== basicMemory.memoryMode
+      || settings.sharedRamMb !== basicMemory.sharedRamMb
+      || settings.processRamMb !== basicMemory.processRamMb
+      || settings.extraRamMb !== basicMemory.extraRamMb
+      || settings.freeRamGb !== basicMemory.freeRamGb
+      || settings.limitRam !== basicMemory.limitRam;
+    if (differs && !window.confirm('Básico aplica los valores recomendados y descarta los ajustes actuales de memoria. ¿Continuar?')) return;
+    onSave({ memoryPreset: 'basic', ...basicMemory });
+  };
+  const chooseAdvanced = () => onSave({ memoryPreset: 'advanced' });
+
+  const ceiling = settings.sharedRamMb === 0 ? autoLabel : formatBytes(settings.sharedRamMb * MB);
+  const perDevice = `${formatBytes(settings.processRamMb * MB)}${settings.extraRamMb > 0 ? ` + ${formatBytes(settings.extraRamMb * MB)} extra` : ', sin extra'}`;
+
   return (
-    <div className="page" role="tabpanel">
-      <h2>Memoria</h2>
-      <p className="mute">El modo decide qué frena al lector. En acotada manda la RAM de cada dispositivo; en adelantamiento, el techo de toda la copia. Los topes por dispositivo se aplican al momento; el techo total, al reiniciar.</p>
+    <div className="page wide" role="tabpanel">
+      <div className="ramhead">
+        <h2>Memoria</h2>
+        <div className="segmini" role="group" aria-label="Nivel de ajustes de memoria">
+          <button type="button" className={advanced ? 'chip' : 'chip on'} aria-pressed={!advanced} onClick={chooseBasic}>Básico</button>
+          <button type="button" className={advanced ? 'chip on' : 'chip'} aria-pressed={advanced} onClick={chooseAdvanced}>Avanzado</button>
+        </div>
+      </div>
       {snapshot && (
         <p className="mute note">
           Ahora: {formatBytes(snapshot.sharedRamInUse)} en uso de {formatBytes(snapshot.sharedRamCapacity)}
+          {settings.sharedRamMb === 0 && ' (automático)'}
           {snapshot.sharedRamRetained > 0 && <> · {formatBytes(snapshot.sharedRamRetained)} en búferes libres</>}
           {snapshot.process?.workingSet ? <> · proceso: {formatBytes(snapshot.process.workingSet)}</> : null}
         </p>
       )}
+      {ceilingPending && (
+        <p className="mute note">El techo guardado cambia al reiniciar: ahora sigue en {formatBytes(snapshot!.sharedRamCapacity)}.</p>
+      )}
 
-      <h2 className="sp">Reparto</h2>
-      <div className="devlist">
-        <label className="dev">
-          <Icon name="stack" size={16} />
-          <div className="dinfo">
-            <span>Modo</span>
-            <small>{mode.hint}</small>
+      {advanced ? (
+        <>
+          <h2 className="sp">Reparto</h2>
+          <div className="devlist">
+            <label className="dev">
+              <Icon name="stack" size={16} />
+              <div className="dinfo">
+                <span>Modo</span>
+                <small>{mode.hint}</small>
+              </div>
+              <select value={settings.memoryMode} onChange={e => onSave({ memoryMode: e.target.value as MemoryMode })} aria-label="Reparto de la memoria">
+                {memoryModes.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
+              </select>
+            </label>
           </div>
-          <select value={settings.memoryMode} onChange={e => onSave({ memoryMode: e.target.value as MemoryMode })} aria-label="Reparto de la memoria">
-            {memoryModes.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
-          </select>
-        </label>
-      </div>
 
-      <h2 className="sp">Por dispositivo</h2>
-      <div className="devlist">
-        {deviceRamRows.map(row => <RamRow key={row.key} row={row} settings={settings} onSave={onSave} />)}
-        <label className="dev">
-          <Icon name="stack" size={16} />
-          <div className="dinfo">
-            <span>Limitar uso de la RAM por dispositivo</span>
-            <small>Ningún dispositivo pasa de su RAM más la extra, ni a mitad de un fichero: el lector lo espera. Usa menos memoria, pero un dispositivo lento frena más a los rápidos</small>
+          <h2 className="sp">Por dispositivo</h2>
+          <div className="devlist">
+            {deviceRamRows.map(row => <RamRow key={row.key} row={row} settings={settings} onSave={onSave} />)}
+            <label className="dev">
+              <Icon name="stack" size={16} />
+              <div className="dinfo">
+                <span>Limitar uso de la RAM por dispositivo</span>
+                <small>Ningún dispositivo pasa de su RAM más la extra, ni a mitad de un fichero: el lector lo espera. Usa menos memoria, pero un dispositivo lento frena más a los rápidos</small>
+              </div>
+              <button className="switch" role="switch" aria-checked={settings.limitRam} aria-label="Limitar uso de la RAM"
+                onClick={e => { e.preventDefault(); onSave({ limitRam: !settings.limitRam }); }} />
+            </label>
           </div>
-          <button className="switch" role="switch" aria-checked={settings.limitRam} aria-label="Limitar uso de la RAM"
-            onClick={e => { e.preventDefault(); onSave({ limitRam: !settings.limitRam }); }} />
-        </label>
-      </div>
 
-      <h2 className="sp">Toda la copia</h2>
-      <div className="devlist">
-        {bounded ? (
-          <details className="adv">
-            <summary>Avanzado: techo de RAM de toda la copia ({formatBytes(settings.sharedRamMb * MB)})</summary>
-            <p className="mute note">{sharedRow.hint}. Se aplica al reiniciar.</p>
-            <div className="devlist">
-              <RamRow row={sharedRow} settings={settings} onSave={onSave} />
-            </div>
-          </details>
-        ) : (
-          <RamRow row={sharedRow} settings={settings} onSave={onSave} />
-        )}
-        <RamRow row={freeRamRow} settings={settings} onSave={onSave} />
-      </div>
+          <h2 className="sp">Toda la copia</h2>
+          <div className="devlist">
+            <RamRow row={sharedRow} settings={settings} onSave={onSave} />
+            <RamRow row={freeRamRow} settings={settings} onSave={onSave} />
+          </div>
+          <p className="mute note">El techo total se aplica al reiniciar; los topes por dispositivo, al momento. Al volver a Básico se aplican los valores recomendados.</p>
+        </>
+      ) : (
+        <>
+          <h2 className="sp">Valores recomendados</h2>
+          <div className="presetbox">
+            <span>Modo</span><b>{settings.memoryMode === 'bounded' ? 'Acotada' : 'Con adelantamiento'}</b>
+            <span>Techo</span><b>{ceiling}</b>
+            <span>Por dispositivo</span><b>{perDevice}</b>
+            <span>Reserva del sistema</span><b>{formatBytes(settings.freeRamGb * 1024 * MB)}</b>
+            <span>Limitar RAM</span><b>{settings.limitRam ? 'Sí' : 'No'}</b>
+          </div>
+          <p className="mute note">Básico aplica estos valores. Para cambiar el modo o cualquier tope, pasa a Avanzado.</p>
+        </>
+      )}
     </div>
   );
 }
@@ -255,7 +317,7 @@ const indexModes: { mode: IndexDepthMode; label: string; hint: string }[] = [
 
 function IndexTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
   return (
-    <div className="page" role="tabpanel">
+    <div className="page wide" role="tabpanel">
       <h2>Indexado</h2>
       <p className="mute">Cuánto recuerda el explorador de cada dispositivo. La profundidad se cuenta desde la carpeta que abres: «Dos niveles» guarda esa carpeta y un nivel más, estés donde estés. El índice va de fondo y nunca quita velocidad a la copia. En Dispositivos se puede ajustar uno a uno.</p>
       <div className="devlist">

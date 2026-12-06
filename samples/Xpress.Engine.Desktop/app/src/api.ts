@@ -30,10 +30,12 @@ export interface AppSettings {
   extraRamMb: number;
   /** RAM libre que nunca se ocupa, en GB (0–8). */
   freeRamGb: number;
-  /** Presupuesto total del reparto compartido, en MB (256–4096). Se aplica al reiniciar. */
+  /** Techo del reparto compartido (suma de todos los destinos), en MB. 0 = automático (RAM del sistema − reserva); manual hasta la RAM del equipo. Se aplica al reiniciar. */
   sharedRamMb: number;
   /** `bounded` acota al dispositivo lento (como el Copier); `throughput` deja adelantar a los rápidos. */
   memoryMode: 'bounded' | 'throughput';
+  /** Nivel de los ajustes de memoria: `basic` aplica el preset recomendado; `advanced` deja tocarlo todo. */
+  memoryPreset: 'basic' | 'advanced';
   /** Indexado por categoría: discos y red, memorias, celulares. */
   indexDisk: IndexDepthMode;
   indexMemory: IndexDepthMode;
@@ -210,6 +212,8 @@ export interface Snapshot {
   sharedRamCapacity: number;
   /** Búferes libres guardados en el pool (memoria que el engine puede devolver). */
   sharedRamRetained: number;
+  /** El techo compartido es automático (RAM del sistema − reserva), no un valor fijado. */
+  sharedRamAuto?: boolean;
   /** Modo del lector compartido. */
   memoryMode: 'bounded' | 'throughput';
   /** Memoria real del proceso (lo que ve el sistema), no la contabilidad del engine. */
@@ -237,6 +241,7 @@ export interface EngineMemoryView {
   sharedRamInUse: number;
   sharedRamCapacity: number;
   sharedRamRetained: number;
+  sharedRamAuto?: boolean;
   process: ProcessMemoryView;
 }
 

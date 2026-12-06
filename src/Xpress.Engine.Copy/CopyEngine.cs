@@ -44,7 +44,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     private CopyEngine(EngineOptions options)
     {
-        var sharedRam = options.SharedRam ?? 1.GB();
+        var sharedRam = options.SharedRam ?? AutoSharedRam(options.SharedChunk, options.KeepFreeRam);
         if (sharedRam <= 0) throw new ArgumentException("SharedRam debe ser mayor que 0.", nameof(options));
         if (options.SharedChunk <= 0 || options.SharedChunk > int.MaxValue / 2)
             throw new ArgumentException("SharedChunk está fuera de rango.", nameof(options));
@@ -69,6 +69,17 @@ public sealed partial class CopyEngine : IAsyncDisposable
         _planner = SuperviseAsync("planificador", RunPlannerAsync, _shutdown.Token);
         _history = options.HistoryDir is { Length: > 0 } dir ? new HistoryWriter(dir) : null;
         _watch = SuperviseAsync("reconexión", RunReconnectWatchAsync, _shutdown.Token);
+    }
+
+    /// <summary>
+    /// Techo automático: toda la RAM que ve el runtime menos la reserva del sistema. No se reserva
+    /// de golpe; solo acota lo que el presupuesto compartido puede llegar a usar.
+    /// </summary>
+    private static long AutoSharedRam(long chunk, long keepFree)
+    {
+        var total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        if (total <= 0) total = 1.GB();
+        return Math.Max(chunk, total - keepFree);
     }
 
     /// <summary>Crea un engine. Sin argumentos, usa los valores por defecto.</summary>
@@ -399,7 +410,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Solo para tests: se llama antes de escribir cada bloque compartido (para frenar un destino).</summary>
     internal Func<Target, int, Task>? TestBeforeWrite { get; set; }
 
-    /// <summary>RAM compartida efectiva (la configurada al crear el engine).</summary>
+    /// <summary>RAM compartida efectiva (la configurada al crear el engine, o la automática).</summary>
     public long SharedRam => SharedBudget.Capacity;
 
     /// <summary>«Limitar RAM» (ver <see cref="EngineOptions.LimitRam"/>). Se puede cambiar en marcha.</summary>

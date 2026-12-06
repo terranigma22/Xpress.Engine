@@ -33,10 +33,15 @@ Es la disciplina del Copier de la suite, aplicada al motor:
   - si el fichero cabe en la RAM libre (`disponible − KeepFreeRam`) y `LimitRam` está apagado →
     el fichero entero (`ceil(file.Length / SharedChunk)`);
   - si no cabe, o `LimitRam` está activo → `ceil((ProcessRam + ExtraRam) / SharedChunk)`.
-  - nunca más de lo que cabe en el presupuesto total (`SharedRam / SharedChunk`).
-- El lector **espera** en la cola del destino más lleno (`await WriteAsync`). Un destino lento
-  frena a los demás destinos **de ese fichero**, igual que el Copier.
-- La RAM es predecible; el disco compartido más lento marca el ritmo.
+  - nunca más de lo que cabe en el presupuesto total (`SharedRam / SharedChunk`), que por defecto
+    es toda la RAM que puede usar la copia.
+- Si el fichero **cabe** en la RAM libre y `LimitRam` está apagado, se encola entero y el lector
+  sigue con el siguiente fichero sin esperar a ese destino.
+- Si **no cabe**, o `LimitRam` está activo, la cola es `ProcessRam + ExtraRam` y el lector
+  **espera** en el carril del destino más lleno (`await WriteAsync`). Un destino lento frena a los
+  demás destinos **de ese fichero**, igual que el Copier.
+- La RAM es predecible; el disco compartido más lento marca el ritmo cuando un fichero no cabe
+  entero.
 
 ### `MemoryMode.Throughput`
 
@@ -56,7 +61,7 @@ Todo es configuración; ningún valor va escrito a mano en el motor.
 
 | Ajuste | Qué es | Defecto | Rango |
 |---|---|---|---|
-| `SharedRam` / `SharedRamMb` | Presupuesto total del reparto compartido | 1024 MB | 256–4096 MB |
+| `SharedRam` / `SharedRamMb` | Presupuesto total del reparto compartido (`null`/`0` = automático) | Automático: RAM total − `KeepFreeRam` | 0 (auto) – RAM del sistema |
 | `ProcessRam` / `ProcessRamMb` | RAM por destino para aceptar otro fichero | 512 MB | 256–4096 MB |
 | `ExtraRam` / `ExtraRamMb` | Margen extra para sumarse a una lectura | 256 MB | 0–1024 MB |
 | `KeepFreeRam` / `FreeRamGb` | RAM del sistema que la copia nunca ocupa | 1 GB | 0–8 GB |
@@ -65,6 +70,24 @@ Todo es configuración; ningún valor va escrito a mano en el motor.
 
 `SharedRam` se fija al crear el engine (el presupuesto no cambia de tamaño en caliente). El resto
 se puede cambiar en marcha, como en el Copier.
+
+`SharedRam` es un techo sobre la suma de todos los destinos: el presupuesto es uno solo y los
+destinos rentan de él. **Por defecto es automático**: toda la RAM que ve el runtime menos
+`KeepFreeRam`. No se reserva de golpe; solo acota lo que la copia puede llegar a usar. Así un
+equipo con mucha RAM no queda limitado a una cifra fija, y uno pequeño sigue protegido por
+`KeepFreeRam`.
+
+En `Bounded` los topes por dispositivo son los que de verdad mandan; el techo automático solo evita
+pasarse de la RAM física. En `Throughput`, donde las colas no tienen tope, el techo automático es la
+red de seguridad. También se puede fijar a mano un valor menor (o mayor, hasta la RAM del equipo)
+para limitar el pico; el antiguo máximo de 4 GB ya no existe.
+
+### Básico y Avanzado
+
+La app expone dos niveles. **Básico** es un preset real y el valor por defecto: `Acotada`, techo
+automático, 512 MB por dispositivo, 0 MB extra, 1 GB de reserva y `LimitRam` apagado. En Básico el
+servidor fuerza esos valores: no puede quedar ningún ajuste oculto distinto. **Avanzado** deja tocar
+todos los topes. El nivel se guarda en `MemoryPreset`.
 
 ## Ciclo de vida de la memoria
 
@@ -94,7 +117,7 @@ Así quien embebe el motor puede ver la verdad sin depender de una interfaz.
 
 - **Tests automáticos del motor:** cola acotada en `Bounded` (un destino lento no pasa de su cuota),
   `Throughput` conserva el adelantamiento, reutilización de trozos finales y pequeños, devolución de
-  RAM con un destino aún copiando, y `SharedRam` por defecto.
+  RAM con un destino aún copiando, y `SharedRam` automático por defecto.
 - **En vivo:** Windows y macOS con `XPRESS_DEMO_MBPS` / `XPRESS_DEMO_READ_MBPS`, midiendo el
   proceso real (Administrador de tareas / `ps`), no solo la cifra del engine.
 

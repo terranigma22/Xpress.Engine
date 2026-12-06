@@ -66,7 +66,27 @@ export function Tooltip() {
   return (
     <div ref={box} className="tooltip" role="tooltip"
       style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999, opacity: pos ? 1 : 0 }}>
-      {tip.text}
+      <TipBody text={tip.text} />
+    </div>
+  );
+}
+
+/**
+ * Un tooltip normal es texto. Si alguna línea trae `Etiqueta\tValor`, se pinta como tabla de dos
+ * columnas alineadas; las líneas sin tabulador son cabeceras. Así los tooltips con muchos datos
+ * (el RAM meter) se leen de un vistazo sin tocar el resto.
+ */
+function TipBody({ text }: { text: string }) {
+  const lines = text.split('\n');
+  if (!lines.some(line => line.includes('\t'))) return <>{text}</>;
+  return (
+    <div className="tipgrid">
+      {lines.map((line, i) => {
+        const tab = line.indexOf('\t');
+        return tab < 0
+          ? <div className="tiphead" key={i}>{line}</div>
+          : <div className="tiprow" key={i}><span>{line.slice(0, tab)}</span><b>{line.slice(tab + 1)}</b></div>;
+      })}
     </div>
   );
 }

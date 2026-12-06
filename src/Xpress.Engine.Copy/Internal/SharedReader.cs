@@ -9,9 +9,11 @@ namespace Xpress.Engine.Copy.Internal;
 /// vivos para el mismo volumen. No es un dispositivo: es trabajo en curso.
 ///
 /// <para><b>Según <see cref="MemoryMode"/>.</b> En <see cref="MemoryMode.Bounded"/> cada destino
-/// tiene una cola acotada por fichero y el lector espera al más lento (como el Copier): la RAM es
-/// predecible. En <see cref="MemoryMode.Throughput"/> la cola no tiene tope y el lector no espera a
-/// nadie: los rápidos se adelantan y solo limita la RAM compartida.</para>
+/// tiene una cola acotada por fichero. Si el fichero cabe en la RAM libre y no se limita la RAM, se
+/// encola entero y el lector sigue sin esperar; si no, la cola baja a
+/// <c>ProcessRam + ExtraRam</c> y el lector espera al destino más lento de ese fichero (como el
+/// Copier): la RAM es predecible. En <see cref="MemoryMode.Throughput"/> la cola no tiene tope y el
+/// lector no espera a nadie: los rápidos se adelantan y solo limita la RAM compartida.</para>
 /// </summary>
 internal sealed class SharedReader
 {

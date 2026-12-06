@@ -344,7 +344,7 @@ public sealed class CopyTests
     public void Defaults_match_the_design()
     {
         var engine = new EngineOptions();
-        Assert.Equal(1.GB(), engine.SharedRam);               // presupuesto explícito, no medido
+        Assert.Null(engine.SharedRam);                        // automático: RAM total − reserva
         Assert.Equal(MemoryMode.Bounded, engine.MemoryMode);  // como el Copier: cola acotada
         Assert.Equal(1.GB(), engine.KeepFreeRam);
 

@@ -24,7 +24,7 @@ export function StructureButtons({ settings, onChange }: {
   }, [open]);
 
   if (!settings) return null;
-  const summary = structureCategories.map(c => `${c.label}: ${structureOf(settings[c.key]).label}`).join('\n');
+  const summary = structureCategories.map(c => `${c.label}\t${structureOf(settings[c.key]).label}`).join('\n');
 
   return (
     <div className="ssel" ref={root}>

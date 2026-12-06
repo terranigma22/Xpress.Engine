@@ -125,7 +125,7 @@ button.chip:hover{border-color:var(--accent)}
 .ring circle:last-child{transition:stroke-dashoffset .3s linear}
 .nowfile{display:inline-flex;align-items:center;flex:none}
 /* Hueco fijo delante de cada barra (con o sin círculo): ni la barra ni la fila cambian de tamaño. */
-.nowslot{flex:none;width:34px;height:14px;display:inline-flex;align-items:center;justify-content:flex-end;gap:3px;overflow:hidden}
+.nowslot{flex:none;width:48px;height:14px;display:inline-flex;align-items:center;justify-content:flex-end;gap:3px;overflow:hidden}
 .queued{flex:none;font-size:10px;line-height:1;color:var(--mute);font-variant-numeric:tabular-nums}
 .tline{display:flex;align-items:center;gap:6px;height:14px}
 .tline .track{flex:1}
@@ -142,7 +142,7 @@ button.chip:hover{border-color:var(--accent)}
 .now.acc{color:var(--accent);font-weight:600}
 
 /* vista detallada: dos líneas */
-.drow{display:grid;grid-template-columns:22px minmax(0,1fr) clamp(170px,30vw,280px);gap:0 10px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line)}
+.drow{display:grid;grid-template-columns:22px minmax(0,1fr) clamp(210px,32vw,340px);gap:0 10px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line)}
 
 .dicon{display:grid;place-items:center}
 .dmain{min-width:0;overflow:hidden}
@@ -153,12 +153,15 @@ button.chip:hover{border-color:var(--accent)}
 .l1 > .name,.l1 > .mute,.l2 > .now{flex:0 1 auto;min-width:0}
 .l2 .pct{font-weight:600}
 .dside{min-width:0}
-.nums{display:flex;justify-content:flex-end;height:16px;line-height:16px;gap:clamp(4px,1.2vw,12px);overflow:hidden;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap;margin-bottom:4px}
+.nums{display:flex;justify-content:flex-end;height:16px;line-height:16px;gap:clamp(4px,0.9vw,10px);overflow:hidden;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap;margin-bottom:4px}
 .nums b{color:var(--ink);font-weight:600;width:34px;text-align:right}
+.nums .speed{flex:none}
+/* Estado del lector: pill de ancho fijo (siglas + color); el texto completo va en el tooltip. */
+.rstate{flex:none;min-width:30px;height:16px;padding:0 5px;border-radius:999px;display:inline-grid;place-items:center;font-size:9px;font-weight:700;letter-spacing:.03em;line-height:1;background:color-mix(in srgb,currentColor 14%,transparent)}
 
 /* vista compacta: una línea */
 .clist .c-ram{width:44px}.clist td.cram .ring{margin:0 auto}
-.clist .c-now{width:52px}.clist .c-prog{width:clamp(64px,10vw,110px)}.clist .c-speed{width:clamp(70px,9vw,84px)}.clist .c-eta{width:62px}.clist .c-files{width:clamp(62px,7vw,72px)}
+.clist .c-now{width:64px}.clist .c-prog{width:clamp(64px,10vw,110px)}.clist .c-speed{width:clamp(70px,9vw,84px)}.clist .c-eta{width:62px}.clist .c-files{width:clamp(62px,7vw,72px)}
 .clist{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
 .clist th{position:sticky;top:0;z-index:1;background:var(--win);text-align:left;font-size:11px;font-weight:500;color:var(--mute);padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 .clist td{padding:0 8px;height:28px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}
@@ -166,7 +169,7 @@ button.chip:hover{border-color:var(--accent)}
 .clist td:first-child,.clist th:first-child{padding-left:12px}.clist td:last-child,.clist th:last-child{padding-right:16px}
 .cname{display:flex;align-items:center;gap:7px;min-width:0}
 .cname .name{flex:none;max-width:55%}
-.clist td.cnow,.clist th.cnow{text-align:right}
+.clist td.cnow,.clist th.cnow{text-align:right;padding-left:4px;padding-right:4px}
 .cnow .nowslot{display:inline-flex;align-items:center;justify-content:flex-end;gap:3px;vertical-align:middle}
 .pbar{position:relative;height:16px;border-radius:4px;background:color-mix(in srgb,var(--ink) 9%,transparent);overflow:hidden}
 .pbar i{position:absolute;inset:0 auto 0 0;border-radius:4px;transition:width .35s linear}
@@ -254,12 +257,14 @@ button.chip:hover{border-color:var(--accent)}
 .ib.only.on{background:var(--accent-soft);color:var(--accent)}
 .page h2.sp{margin-top:18px}
 .page .note{margin-top:8px;font-size:11px}
-/* Ajustes avanzados plegados: no compiten con los que se tocan a diario. */
-.adv{margin-top:6px;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
-.adv summary{cursor:pointer;color:var(--mute);font-size:12px;font-weight:600}
-.adv[open] summary{margin-bottom:2px}
-.adv .note{margin-top:0}
-.adv .dev:last-child{border-bottom:0}
+.ramhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
+.ramhead h2{margin:0}
+.segmini{display:inline-flex;gap:2px;padding:2px;border-radius:7px;background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.segmini .chip{height:22px;padding:0 9px;border:0;border-radius:5px;background:transparent;font-size:11px;cursor:pointer}
+.segmini .chip.on{background:var(--accent);border-color:transparent;color:#fff}
+.presetbox{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--ink) 4%,transparent);font-size:12px}
+.presetbox span{color:var(--mute)}
+.presetbox b{font-weight:600;font-variant-numeric:tabular-nums}
 .dev select,.txtin{font:inherit;font-size:12px;border:1px solid var(--line-2);border-radius:6px;background:var(--win);color:var(--ink);padding:3px 6px;flex:none}
 .txtin{width:150px;user-select:text}
 
@@ -267,6 +272,9 @@ button.chip:hover{border-color:var(--accent)}
 .actions{border-top:1px solid var(--line);background:var(--side)}
 .overall{height:6px;background:color-mix(in srgb,var(--ink) 8%,transparent)}
 .overall i{display:block;height:100%;background:var(--accent);transition:width .4s linear}
+/* El pie parte la barra general en dos: RAM del sistema (izquierda) y techo de la copia (derecha). */
+.meters{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.meters .overall{background:color-mix(in srgb,var(--ink) 13%,transparent)}
 .arow{display:flex;align-items:center;gap:4px;padding:5px 8px;min-width:0;overflow-x:clip}
 .arow .folder{height:34px;padding:0 10px;border-radius:8px}
 .arow .folder .ic{width:19px;height:19px}
@@ -336,6 +344,13 @@ button.folder:hover{border-color:var(--accent)}
 /* tooltip flotante único (Tooltip.tsx): encima de todo, nunca recortado */
 .tooltip{position:fixed;z-index:100;pointer-events:none;background:var(--ink);color:var(--win);font-size:11px;font-weight:500;line-height:1.45;
   padding:5px 8px;border-radius:5px;white-space:pre-line;max-width:320px;transition:opacity .1s}
+/* Tooltip con filas: etiqueta a la izquierda, valor alineado a la derecha (RAM meter). */
+.tooltip .tipgrid{display:grid;grid-template-columns:auto auto;column-gap:16px;row-gap:2px;white-space:normal}
+.tooltip .tiphead{grid-column:1 / -1;font-weight:700}
+.tooltip .tiphead:not(:first-child){margin-top:6px}
+.tooltip .tiprow{display:contents}
+.tooltip .tiprow span{opacity:.72}
+.tooltip .tiprow b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .link{color:var(--accent);font-weight:600}
 
 /* Hoy: la tabla de Destinos, con los ficheros de cada dispositivo debajo */

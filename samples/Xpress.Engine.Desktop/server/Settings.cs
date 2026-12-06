@@ -20,6 +20,7 @@ public sealed record SettingsRequest(
     int? FreeRamGb,
     int? SharedRamMb,
     string? MemoryMode,
+    string? MemoryPreset,
     string? IndexDisk,
     string? IndexMemory,
     string? IndexCell);
@@ -37,6 +38,14 @@ public sealed class Settings
 
     /// <summary>Cómo reparte la memoria el lector compartido: acotada (Copier) o con adelantamiento.</summary>
     public static readonly string[] MemoryModes = ["bounded", "throughput"];
+
+    /// <summary>Nivel de los ajustes de memoria: Básico aplica un preset; Avanzado deja tocarlo todo.</summary>
+    public static readonly string[] MemoryPresets = ["basic", "advanced"];
+
+    // Valores del preset Básico, en un solo sitio.
+    public const int BasicProcessRamMb = 512;
+    public const int BasicExtraRamMb = 0;
+    public const int BasicFreeRamGb = 1;
 
     private readonly Lock _sync = new();
 
@@ -60,14 +69,53 @@ public sealed class Settings
     public int ProcessRamMb { get; set; } = 512;
     public int ExtraRamMb { get; set; } = 256;
     public int FreeRamGb { get; set; } = 1;
-    // Presupuesto total del reparto compartido (256–4096 MB). Se fija al crear el engine: cambiarlo
-    // requiere reiniciar. `Bounded` (Copier) por defecto; `Throughput` deja adelantar a los rápidos.
-    public int SharedRamMb { get; set; } = 1024;
+    // Techo del reparto compartido: uno solo para todos los destinos (suma). 0 = automático:
+    // RAM total del sistema menos FreeRamGb. Un valor manual manda y puede llegar a la RAM del
+    // equipo (sin el antiguo tope de 4 GB). Se fija al crear el engine: cambiarlo requiere reiniciar.
+    // `Bounded` (Copier) por defecto; `Throughput` deja adelantar a los rápidos.
+    public int SharedRamMb { get; set; } = 0;
     public string MemoryMode { get; set; } = "bounded";
+    // «Básico» es un preset real, no solo una vista: con este nivel mandan los valores de fábrica.
+    public string MemoryPreset { get; set; } = "basic";
+
+    /// <summary>Deja los ajustes de memoria en el preset Básico.</summary>
+    private void ApplyBasicMemory()
+    {
+        MemoryMode = "bounded";
+        SharedRamMb = 0;
+        ProcessRamMb = BasicProcessRamMb;
+        ExtraRamMb = BasicExtraRamMb;
+        FreeRamGb = BasicFreeRamGb;
+        LimitRam = false;
+    }
 
     /// <summary>Modo de memoria del motor a partir del ajuste guardado. Desconocido ⇒ Bounded.</summary>
     public static Xpress.Engine.Copy.MemoryMode ToMemoryMode(string? mode) =>
         mode == "throughput" ? Xpress.Engine.Copy.MemoryMode.Throughput : Xpress.Engine.Copy.MemoryMode.Bounded;
+
+    /// <summary>
+    /// Techo compartido efectivo en bytes. <c>0</c> es automático: la RAM total que ve el runtime
+    /// menos la reserva del sistema. No se reserva de golpe; solo acota lo que puede llegar a usarse.
+    /// </summary>
+    public long SharedRamBytes()
+    {
+        const long mb = 1024 * 1024;
+        if (SharedRamMb > 0) return SharedRamMb * mb;
+        var total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        if (total <= 0) total = 1024 * mb;
+        return Math.Max(7 * mb, total - FreeRamGb * 1024L * mb);
+    }
+
+    /// <summary>Mayor techo manual admitido: la RAM del equipo (con un mínimo de 4 GB).</summary>
+    public static int MaxSharedRamMb
+    {
+        get
+        {
+            var total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+            var mb = total > 0 ? total / (1024 * 1024) : 4096;
+            return (int)Math.Clamp(mb, 4096, 1_048_576);
+        }
+    }
 
     // Indexado por categoría, como la estructura: por defecto solo la raíz (el primer nivel visible).
     // Recorrer todo el dispositivo es una decisión manual.
@@ -206,6 +254,19 @@ public sealed class Settings
                 var loaded = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings();
                 // La carpeta por defecto era «Xpress_Suite»: quien la tenía sin cambiar pasa a la nueva.
                 if (loaded.CustomFolder == "Xpress_Suite") loaded.CustomFolder = "Xpress_Copy";
+                // «Básico» es un preset: el fichero no puede quedar con valores finos distintos.
+                if (!MemoryPresets.Contains(loaded.MemoryPreset)) loaded.MemoryPreset = "basic";
+                if (loaded.MemoryPreset == "basic")
+                {
+                    var changed = loaded.LimitRam
+                        || loaded.ProcessRamMb != BasicProcessRamMb
+                        || loaded.ExtraRamMb != BasicExtraRamMb
+                        || loaded.FreeRamGb != BasicFreeRamGb
+                        || loaded.SharedRamMb != 0
+                        || loaded.MemoryMode != "bounded";
+                    loaded.ApplyBasicMemory();
+                    if (changed) loaded.Save();
+                }
                 return loaded;
             }
         }
@@ -238,7 +299,7 @@ public sealed class Settings
             {
                 DiskStructure, MemoryStructure, CellStructure, CustomFolder, AddDateToCustomFolder, CustomFolderToday = CustomFolderName(),
                 UnbufferedInternal, UnbufferedNetwork, UnbufferedExternal, UnbufferedMemory, LimitRam, ProcessRamMb, ExtraRamMb, FreeRamGb,
-                SharedRamMb, MemoryMode, IndexDisk, IndexMemory, IndexCell,
+                SharedRamMb, MemoryMode, MemoryPreset, IndexDisk, IndexMemory, IndexCell,
             };
     }
 
@@ -264,6 +325,8 @@ public sealed class Settings
             if (mode is not null && !IndexModes.Contains(mode)) return $"Modo de indexado desconocido: {mode}";
         if (r.MemoryMode is not null && !MemoryModes.Contains(r.MemoryMode))
             return $"Modo de memoria desconocido: {r.MemoryMode}";
+        if (r.MemoryPreset is not null && !MemoryPresets.Contains(r.MemoryPreset))
+            return $"Nivel de memoria desconocido: {r.MemoryPreset}";
         if (r.CustomFolder is { } custom)
         {
             try { _ = Structure.Custom(custom); }
@@ -285,11 +348,14 @@ public sealed class Settings
             if (r.ProcessRamMb is { } pm) ProcessRamMb = Math.Clamp(pm, 256, 4096);
             if (r.ExtraRamMb is { } em) ExtraRamMb = Math.Clamp(em, 0, 1024);
             if (r.FreeRamGb is { } fg) FreeRamGb = Math.Clamp(fg, 0, 8);
-            if (r.SharedRamMb is { } sr) SharedRamMb = Math.Clamp(sr, 256, 4096);
+            if (r.SharedRamMb is { } sr) SharedRamMb = Math.Clamp(sr, 0, MaxSharedRamMb);
             if (r.MemoryMode is not null) MemoryMode = r.MemoryMode;
+            if (r.MemoryPreset is not null) MemoryPreset = r.MemoryPreset;
             if (r.IndexDisk is not null) IndexDisk = NormalizeIndex(r.IndexDisk);
             if (r.IndexMemory is not null) IndexMemory = NormalizeIndex(r.IndexMemory);
             if (r.IndexCell is not null) IndexCell = NormalizeIndex(r.IndexCell);
+            // El preset manda: en Básico no puede quedar ningún valor fino distinto.
+            if (MemoryPreset == "basic") ApplyBasicMemory();
             Save();
         }
         return null;

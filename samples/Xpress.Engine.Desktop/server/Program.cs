@@ -54,7 +54,7 @@ builder.Services.AddSingleton(sp =>
         JournalPath = sessions.JournalPath,
         HistoryDir = historyDir,
         // El presupuesto total se fija al crear el engine: cambiarlo requiere reiniciar.
-        SharedRam = settings.SharedRamMb * 1024L * 1024,
+        SharedRam = settings.SharedRamBytes(),
         MemoryMode = Settings.ToMemoryMode(settings.MemoryMode),
     });
 });
@@ -150,6 +150,7 @@ app.MapGet("/api/health", () =>
             sharedRamInUse = snapshot.SharedRamInUse,
             sharedRamCapacity = snapshot.SharedRamCapacity,
             sharedRamRetained = snapshot.SharedRamRetained,
+            sharedRamAuto = settings.SharedRamMb == 0,
             process = new
             {
                 workingSet = memory.WorkingSet,
@@ -744,6 +745,8 @@ app.MapGet("/api/snapshot", () =>
         snapshot.SharedRamCapacity,
         // Búferes libres guardados en el pool y modo de memoria del lector compartido.
         snapshot.SharedRamRetained,
+        // Techo automático (RAM del sistema − reserva) o fijado a mano.
+        sharedRamAuto = settings.SharedRamMb == 0,
         memoryMode = engine.MemoryMode == MemoryMode.Bounded ? "bounded" : "throughput",
         process = new
         {

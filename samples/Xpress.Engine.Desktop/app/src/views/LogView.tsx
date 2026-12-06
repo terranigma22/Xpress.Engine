@@ -31,7 +31,7 @@ export function LogView({ feed, sessions, onSessionsChange, fail }: {
   const count = (k: (typeof kinds)[number]) => (k.levels ? feed.filter(f => k.levels!.includes(f.level)).length : feed.length);
 
   return (
-    <div className="page">
+    <div className="page wide">
       <SavedSessions sessions={sessions} onChange={onSessionsChange} fail={fail} />
       <div className={`loghead${sessions.length > 0 ? ' sp' : ''}`}>
         <h2>Registro</h2>

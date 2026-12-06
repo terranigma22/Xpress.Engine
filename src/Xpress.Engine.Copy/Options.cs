@@ -21,9 +21,11 @@ public enum MemoryMode
     Throughput,
 
     /// <summary>
-    /// Como el Copier: cada destino tiene una cola acotada por fichero (el fichero entero si cabe
-    /// en la RAM libre; si no, <see cref="EngineOptions.ProcessRam"/> + <see cref="EngineOptions.ExtraRam"/>)
-    /// y el lector espera al más lento. La RAM es predecible. Es el modo por defecto.
+    /// Como el Copier: cada destino tiene una cola acotada por fichero. Si el fichero cabe en la RAM
+    /// libre (y <see cref="EngineOptions.LimitRam"/> está apagado) se encola entero y el lector no
+    /// espera a ese destino; si no cabe, o se limita la RAM, la cola es
+    /// <see cref="EngineOptions.ProcessRam"/> + <see cref="EngineOptions.ExtraRam"/> y el lector se
+    /// para en el destino más lento de ese fichero. La RAM es predecible. Es el modo por defecto.
     /// </summary>
     Bounded,
 }
@@ -33,10 +35,11 @@ public sealed record EngineOptions
 {
     /// <summary>
     /// RAM para el reparto compartido (todos los orígenes): los bloques leídos que esperan a que
-    /// cada destino los escriba. Es un techo explícito, no una medición: por defecto 1 GB. Se fija
+    /// cada destino los escriba. Es un techo explícito, no una medición. <c>null</c> (por defecto)
+    /// significa automático: la RAM total que ve el runtime menos <see cref="KeepFreeRam"/>. Se fija
     /// al crear el engine; para cambiarlo hay que crear otro.
     /// </summary>
-    public long? SharedRam { get; init; } = 1.GB();
+    public long? SharedRam { get; init; }
 
     /// <summary>
     /// Qué hace el lector con un destino lento a mitad de fichero (<see cref="MemoryMode"/>). Por
@@ -124,10 +127,12 @@ public sealed record EngineOptions
     public bool CopyEmptyFiles { get; init; }
 
     /// <summary>
-    /// «Limitar RAM», como la opción global del Copier. Desactivada (por defecto), un destino puede
-    /// pasarse de su tope a mitad de un fichero mientras quede RAM compartida: el lector no se para
-    /// por él. Activada, ningún destino pasa nunca de <see cref="ProcessRam"/> + <see cref="ExtraRam"/>: el lector
-    /// espera a los destinos a los que está tirando. Gasta menos RAM, pero el lento frena más.
+    /// «Limitar RAM», como la opción global del Copier. Desactivada (por defecto), un fichero que
+    /// cabe en la RAM libre se encola entero y el lector no se para por el destino; si no cabe, la
+    /// cola ya se acota a <see cref="ProcessRam"/> + <see cref="ExtraRam"/>. Activada, ese tope es
+    /// duro también a mitad de fichero: ningún destino pasa nunca de
+    /// <see cref="ProcessRam"/> + <see cref="ExtraRam"/> y el lector espera a los destinos a los que
+    /// está tirando. Gasta menos RAM, pero el lento frena más.
     /// </summary>
     public bool LimitRam { get; init; }
 

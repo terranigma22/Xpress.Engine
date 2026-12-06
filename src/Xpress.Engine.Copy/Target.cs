@@ -309,7 +309,8 @@ public sealed class Target
     /// Bytes compartidos que este destino tiene esperando a ser escritos. Con su tope
     /// (<see cref="CopyEngine.SharedRamOf"/>) decide si el lector le da el siguiente fichero ya o
     /// después. En <see cref="MemoryMode.Throughput"/> un destino lento no frena a los rápidos; en
-    /// <see cref="MemoryMode.Bounded"/> el lector espera al más lento, como el Copier. Con Interlocked.
+    /// <see cref="MemoryMode.Bounded"/> el lector espera al más lento solo cuando el fichero no cabe
+    /// entero en la RAM libre o se limita la RAM, como el Copier. Con Interlocked.
     /// </summary>
     private long _sharedQueued;
     internal long SharedQueued => Interlocked.Read(ref _sharedQueued);
