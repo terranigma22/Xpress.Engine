@@ -32,9 +32,19 @@ public sealed partial class CopyEngine : IAsyncDisposable
     private long _jobIds;
     private int _targetIds;
 
+    // Salud: un fallo de un servicio de fondo se apunta y se borra en cuanto vuelve a responder.
+    private readonly Lock _healthSync = new();
+    private readonly Dictionary<string, string> _faults = new(StringComparer.Ordinal);
+    private int _faultCount;
+    private DateTime _healthSinceUtc = DateTime.UtcNow;
+    // Destinos cuya sonda se colgó: no se vuelven a sondear hasta que pase este tiempo.
+    private readonly Dictionary<Target, DateTime> _probeBackoff = [];
+    // Última devolución de RAM mientras había trabajo (cada 5 s como máximo).
+    private DateTime _lastMaintenanceUtc = DateTime.UtcNow;
+
     private CopyEngine(EngineOptions options)
     {
-        var sharedRam = options.SharedRam ?? AdaptiveSharedRam(options);
+        var sharedRam = options.SharedRam ?? AutoSharedRam(options.SharedChunk, options.KeepFreeRam);
         if (sharedRam <= 0) throw new ArgumentException("SharedRam debe ser mayor que 0.", nameof(options));
         if (options.SharedChunk <= 0 || options.SharedChunk > int.MaxValue / 2)
             throw new ArgumentException("SharedChunk está fuera de rango.", nameof(options));
@@ -49,13 +59,27 @@ public sealed partial class CopyEngine : IAsyncDisposable
         Options = options;
         SharedBudget = new RamBudget(sharedRam, options.SharedChunk);
         LimitRam = options.LimitRam;
+        MemoryMode = options.MemoryMode;
         ProcessRam = options.ProcessRam;
         ExtraRam = options.ExtraRam;
         KeepFreeRam = options.KeepFreeRam;
-        _telemetry = RunTelemetryAsync(_shutdown.Token);
-        _planner = RunPlannerAsync(_shutdown.Token);
+        // Los servicios de fondo se supervisan: si uno falla, se registra y se reinicia; el engine
+        // sigue vivo y coherente. Un bucle nunca puede quedarse muerto en silencio.
+        _telemetry = SuperviseAsync("telemetría", RunTelemetryAsync, _shutdown.Token);
+        _planner = SuperviseAsync("planificador", RunPlannerAsync, _shutdown.Token);
         _history = options.HistoryDir is { Length: > 0 } dir ? new HistoryWriter(dir) : null;
-        _watch = RunReconnectWatchAsync(_shutdown.Token);
+        _watch = SuperviseAsync("reconexión", RunReconnectWatchAsync, _shutdown.Token);
+    }
+
+    /// <summary>
+    /// Techo automático: toda la RAM que ve el runtime menos la reserva del sistema. No se reserva
+    /// de golpe; solo acota lo que el presupuesto compartido puede llegar a usar.
+    /// </summary>
+    private static long AutoSharedRam(long chunk, long keepFree)
+    {
+        var total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        if (total <= 0) total = 1.GB();
+        return Math.Max(chunk, total - keepFree);
     }
 
     /// <summary>Crea un engine. Sin argumentos, usa los valores por defecto.</summary>
@@ -230,7 +254,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             if (!_targets.Contains(from)) throw new ArgumentException("El origen debe estar registrado en este engine.", nameof(from));
             var list = new Dictionary<string, string>(Planner.PathComparer);
-            foreach (var d in from.Delivered.Values) list[d.RelativePath] = d.SourcePath;
+            foreach (var d in from.Deliveries.All) list[d.RelativePath] = d.SourcePath;
             // Lo que tiene en cola o copiándose (lo cancelado y lo fallido ya no está aquí).
             foreach (var t in _transfers.Values.Where(t => t.Target == from)) list[RelativeOf(t)] = t.File.FullPath;
             items = [.. list.Select(e => (e.Value, e.Key))];
@@ -242,23 +266,32 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Foto del estado actual, para pintar una interfaz.</summary>
     public EngineSnapshot GetSnapshot()
     {
+        List<TargetSnapshot> targets;
+        List<DeviceIndex?> indexes;
+        List<ReaderSnapshot> readers;
+        long ramInUse, ramCapacity, ramRetained;
+        bool paused;
+        EngineHealthInfo health;
         lock (Sync)
         {
-            var targets = _targets.Select(t =>
+            indexes = new List<DeviceIndex?>(_targets.Count);
+            targets = _targets.Select(t =>
             {
-                var done = t.CompletedBytes + t.RunningBytes;
+                indexes.Add(t.Index);
+                var deliveries = t.Deliveries;
+                var done = deliveries.CompletedBytes + t.RunningBytes;
                 // Una recopia reemplaza al fichero ya entregado: no suma a lo entregado (no es una entrega
                 // nueva), pero en lo que se ve vuelve a estar por copiar. Copiar 6, borrarlos y volver a
                 // tirarlos se ve como una copia normal: de 0 a 6, no de 6 a 12.
                 var repeatWritten = t.Running.Where(r => r.Repeat).Sum(r => r.BytesWritten);
                 // Lo cancelado desde la última tirada sigue en el total: cancelar no se ve como «100 %».
-                var progressTotal = t.TotalBytes + t.CancelledRecentBytes;
+                var progressTotal = deliveries.TotalBytes + t.CancelledRecentBytes;
                 var progressDone = Math.Clamp(done - t.RepeatBytesOpen + repeatWritten, 0, progressTotal);
-                var remaining = Math.Max(0, t.TotalBytes - done) + Math.Max(0, t.RepeatBytesOpen - repeatWritten);
+                var remaining = Math.Max(0, deliveries.TotalBytes - done) + Math.Max(0, t.RepeatBytesOpen - repeatWritten);
                 // La ETA sale de la media, no de la instantánea: así no salta con la caché del sistema.
                 TimeSpan? eta = t.AverageSpeed > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.AverageSpeed) : null;
                 return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.IsConnected, t.Priority,
-                    done, t.TotalBytes, t.FilesDone, t.FilesTotal, t.FilesFailed, t.FilesSkipped,
+                    done, deliveries.TotalBytes, deliveries.FilesDone, deliveries.FilesTotal, t.FilesFailed, t.FilesSkipped,
                     t.AverageSpeed, t.CurrentSpeed, eta,
                     [.. t.Running.OrderBy(r => r.Id).Select(r => new RunningFile(r.Id, RelativeOf(r), r.BytesWritten, r.File.Length, r.Writing))],
                     t.FilesRecopied, t.WorkingTime, progressDone, progressTotal, t.RepeatsOpen,
@@ -272,11 +305,22 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 var files = pending.DistinctBy(t => t.File.FullPath, StringComparer.Ordinal).ToList();
                 return stats.Snapshot(files.Sum(t => t.File.Length), files.Count);
             }
-            List<ReaderSnapshot> readers = [
+            readers = [
                 .. _readers.Values.Select(r => WithPending(r.Stats, r.Pending)),
                 .. _targets.Where(t => t.Isolated is not null).Select(t => WithPending(t.Isolated!.Stats, t.Isolated!.Pending))];
-            return new EngineSnapshot(targets, SharedBudget.InUse, SharedBudget.Capacity, readers, IsPaused);
+
+            ramInUse = SharedBudget.InUse;
+            ramCapacity = SharedBudget.Capacity;
+            ramRetained = SharedBudget.Pool.RetainedBytes
+                + _targets.Sum(t => t.IsolatedBudget?.Pool.RetainedBytes ?? 0);
+            paused = IsPaused;
+            health = Health;
         }
+
+        // El estado del índice se lee fuera del candado: su lector de fondo también puede necesitarlo.
+        for (var i = 0; i < targets.Count; i++)
+            if (indexes[i] is { } index) targets[i] = targets[i] with { Index = index.State };
+        return new EngineSnapshot(targets, ramInUse, ramCapacity, readers, paused, health, ramRetained);
     }
 
     public async ValueTask DisposeAsync()
@@ -286,7 +330,14 @@ public sealed partial class CopyEngine : IAsyncDisposable
         SaveJournal(closing: true);
         await _shutdown.CancelAsync().ConfigureAwait(false);
         _plans.Writer.TryComplete();
-        lock (Sync) foreach (var target in _targets) StopDeviceWatch(target);
+        // El lector de fondo de cada índice se para con el engine; no queda nada abierto.
+        List<DeviceIndex> indexes;
+        lock (Sync)
+        {
+            indexes = [.. _targets.Select(t => t.Index).OfType<DeviceIndex>()];
+            foreach (var target in _targets) target.Index = null;
+        }
+        foreach (var index in indexes) index.Dispose();
 
         try { await _planner.ConfigureAwait(false); }
         catch (OperationCanceledException) { /* cierre normal */ }
@@ -359,11 +410,17 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Solo para tests: se llama antes de escribir cada bloque compartido (para frenar un destino).</summary>
     internal Func<Target, int, Task>? TestBeforeWrite { get; set; }
 
-    /// <summary>RAM compartida efectiva (la configurada o la adaptada a la RAM libre).</summary>
+    /// <summary>RAM compartida efectiva (la configurada al crear el engine, o la automática).</summary>
     public long SharedRam => SharedBudget.Capacity;
 
     /// <summary>«Limitar RAM» (ver <see cref="EngineOptions.LimitRam"/>). Se puede cambiar en marcha.</summary>
     public bool LimitRam { get; set; }
+
+    /// <summary>
+    /// Qué hace el lector con un destino lento a mitad de fichero (ver <see cref="EngineOptions.MemoryMode"/>).
+    /// Se puede cambiar en marcha; afecta a los ficheros que empiecen después.
+    /// </summary>
+    public MemoryMode MemoryMode { get; set; }
 
     /// <summary>«RAM por proceso» (ver <see cref="EngineOptions.ProcessRam"/>). Se puede cambiar en marcha.</summary>
     public long ProcessRam { get; set; }
@@ -382,27 +439,36 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Para pruebas: se llama antes de leer cada trozo del origen (ruta, tamaño), p. ej. para simular un disco lento.</summary>
     internal Func<string, int, Task>? TestBeforeRead { get; set; }
 
-    /// <summary>
-    /// RAM compartida por defecto, como el Copier: la mitad de la RAM libre menos la reserva, entre
-    /// 512 MB y 4 GB. Sin forma de medir la RAM libre, 1 GB.
-    /// </summary>
-    private static long AdaptiveSharedRam(EngineOptions options)
-    {
-        var free = options.MemoryProbe?.AvailableBytes();
-        if (free is not long available) return 1.GB();
-        return Math.Clamp((available - options.KeepFreeRam) / 2, 512.MB(), 4.GB());
-    }
-
-    /// <summary>Tope de RAM compartida de un destino (lo que puede tener esperando a ser escrito).</summary>
-    /// <summary>Hasta dónde puede estar un destino para sumarse a una lectura: su RAM por proceso más la extra, sin pasar de la mitad de la compartida.</summary>
-    internal long SharedRamWithExtraOf(Target target)
-    {
-        var cap = SharedRamOf(target);
-        return Math.Max(cap, Math.Min(cap + ExtraRam, SharedBudget.Capacity / 2));
-    }
-
+    /// <summary>Tope de RAM compartida de un destino: su <c>MaxRam</c> o la RAM por proceso configurada.</summary>
     internal long SharedRamOf(Target target) =>
-        Math.Max(Options.SharedChunk, (target.Config.Read as SharedRead)?.MaxRam ?? Math.Min(ProcessRam, SharedBudget.Capacity / 2));
+        Math.Max(Options.SharedChunk, (target.Config.Read as SharedRead)?.MaxRam ?? ProcessRam);
+
+    /// <summary>Hasta dónde puede estar un destino para sumarse a una lectura: su RAM por proceso más la extra.</summary>
+    internal long SharedRamWithExtraOf(Target target) =>
+        Math.Max(SharedRamOf(target), SharedRamOf(target) + ExtraRam);
+
+    /// <summary>
+    /// Bloques que caben en la cola de un destino para un fichero, según el modo. Devuelve 0 en
+    /// <see cref="MemoryMode.Throughput"/> (cola sin tope). En <see cref="MemoryMode.Bounded"/>:
+    /// el fichero entero si cabe en la RAM libre y no se limita; si no, ProcessRam + ExtraRam.
+    /// Nunca pasa de lo que cabe en el presupuesto compartido.
+    /// </summary>
+    internal int LaneCapacityChunks(SourceFile file, Target target)
+    {
+        if (MemoryMode != MemoryMode.Bounded) return 0;
+        var chunk = Options.SharedChunk;
+        var cap = !LimitRam && FitsInFreeRam(file.Length) ? file.Length : SharedRamWithExtraOf(target);
+        var budgetChunks = Math.Max(1, SharedBudget.Capacity / chunk);
+        var chunks = Math.Max(1, (cap + chunk - 1) / chunk);
+        return (int)Math.Min(int.MaxValue, Math.Min(chunks, budgetChunks));
+    }
+
+    /// <summary>Si el fichero cabe en la RAM libre que el engine puede ocupar (libre − reserva).</summary>
+    private bool FitsInFreeRam(long length)
+    {
+        if (Options.MemoryProbe?.AvailableBytes() is not long available) return false;
+        return length <= Math.Max(0, available - KeepFreeRam);
+    }
 
     // Fixed: ficheros con su ruta dentro del destino ya decidida (Clonar lista).
     private sealed record PlanRequest(CopyJob Job, IReadOnlyList<string> Paths, IReadOnlyList<(string Source, string Relative)>? Fixed = null);
@@ -429,7 +495,19 @@ public sealed partial class CopyEngine : IAsyncDisposable
         try
         {
             await foreach (var request in _plans.Reader.ReadAllAsync(ct).ConfigureAwait(false))
-                Plan(request);
+            {
+                // Un plan malo no puede llevarse por delante al planificador ni dejar el trabajo colgado.
+                try
+                {
+                    Plan(request);
+                    ReportClear("planificador");
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    ReportFault("planificador", e);
+                    PlanDropped(request.Job);
+                }
+            }
         }
         catch (OperationCanceledException) { /* cierre normal */ }
     }
@@ -496,7 +574,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     if (mode == CopyMode.Differences) continue;
                 }
                 var free = Planner.FreeSpace(target.Root);
-                var reserved = target.TotalBytes - target.CompletedBytes;
+                var reserved = target.Deliveries.TotalBytes - target.Deliveries.CompletedBytes;
                 // Cada destino con su estructura: el cliente puede dar una distinta a cada uno.
                 var structure = StructureFor(job.Options, target);
 
@@ -606,12 +684,18 @@ public sealed partial class CopyEngine : IAsyncDisposable
         foreach (var (from, to, length) in done.Moved ?? [])
         {
             placed.Add(to);
+            // Lo movido sigue contando, con su ruta nueva.
+            var oldRel = Rel(from);
+            var newRel = Rel(to);
+            target.Deliveries.Move(oldRel, newRel);
             target.FilesMoved++;
-            LogSync(target, HistoryEvent.Moved, Rel(to), Rel(from), length);
-            _hub.Publish(new FileMoved(job.Id, target.Id, Rel(from), Rel(to), length));
+            LogSync(target, HistoryEvent.Moved, newRel, oldRel, length);
+            _hub.Publish(new FileMoved(job.Id, target.Id, oldRel, newRel, length));
         }
         foreach (var (path, length) in done.Deleted ?? [])
         {
+            // Ya no está: deja de contar en el dispositivo.
+            target.Deliveries.Forget(Rel(path));
             target.FilesDeleted++;
             LogSync(target, HistoryEvent.Deleted, Rel(path), "", length);
             _hub.Publish(new FileDeleted(job.Id, target.Id, Rel(path), length));
@@ -728,22 +812,18 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             LeaveRunning(t);
             t.State = TransferState.Completed;
+            var deliveries = t.Target.Deliveries;
             if (t.Repeat)
             {
                 Count(t, -1);   // una recopia no es una entrega nueva: sale de lo abierto y no suma
                 t.Target.FilesRecopied++;
                 t.Target.RecopiedBytes += t.File.Length;
             }
-            else
-            {
-                t.Target.CompletedBytes += t.File.Length;
-                t.Target.FilesDone++;
-            }
+            else deliveries.Complete(t.File.Length);
             Deliver(t);
             t.Job.Open--;
-            var sample = t.Target.CompletedSample;
-            sample.Add((Path.GetRelativePath(t.Target.Root, t.DestinationPath), t.File.Length));
-            if (sample.Count > 20) sample.RemoveAt(0);
+            deliveries.Sample.Add((RelativeOf(t), t.File.Length));
+            deliveries.TrimSample();
             Forget(t);
             _journalDirty = true;
             LogHistory(t, HistoryEvent.Copied);
@@ -1026,13 +1106,163 @@ public sealed partial class CopyEngine : IAsyncDisposable
         }
     }
 
-    /// <summary>Sigue una tarea de fondo: el cierre del engine la espera.</summary>
+    /// <summary>Sigue una tarea de fondo: el cierre del engine la espera y su fallo se registra.</summary>
     private void Track(Task task)
     {
         lock (_markerTasks)
         {
             _markerTasks.RemoveAll(x => x.IsCompleted);
             _markerTasks.Add(task);
+        }
+        ObserveFault(task, "fondo");
+    }
+
+    /// <summary>Observa una tarea sin añadirla al cierre: si falla, queda registrado y no se pierde.</summary>
+    private void ObserveFault(Task task, string component)
+    {
+        _ = task.ContinueWith(
+            t =>
+            {
+                var error = t.Exception?.GetBaseException();
+                if (error is not null) ReportFault(component, error);
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    // ───────── salud y supervisión ─────────
+
+    /// <summary>Salud actual. Nunca lanza.</summary>
+    internal EngineHealthInfo Health
+    {
+        get
+        {
+            lock (_healthSync)
+            {
+                if (_shutdown.IsCancellationRequested)
+                    return new EngineHealthInfo(EngineHealth.Stopped, null, null, _faultCount, _healthSinceUtc);
+                if (_faults.Count == 0)
+                    return new EngineHealthInfo(EngineHealth.Healthy, null, null, _faultCount, _healthSinceUtc);
+                string? component = null, reason = null;
+                foreach (var fault in _faults) { component = fault.Key; reason = fault.Value; break; }
+                var state = DateTime.UtcNow - _healthSinceUtc < TimeSpan.FromSeconds(5)
+                    ? EngineHealth.Recovering
+                    : EngineHealth.Degraded;
+                return new EngineHealthInfo(state, component, reason, _faultCount, _healthSinceUtc);
+            }
+        }
+    }
+
+    /// <summary>Apunta un fallo de un servicio. No lanza y no toca la E/S.</summary>
+    private void ReportFault(string component, Exception error)
+    {
+        lock (_healthSync)
+        {
+            if (_faults.Count == 0) _healthSinceUtc = DateTime.UtcNow;
+            _faults[component] = error.GetBaseException().Message;
+            _faultCount++;
+        }
+    }
+
+    /// <summary>El servicio volvió a responder: se borra su fallo.</summary>
+    private void ReportClear(string component)
+    {
+        lock (_healthSync)
+        {
+            if (_faults.Remove(component) && _faults.Count == 0) _healthSinceUtc = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>
+    /// Envuelve un bucle de fondo: captura cualquier fallo, lo registra, espera con backoff y lo
+    /// reinicia. Solo termina cuando el engine se cierra. Un bucle no puede morir en silencio.
+    /// </summary>
+    private async Task SuperviseAsync(string component, Func<CancellationToken, Task> body, CancellationToken ct)
+    {
+        var backoff = TimeSpan.FromMilliseconds(200);
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await body(ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested) break;
+                ReportFault(component, new InvalidOperationException($"{component} terminó sin que el engine se cerrara."));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception e)
+            {
+                ReportFault(component, e);
+            }
+
+            try { await Task.Delay(backoff, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
+            backoff = TimeSpan.FromMilliseconds(Math.Min(backoff.TotalMilliseconds * 2, 5000));
+        }
+    }
+
+    // ───────── sondas con plazo ─────────
+
+    private enum ProbeResult { Alive, Dead, Unknown }
+
+    /// <summary>Cuánto puede tardar una sonda de dispositivo antes de darla por colgada.</summary>
+    internal TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Cuánto se espera antes de volver a sondear un dispositivo que se colgó.</summary>
+    internal TimeSpan ProbeBackoff { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Solo para tests: ticks de reconexión completados (para probar que una sonda no lo para).</summary>
+    internal int ReconnectTicks { get; private set; }
+
+    /// <summary>
+    /// Comprueba una condición del dispositivo fuera del bucle de fondo y con plazo. Una ruta muerta
+    /// no bloquea al engine: se abandona la sonda y se cuarentena.
+    /// </summary>
+    private async Task<ProbeResult> ProbeAsync(Func<bool> probe, CancellationToken ct)
+    {
+        var task = Task.Run(probe, CancellationToken.None);
+        try
+        {
+            return await task.WaitAsync(ProbeTimeout, ct).ConfigureAwait(false) ? ProbeResult.Alive : ProbeResult.Dead;
+        }
+        catch (TimeoutException)
+        {
+            ObserveFault(task, "sonda de dispositivo");
+            return ProbeResult.Unknown;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return ProbeResult.Dead;
+        }
+    }
+
+    /// <summary>Sonda que devuelve un valor (por ejemplo, la marca de sesión) con plazo.</summary>
+    private async Task<(bool Ok, T? Value)> ProbeValueAsync<T>(Func<T> probe, CancellationToken ct)
+    {
+        var task = Task.Run(probe, CancellationToken.None);
+        try
+        {
+            return (true, await task.WaitAsync(ProbeTimeout, ct).ConfigureAwait(false));
+        }
+        catch (TimeoutException)
+        {
+            ObserveFault(task, "sonda de dispositivo");
+            return (false, default);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return (false, default);
         }
     }
 
@@ -1086,9 +1316,10 @@ public sealed partial class CopyEngine : IAsyncDisposable
             var other = _targets.FirstOrDefault(t => t != target && t.IsConnected && Planner.PathComparer.Equals(t.Root, full));
             if (other is not null)
             {
-                if (other.FilesTotal + other.FilesSkipped + other.FilesFailed > 0 || other.Running.Count > 0)
+                if (other.Deliveries.FilesTotal + other.FilesSkipped + other.FilesFailed > 0 || other.Running.Count > 0)
                     throw new InvalidOperationException($"En '{full}' ya hay otro destino con trabajo.");
                 _targets.Remove(other);
+                other.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene
             }
             Reattach(target, full, "manual");
         }
@@ -1100,7 +1331,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// nueva ruta con el mismo tamaño. Sin ficheros completados no hay prueba (no se reengancha solo).
     /// </summary>
     private static bool HasEvidence(Target target, string root) =>
-        target.CompletedSample.Any(c =>
+        target.Deliveries.Sample.Any(c =>
         {
             var info = new FileInfo(Path.Combine(root, c.Relative));
             return info.Exists && info.Length == c.Length;
@@ -1118,37 +1349,102 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {
-                try { WatchDevices(); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* se reintenta en el próximo tick */ }
-
-                // Un dispositivo que ya no está, aunque no tenga trabajo: se da por desconectado (nadie
-                // más lo notaría si no escribe nada). Sus fallidos esperan a que vuelva y el cliente sabe
-                // que no está. Su sesión sigue: si vuelve, se reengancha como cualquier desconectado.
-                List<Target> connected;
-                lock (Sync) connected = [.. _targets.Where(t => t.IsConnected)];
-                foreach (var target in connected.Where(t => !t.RootExists))
-                    lock (Sync) MarkDisconnected(target);
-
-                List<Target> offline;
-                lock (Sync) offline = [.. _targets.Where(t => !t.IsConnected)];
-                foreach (var target in offline)
+                // Un fallo (o una ruta muerta) no puede parar la reconexión de los demás.
+                try
                 {
-                    var root = target.Root;
-                    if (!target.RootExists) continue;
-                    var marker = SessionMarker.Read(root);
-                    var hadMarker = target.Config.SessionMarker && !target.MarkerFailed;
-                    var same = marker == target.SessionId || (marker is null && !hadMarker && HasEvidence(target, root));
-                    if (!same) continue;
-                    lock (Sync)
-                    {
-                        if (target.IsConnected || !_targets.Contains(target)) continue;
-                        Reattach(target, root, marker is null ? "ruta" : "marca");
-                    }
-                    AfterReattach(target);
+                    await ReconnectTickAsync(ct).ConfigureAwait(false);
+                    ReportClear("reconexión");
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    ReportFault("reconexión", e);
                 }
             }
         }
         catch (OperationCanceledException) { /* cierre normal */ }
+    }
+
+    /// <summary>
+    /// Un tick de reconexión: sondea los dispositivos con plazo (una ruta muerta se abandona, no
+    /// bloquea), marca desconectados y reengancha los que volvieron con su marca.
+    /// </summary>
+    private async Task ReconnectTickAsync(CancellationToken ct)
+    {
+        List<Target> all;
+        var now = DateTime.UtcNow;
+        lock (Sync) all = [.. _targets];
+
+        var probes = new List<Task<(Target Target, ProbeResult Result)>>(all.Count);
+        foreach (var target in all)
+        {
+            var blocked = false;
+            lock (Sync) blocked = _probeBackoff.TryGetValue(target, out var until) && until > now;
+            probes.Add(blocked
+                ? Task.FromResult((target, ProbeResult.Unknown))
+                : ProbeTargetAsync(target, ct));
+        }
+        var results = await Task.WhenAll(probes).ConfigureAwait(false);
+
+        var alive = new HashSet<Target>();
+        List<Target> reconnected = [];
+        foreach (var (target, result) in results)
+        {
+            lock (Sync)
+            {
+                if (!_targets.Contains(target)) continue;
+                if (result == ProbeResult.Alive)
+                {
+                    alive.Add(target);
+                    if (!target.IsConnected) reconnected.Add(target);
+                }
+                else if (target.IsConnected)
+                {
+                    // Ya no responde (o no se sabe): se cuarentena y su E/S se corta. El resto sigue.
+                    MarkDisconnected(target);
+                }
+            }
+        }
+
+        try { WatchDevices(alive); }
+        catch (Exception e) when (e is not OperationCanceledException) { ReportFault("watcher", e); }
+
+        foreach (var target in reconnected)
+        {
+            var root = target.Root;
+            var (markerOk, marker) = await ProbeValueAsync(() => SessionMarker.Read(root), ct).ConfigureAwait(false);
+            if (!markerOk) continue;
+
+            var hadMarker = target.Config.SessionMarker && !target.MarkerFailed;
+            var same = marker == target.SessionId;
+            if (!same)
+            {
+                if (marker is not null || hadMarker) continue;
+                var (evidenceOk, evidence) = await ProbeValueAsync(() => HasEvidence(target, root), ct).ConfigureAwait(false);
+                same = evidenceOk && evidence;
+            }
+            if (!same) continue;
+
+            lock (Sync)
+            {
+                if (target.IsConnected || !_targets.Contains(target)) continue;
+                Reattach(target, root, marker is null ? "ruta" : "marca");
+            }
+            AfterReattach(target);
+        }
+
+        ReconnectTicks++;
+    }
+
+    /// <summary>Sondea un destino con plazo y recuerda un tiempo de espera si quedó colgado.</summary>
+    private async Task<(Target Target, ProbeResult Result)> ProbeTargetAsync(Target target, CancellationToken ct)
+    {
+        var result = await ProbeAsync(() => target.RootExists, ct).ConfigureAwait(false);
+        lock (Sync)
+        {
+            if (result == ProbeResult.Unknown) _probeBackoff[target] = DateTime.UtcNow + ProbeBackoff;
+            else _probeBackoff.Remove(target);
+        }
+        return (target, result);
     }
 
     // ───────── marca de sesión ─────────
@@ -1274,6 +1570,29 @@ public sealed partial class CopyEngine : IAsyncDisposable
         return used.Count > 0;
     }
 
+    /// <summary>
+    /// Con trabajo en curso: si el pool retiene más de lo que se está usando, se vacía y se
+    /// devuelve al sistema. Así la RAM baja cuando un destino termina aunque otro siga copiando.
+    /// </summary>
+    private void MaintainMemory(long inUse)
+    {
+        var retained = RetainedRam();
+        if (retained <= MaintainMinRetained || retained <= inUse) return;
+        ReleaseIdleRam();
+        BlockPool.ReleaseToSystem();
+    }
+
+    /// <summary>Solo para tests: ejecuta la devolución de RAM que haría la telemetría con trabajo en curso.</summary>
+    internal void MaintainMemoryForTest(long inUse) => MaintainMemory(inUse);
+
+    /// <summary>Bytes que los pools guardan libres ahora mismo (no es RAM en uso).</summary>
+    internal long RetainedRam()
+    {
+        lock (Sync)
+            return SharedBudget.Pool.RetainedBytes
+                + _targets.Sum(t => t.IsolatedBudget?.Pool.RetainedBytes ?? 0);
+    }
+
     private long EngineRamInUse()
     {
         lock (Sync)
@@ -1340,6 +1659,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             target.Isolated = null;
             _finishedLoops.Add(worker.Loop);
+            // El escritor terminó: su RAM guardada se suelta ya, sin esperar a que el engine entero
+            // se quede sin trabajo. Así varios dispositivos no acumulan búferes ociosos.
+            worker.Budget.Pool.Clear();
         }
     }
 
@@ -1400,8 +1722,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         }
         else
         {
-            t.Target.FilesTotal += sign;
-            t.Target.TotalBytes += sign * t.File.Length;
+            t.Target.Deliveries.Plan(sign, t.File.Length);
         }
     }
 
@@ -1412,26 +1733,19 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Ruta del fichero dentro de su destino (la clave del registro de entregados).</summary>
     private static string RelativeOf(Transfer t) => Path.GetRelativePath(t.Target.Root, t.DestinationPath);
 
-    /// <summary>¿Este mismo fichero (ruta, tamaño y fecha del origen) ya se entregó a ese destino? Bajo <see cref="Sync"/>.</summary>
     /// <summary>
     /// ¿Esa ruta del destino ya se entregó en la sesión? Una ruta cuenta como una sola entrega: si se
     /// vuelve a copiar (desde otro origen, o con otra fecha u otro tamaño) se reemplaza, pero nunca
     /// se cuenta ni se cobra dos veces. Bajo <see cref="Sync"/>.
     /// </summary>
-    private static bool IsDelivered(Target target, string relative) => target.Delivered.ContainsKey(relative);
+    private static bool IsDelivered(Target target, string relative) => target.Deliveries.Contains(relative);
 
     /// <summary>Anota la entrega: nueva, o una copia más de una ya entregada. Bajo <see cref="Sync"/>.</summary>
     private static void Deliver(Transfer t)
     {
-        var now = DateTime.UtcNow;
-        var f = t.File;
-        var relative = RelativeOf(t);
-        // Un reemplazo actualiza el registro (de dónde vino y cómo es ahora) sin sumar una entrega nueva.
-        t.Target.Delivered[relative] = t.Target.Delivered.TryGetValue(relative, out var d)
-            ? d with { SourcePath = f.FullPath, Length = f.Length, SourceLastWriteUtc = f.LastWriteUtc, LastCopiedUtc = now, Copies = d.Copies + 1 }
-            : new DeliveredFile(relative, f.FullPath, f.Length, f.LastWriteUtc, now, now, 1);
+        t.Target.Deliveries.Record(RelativeOf(t), t.File, DateTime.UtcNow);
         // La memoria del explorador lo ve sin leer el disco.
-        t.Target.Index?.FileWritten(t.DestinationPath, f.Length);
+        t.Target.Index?.FileWritten(t.DestinationPath, t.File.Length);
     }
 
     private void Skip(Transfer t, string reason)
@@ -1479,6 +1793,15 @@ public sealed partial class CopyEngine : IAsyncDisposable
         }
     }
 
+    /// <summary>Solo para tests: se ejecuta en cada tick; si lanza, el tick se salta sin matar el bucle.</summary>
+    internal Action? TestTelemetryTick { get; set; }
+
+    /// <summary>Solo para tests: cada cuánto se devuelve RAM mientras hay trabajo.</summary>
+    internal TimeSpan MaintenanceInterval { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Solo para tests: retenido mínimo para vaciar el pool en plena copia.</summary>
+    internal long MaintainMinRetained { get; set; } = 64.MB();
+
     private async Task RunTelemetryAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(Options.TelemetryInterval);
@@ -1487,35 +1810,65 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {
-                // Sin bloques en uso durante 2 s: se devuelve al sistema la RAM de la copia.
-                if (EngineRamInUse() > 0) idleSince = DateTime.UtcNow;
-                else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam()) BlockPool.ReleaseToSystem();
-
-                if (_journalDirty && DateTime.UtcNow - _journalWritten >= JournalDelay) SaveJournal();
-
-                List<ReaderStats> readerStats;
-                lock (Sync) readerStats = [.. _readerStats.Values];
-                foreach (var stats in readerStats) stats.UpdateSpeed(Options.TelemetryInterval);
-                lock (Sync)
+                // Un tick malo no puede dejar al engine sin velocidad, sin ETA ni sin liberar RAM.
+                try
                 {
-                    foreach (var target in _targets)
-                    {
-                        target.UpdateSpeed(Options.TelemetryInterval,
-                            writing: target.Running.Count > 0,
-                            paused: !target.CanWork,
-                            idle: target.Running.Count == 0 && target.FilesDone == target.FilesTotal);
-                        // Una escritura que no avanza: ¿sigue ahí el dispositivo? Si no, se corta.
-                        if (target.CanWork && !target.Probing && target.Running.Any(r => r.Writing)
-                            && DateTime.UtcNow - target.LastProgressUtc > StallProbeAfter)
-                        {
-                            target.Probing = true;
-                            Track(ProbeStalledAsync(target));
-                        }
-                    }
+                    TestTelemetryTick?.Invoke();
+                    TickTelemetry(ref idleSince);
+                    ReportClear("telemetría");
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    ReportFault("telemetría", e);
                 }
             }
         }
         catch (OperationCanceledException) { /* cierre normal */ }
+    }
+
+    private void TickTelemetry(ref DateTime idleSince)
+    {
+        var inUse = EngineRamInUse();
+        if (inUse > 0)
+        {
+            idleSince = DateTime.UtcNow;
+            // Mientras hay trabajo: si el pool guarda más de lo que se usa (porque un destino ya
+            // terminó), se devuelve al sistema aunque otro siga copiando. No se espera a que el
+            // engine entero quede ocioso: con un disco aún copiando, eso no llega nunca.
+            if (DateTime.UtcNow - _lastMaintenanceUtc >= MaintenanceInterval)
+            {
+                _lastMaintenanceUtc = DateTime.UtcNow;
+                MaintainMemory(inUse);
+            }
+        }
+        else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam())
+        {
+            BlockPool.ReleaseToSystem();
+            if (Options.TrimWorkingSetOnIdle) MemoryTrim.TrimWorkingSet();
+        }
+
+        if (_journalDirty && DateTime.UtcNow - _journalWritten >= JournalDelay) SaveJournal();
+
+        List<ReaderStats> readerStats;
+        lock (Sync) readerStats = [.. _readerStats.Values];
+        foreach (var stats in readerStats) stats.UpdateSpeed(Options.TelemetryInterval);
+        lock (Sync)
+        {
+            foreach (var target in _targets)
+            {
+                target.UpdateSpeed(Options.TelemetryInterval,
+                    writing: target.Running.Count > 0,
+                    paused: !target.CanWork,
+                    idle: target.Running.Count == 0 && target.Deliveries.FilesDone == target.Deliveries.FilesTotal);
+                // Una escritura que no avanza: ¿sigue ahí el dispositivo? Si no, se corta.
+                if (target.CanWork && !target.Probing && target.Running.Any(r => r.Writing)
+                    && DateTime.UtcNow - target.LastProgressUtc > StallProbeAfter)
+                {
+                    target.Probing = true;
+                    Track(ProbeStalledAsync(target));
+                }
+            }
+        }
     }
 
     /// <summary>Tiempo sin escribir nada tras el que se comprueba si el dispositivo sigue ahí.</summary>
@@ -1562,7 +1915,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 var failed = target.Failed.Where(f => !f.Transient).OrderBy(t => t.Id).Select(FileOf).ToList();
                 if (open.Count + failed.Count == 0) continue;
                 targets.Add(new JournalTarget(target.SessionId, target.Root, target.Identity.Values, JournalConfig.Of(target.Config),
-                    target.MarkerFailed, [.. target.Delivered.Values], open, failed, target.Labels));
+                    target.MarkerFailed, [.. target.Deliveries.All], open, failed, target.Labels));
             }
             return targets.Count == 0 ? null : new JournalSession(DateTime.UtcNow, targets);
         }
@@ -1660,7 +2013,11 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     {
                         root = found;
                         var empty = _targets.FirstOrDefault(t => Planner.PathComparer.Equals(t.Root, found) && IsEmptyConnected(t));
-                        if (empty is not null) _targets.Remove(empty);
+                        if (empty is not null)
+                        {
+                            _targets.Remove(empty);
+                            empty.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene
+                        }
                     }
                     target = new Target(this, ++_targetIds, root, config, identity, entry.SessionId)
                     {
@@ -1671,16 +2028,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     target.SetConnected(found is not null);
                     _targets.Add(target);
                 }
-                foreach (var d in entry.Delivered)
-                {
-                    if (!target.Delivered.TryAdd(d.RelativePath, d)) continue;
-                    target.FilesDone++;
-                    target.FilesTotal++;
-                    target.CompletedBytes += d.Length;
-                    target.TotalBytes += d.Length;
-                    target.CompletedSample.Add((d.RelativePath, d.Length));
-                }
-                if (target.CompletedSample.Count > 20) target.CompletedSample.RemoveRange(0, target.CompletedSample.Count - 20);
+                foreach (var d in entry.Delivered) target.Deliveries.Restore(d);
+                target.Deliveries.TrimSample();
                 restored.Add((entry, target));
             }
 
@@ -1720,8 +2069,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     /// <summary>Un destino conectado sin nada hecho ni pendiente (recién registrado). Bajo <see cref="Sync"/>.</summary>
     private bool IsEmptyConnected(Target t) =>
-        t.IsConnected && t.FilesTotal + t.FilesSkipped + t.FilesFailed + t.RepeatsOpen == 0 && t.Running.Count == 0
-        && t.Delivered.Count == 0 && !_transfers.Values.Any(x => x.Target == t);
+        t.IsConnected && t.Deliveries.FilesTotal + t.FilesSkipped + t.FilesFailed + t.RepeatsOpen == 0 && t.Running.Count == 0
+        && t.Deliveries.Count == 0 && !_transfers.Values.Any(x => x.Target == t);
 
     private Transfer RestoredTransfer(CopyJob job, Target target, JournalFile f, Func<string, string> volumeOf)
     {
@@ -1784,8 +2133,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         }
         else
         {
-            t.Target.CompletedBytes += t.File.Length;
-            t.Target.FilesDone++;
+            t.Target.Deliveries.Complete(t.File.Length);
         }
         Deliver(t);
         t.Job.Open--;
@@ -1824,7 +2172,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
             var lines = new List<string> { $"SharedRam en uso: {SharedBudget.InUse}/{SharedBudget.Capacity}" };
             lines.AddRange(_targets.Select(t =>
                 $"Destino {t.Id} pausado={t.IsPaused} aislado={t.IsIsolated} running={t.Running.Count} " +
-                $"hechos={t.FilesDone}/{t.FilesTotal} ram={(t.IsolatedBudget?.InUse ?? 0)} " +
+                $"hechos={t.Deliveries.FilesDone}/{t.Deliveries.FilesTotal} ram={(t.IsolatedBudget?.InUse ?? 0)} " +
                 $"escritor={(t.Isolated is null ? "no" : $"cola {t.Isolated.Pending.Count}")}"));
             lines.AddRange(_readers.Values.Select(r => $"Lector {r.Volume} cola={r.Pending.Count} {r.DebugState}"));
             lines.AddRange(_transfers.Values.Select(t =>

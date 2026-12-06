@@ -37,7 +37,7 @@ public sealed partial class CopyEngine
                     t.File.Length))];
             failed = target.Failed.Where(t => t.DestinationPath.StartsWith(prefix, PathCase))
                 .Select(t => t.DestinationPath).ToHashSet(Planner.PathComparer);
-            delivered = target.Delivered.Keys.ToHashSet(Planner.PathComparer);
+            delivered = target.Deliveries.Paths.ToHashSet(Planner.PathComparer);
         }
         // Lo que hay en el disco: de la memoria del explorador si se tiene, o leído ahora. Una carpeta
         // que aún no existe se puede abrir si tiene copias en cola dentro.
@@ -134,55 +134,29 @@ public sealed partial class CopyEngine
     /// Si el dispositivo volvió en otra ruta, se empieza de cero.
     /// </summary>
     /// <summary>
-    /// Con <see cref="EngineOptions.RecordOutsideDeletes"/>: cada destino conectado se conoce de fondo
-    /// y se vigila entero, así se sabe qué fichero desaparece aunque nadie lo esté explorando. Al
-    /// desconectarse se deja de vigilar. Lo llama el bucle de reconexión cada segundo.
+    /// Con <see cref="EngineOptions.RecordOutsideDeletes"/>: cada destino conectado mantiene su índice
+    /// (solo hasta la profundidad configurada) para saber qué hay. No se vigila el volumen entero:
+    /// solo las carpetas que el explorador está mirando tienen watcher (<see cref="Watch"/>), y lo
+    /// demás se nota al releer. Así el indexado nunca compite con la copia. Lo llama el bucle de
+    /// reconexión cada segundo.
     /// </summary>
-    private void WatchDevices()
+    private void WatchDevices(ISet<Target> alive)
     {
-        if (!Options.ExplorerCache || !(Options.RecordOutsideDeletes || Options.RecordOutsideCopies)) return;
+        if (!Options.ExplorerCache) return;
         List<Target> all;
         lock (Sync) all = [.. _targets];
         foreach (var target in all)
         {
-            if (!target.IsConnected || !target.RootExists) { StopDeviceWatch(target); continue; }
-            if (IndexFor(target) is not { } index) continue;
-            if (target.DeviceWatcher is { } current && Planner.PathComparer.Equals(Path.TrimEndingDirectorySeparator(current.Path), index.Root)) continue;
-            StopDeviceWatch(target);
-            try
+            if (!target.IsConnected || !alive.Contains(target))
             {
-                var watcher = new FileSystemWatcher(index.Root)
-                {
-                    IncludeSubdirectories = true,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName,
-                    InternalBufferSize = 64 * 1024,
-                };
-                watcher.Deleted += (_, e) => NotifyDevice(index, e.FullPath);
-                watcher.Created += (_, e) => NotifyDevice(index, e.FullPath);
-                watcher.Renamed += (_, e) => { NotifyDevice(index, e.OldFullPath); NotifyDevice(index, e.FullPath); };
-                watcher.EnableRaisingEvents = true;
-                target.DeviceWatcher = watcher;
+                // Desconectado: se suelta el lector de fondo y lo que sabía (puede volver en otra ruta).
+                DeviceIndex? index;
+                lock (Sync) { index = target.Index; target.Index = null; }
+                index?.Dispose();
+                continue;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or PlatformNotSupportedException)
-            {
-                // Sin aviso del sistema: lo borrado se nota igual al releer las carpetas.
-            }
-            index.Prime();
+            IndexFor(target)?.Prime();
         }
-    }
-
-    private static void NotifyDevice(DeviceIndex index, string full)
-    {
-        var rel = Path.GetRelativePath(index.Root, full);
-        if (rel.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(rel)) return;
-        index.OutsideChange(Path.GetDirectoryName(rel) ?? "", Path.GetFileName(rel));
-    }
-
-    private static void StopDeviceWatch(Target target)
-    {
-        if (target.DeviceWatcher is not { } watcher) return;
-        target.DeviceWatcher = null;
-        watcher.Dispose();
     }
 
     /// <summary>Motivo en el historial de lo que se borró sin el engine.</summary>
@@ -194,52 +168,100 @@ public sealed partial class CopyEngine
     private DeviceIndex? IndexFor(Target target)
     {
         if (!Options.ExplorerCache) return null;
+        DeviceIndex? old = null;
+        DeviceIndex? result;
         lock (Sync)
         {
+            var depth = target.IndexDepth;
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(target.Root));
-            if (target.Index is { } current && Planner.PathComparer.Equals(current.Root, root)) return current;
-            var index = new DeviceIndex(root, Options.ExplorerBackgroundIndex,
-                connected: () => target.IsConnected && target.RootExists,
-                busy: () => { lock (Sync) return _transfers.Values.Any(t => t.Target == target && t.Writing); },
-                ownLive: full =>
-                {
-                    var inside = WithSeparator(full);
-                    lock (Sync)
-                        return _transfers.Values.Any(t => t.Target == target && !t.IsTerminal
-                            && (Planner.PathComparer.Equals(t.DestinationPath, full) || t.DestinationPath.StartsWith(inside, PathCase)));
-                },
-                _shutdown.Token);
-            // Lo que cambia en una carpeta se avisa a quien la mira (y a las que la contienen, por su tamaño).
-            index.FolderChanged += folder =>
+            if (depth == IndexDepth.Off)
             {
-                lock (target.Watches)
-                    foreach (var w in target.Watches)
-                        if (Planner.PathComparer.Equals(w.Folder, folder)) w.Bump();
-            };
-            if (Options.RecordOutsideDeletes)
-                index.DeletedOutside += gone =>
-                {
-                    lock (Sync)
-                        foreach (var (rel, length) in gone)
-                        {
-                            // Ya no está: una tirada nueva lo vuelve a copiar.
-                            target.Delivered.Remove(rel);
-                            LogSync(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
-                            _hub.Publish(new FileDeleted(0, target.Id, rel, length));
-                        }
-                };
-            if (Options.RecordOutsideCopies)
-            {
-                index.MinOutsideCopy = Options.OutsideCopyMinBytes;
-                index.CopiedOutside += arrived =>
-                {
-                    lock (Sync)
-                        foreach (var (rel, length) in arrived)
-                            LogSync(target, HistoryEvent.Copied, rel, "", length, OutsideCopyReason);
-                };
+                old = target.Index;
+                target.Index = null;
+                result = null;
             }
-            return target.Index = index;
+            else if (target.Index is { } current
+                && Planner.PathComparer.Equals(current.Root, root)
+                && current.Depth == depth)
+            {
+                result = current;
+            }
+            else
+            {
+                old = target.Index;
+                result = BuildIndex(target, root, depth);
+                target.Index = result;
+            }
         }
+        // Fuera del candado: el lector de fondo del índice viejo se para sin bloquear al engine.
+        old?.Dispose();
+        return result;
+    }
+
+    /// <summary>Bajo <see cref="Sync"/>: crea la memoria del explorador y la engancha a sus eventos.</summary>
+    private DeviceIndex BuildIndex(Target target, string root, IndexDepth depth)
+    {
+        var index = new DeviceIndex(root, depth, Options.ExplorerCacheMaxFolders,
+            connected: () => target.IsConnected && target.RootExists,
+            busy: () => { lock (Sync) return _transfers.Values.Any(t => t.Target == target && t.Writing); },
+            ownLive: full =>
+            {
+                var inside = WithSeparator(full);
+                lock (Sync)
+                    return _transfers.Values.Any(t => t.Target == target && !t.IsTerminal
+                        && (Planner.PathComparer.Equals(t.DestinationPath, full) || t.DestinationPath.StartsWith(inside, PathCase)));
+            },
+            _shutdown.Token);
+        // Lo que cambia en una carpeta se avisa a quien la mira (y a las que la contienen, por su tamaño).
+        index.FolderChanged += folder =>
+        {
+            lock (target.Watches)
+                foreach (var w in target.Watches)
+                    if (Planner.PathComparer.Equals(w.Folder, folder)) w.Bump();
+        };
+        if (Options.RecordOutsideDeletes)
+            index.DeletedOutside += gone =>
+            {
+                lock (Sync)
+                    foreach (var (rel, length) in gone)
+                    {
+                        // Ya no está: una tirada nueva lo vuelve a copiar y deja de contar en el dispositivo.
+                        target.Deliveries.Forget(rel);
+                        LogSync(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
+                        _hub.Publish(new FileDeleted(0, target.Id, rel, length));
+                    }
+            };
+        if (Options.RecordOutsideCopies)
+        {
+            index.MinOutsideCopy = Options.OutsideCopyMinBytes;
+            index.CopiedOutside += arrived =>
+            {
+                lock (Sync)
+                    foreach (var (rel, length) in arrived)
+                        LogSync(target, HistoryEvent.Copied, rel, "", length, OutsideCopyReason);
+            };
+        }
+        return index;
+    }
+
+    /// <summary>
+    /// Cambia la profundidad de indexado de un destino en caliente: se suelta el índice viejo y se
+    /// empieza otro con la nueva. No toca el trabajo ni la E/S de la copia.
+    /// </summary>
+    internal void SetIndexDepth(Target target, IndexDepth depth)
+    {
+        DeviceIndex? old;
+        bool recreate;
+        lock (Sync)
+        {
+            if (!_targets.Contains(target) || target.IndexDepth == depth) return;
+            target.IndexDepth = depth;
+            old = target.Index;
+            target.Index = null;
+            recreate = depth != IndexDepth.Off && target.IsConnected;
+        }
+        old?.Dispose();
+        if (recreate) IndexFor(target)?.Prime();
     }
 
     internal string CreateFolder(Target target, string folder, string name)
@@ -280,17 +302,7 @@ public sealed partial class CopyEngine
         finally { index?.Done(oldRel); index?.Done(newRel); }
 
         // Lo entregado sigue siendo lo entregado, con su ruta nueva.
-        lock (Sync)
-        {
-            foreach (var key in target.Delivered.Keys.ToList())
-            {
-                if (!(Planner.PathComparer.Equals(key, oldRel) || key.StartsWith(oldRel + Path.DirectorySeparatorChar, PathCase))) continue;
-                var moved = newRel + key[oldRel.Length..];
-                var entry = target.Delivered[key];
-                target.Delivered.Remove(key);
-                target.Delivered[moved] = entry with { RelativePath = moved };
-            }
-        }
+        lock (Sync) target.Deliveries.RenamePrefix(oldRel, newRel, PathCase);
         return newRel;
     }
 
@@ -376,8 +388,8 @@ public sealed partial class CopyEngine
             foreach (var (full, length) in deleted)
             {
                 var rel = Path.GetRelativePath(root, full);
-                // Ya no está en el dispositivo: una tirada nueva lo vuelve a copiar y «Clonar lista» no lo cuenta.
-                target.Delivered.Remove(rel);
+                // Ya no está en el dispositivo: deja de contar, y una tirada nueva lo vuelve a copiar.
+                target.Deliveries.Forget(rel);
                 LogSync(target, HistoryEvent.Deleted, rel, "", length);
                 _hub.Publish(new FileDeleted(0, target.Id, rel, length));
             }

@@ -383,11 +383,14 @@ export default function App() {
         </>}
         {page === 'today' && <TodayView />}
         {page === 'log' && <main className="list"><LogView feed={feed} sessions={sessions} onSessionsChange={loadSessions} fail={fail} /></main>}
-        {page === 'config' && <main className="list"><ConfigView settings={settings} onSave={saveSettings} /></main>}
+        {page === 'config' && <main className="list"><ConfigView settings={settings} onSave={saveSettings} snapshot={snapshot} /></main>}
         {page === 'settings' && <main className="list"><SettingsView devices={devices ?? []} fail={fail} /></main>}
 
         <footer className="actions">
-          <RamMeter snapshot={snapshot} />
+          <div className="meters">
+            <RamMeter snapshot={snapshot} kind="system" />
+            <RamMeter snapshot={snapshot} kind="copy" />
+          </div>
           <div className="arow">
             {/* Los mismos iconos siempre: con selección actúan solo sobre ella; sin selección, pausar y continuar van a todos. */}
             {/* Pausa general: un solo botón, cambia de icono. Pausar solo lo seleccionado va en el clic derecho. */}
@@ -466,17 +469,49 @@ export default function App() {
   );
 }
 
-function RamMeter({ snapshot }: { snapshot?: Snapshot }) {
+function RamMeter({ snapshot, kind }: { snapshot?: Snapshot; kind: 'system' | 'copy' }) {
   const total = snapshot?.systemRamTotal ?? 0;
+
+  if (kind === 'copy') {
+    const cap = snapshot?.sharedRamCapacity ?? 0;
+    const inUse = snapshot?.sharedRamInUse ?? 0;
+    const used = cap > 0 ? Math.min(100, (inUse / cap) * 100) : 0;
+    const tip = snapshot
+      ? [
+          snapshot.sharedRamAuto ? 'Techo de la copia (automático)' : 'Techo de la copia',
+          `Reservado\t${formatBytes(cap)}`,
+          `En uso\t${formatBytes(inUse)} (${Math.round(used)}%)`,
+          `Búferes libres\t${formatBytes(snapshot.sharedRamRetained)}`,
+          'Proceso',
+          `Working set\t${formatBytes(snapshot.process.workingSet)}`,
+          `Privada\t${formatBytes(snapshot.process.privateBytes)}`,
+          `Heap tras GC\t${formatBytes(snapshot.process.gcHeap)}`,
+          `Comprometida\t${formatBytes(snapshot.process.committed)}`,
+        ].join('\n')
+      : '';
+    // La mitad derecha del pie: cuánto del total reservado para la copia está en uso.
+    return (
+      <div className="overall" data-tip={tip} data-tip-up="" role="meter" aria-label="RAM reservada para la copia"
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)}>
+        <i style={{ width: `${used}%`, background: 'var(--accent)' }} />
+      </div>
+    );
+  }
+
   const free = snapshot?.systemRamAvailable;
   const used = free != null && total > 0 ? Math.min(100, (1 - free / total) * 100) : 0;
   const tone = free == null ? 'var(--mute)' : used > 90 ? 'var(--bad)' : used > 75 ? 'var(--warn)' : 'var(--ok)';
-  const tip = free != null
-    ? `RAM: ${formatBytes(free)} libres de ${formatBytes(total)} (${Math.round(used)}% en uso)\nBúfer de copia: ${formatBytes(snapshot?.sharedRamInUse ?? 0)}`
-    : `RAM: ${formatBytes(total)}`;
-  // La barra de arriba del pie: lo ocupado de la RAM del sistema.
+  const tip = !snapshot
+    ? ''
+    : [
+        'RAM del sistema',
+        `Total\t${formatBytes(total)}`,
+        free != null ? `Libre\t${formatBytes(free)}` : null,
+        free != null ? `En uso\t${formatBytes(total - free)} (${Math.round(used)}%)` : null,
+      ].filter((line): line is string => line != null).join('\n');
+  // La mitad izquierda del pie: lo ocupado de la RAM del sistema.
   return (
-    <div className="overall" data-tip={tip} data-tip-up="" role="meter" aria-label="RAM en uso"
+    <div className="overall" data-tip={tip} data-tip-up="" role="meter" aria-label="RAM del sistema en uso"
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)}>
       <i style={{ width: `${used}%`, background: tone }} />
     </div>

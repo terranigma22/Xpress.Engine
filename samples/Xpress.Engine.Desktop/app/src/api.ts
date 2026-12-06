@@ -7,6 +7,9 @@ export type DeviceKind = 'boot' | 'hdd' | 'external' | 'memory' | 'cell' | 'netw
 /** Modos de estructura, los del Copier. */
 export type StructureMode = 'preserve' | 'keepFolder' | 'onlyFiles' | 'customFolder' | 'noStructure' | 'topFolder';
 
+/** Modos de indexado del explorador: no, solo la raíz, dos niveles o todo. */
+export type IndexDepthMode = 'off' | 'root' | 'two' | 'full';
+
 export interface AppSettings {
   diskStructure: StructureMode;
   memoryStructure: StructureMode;
@@ -27,6 +30,16 @@ export interface AppSettings {
   extraRamMb: number;
   /** RAM libre que nunca se ocupa, en GB (0–8). */
   freeRamGb: number;
+  /** Techo del reparto compartido (suma de todos los destinos), en MB. 0 = automático (RAM del sistema − reserva); manual hasta la RAM del equipo. Se aplica al reiniciar. */
+  sharedRamMb: number;
+  /** `bounded` acota al dispositivo lento (como el Copier); `throughput` deja adelantar a los rápidos. */
+  memoryMode: 'bounded' | 'throughput';
+  /** Nivel de los ajustes de memoria: `basic` aplica el preset recomendado; `advanced` deja tocarlo todo. */
+  memoryPreset: 'basic' | 'advanced';
+  /** Indexado por categoría: discos y red, memorias, celulares. */
+  indexDisk: IndexDepthMode;
+  indexMemory: IndexDepthMode;
+  indexCell: IndexDepthMode;
 }
 
 /** Copiar, o dejar el destino igual que lo tirado. */
@@ -65,7 +78,21 @@ export interface Device {
   visible: boolean;
   /** Desde el explorador se puede borrar en él. */
   canDelete: boolean;
+  /** Cuánto indexa el explorador: off, root, two o full (lo suyo o lo de su categoría). */
+  indexDepth: IndexDepthMode;
+  /** Profundidad de su categoría: se aplica al marcar «Indexar» sin override propio. */
+  indexCategory: IndexDepthMode;
+  /** Progreso del indexado (null si no indexa o aún no se ha creado). */
+  index?: DeviceIndexView | null;
   targetId?: number;
+}
+
+export interface DeviceIndexView {
+  depth: IndexDepthMode;
+  folders: number;
+  pending: number;
+  complete: boolean;
+  reads: number;
 }
 
 export interface TargetView {
@@ -183,6 +210,14 @@ export interface Snapshot {
   readers: ReaderView[];
   sharedRamInUse: number;
   sharedRamCapacity: number;
+  /** Búferes libres guardados en el pool (memoria que el engine puede devolver). */
+  sharedRamRetained: number;
+  /** El techo compartido es automático (RAM del sistema − reserva), no un valor fijado. */
+  sharedRamAuto?: boolean;
+  /** Modo del lector compartido. */
+  memoryMode: 'bounded' | 'throughput';
+  /** Memoria real del proceso (lo que ve el sistema), no la contabilidad del engine. */
+  process: ProcessMemoryView;
   systemRamTotal: number;
   systemRamAvailable?: number;
   sessionBytes: number;
@@ -190,6 +225,31 @@ export interface Snapshot {
   sessionPercent: number;
   /** Pausa general: todo el trabajo de la app está en pausa. */
   paused: boolean;
+  /** Salud de los servicios de fondo: el engine sigue vivo aunque algo falle. */
+  health?: EngineHealthView | null;
+}
+
+export interface ProcessMemoryView {
+  workingSet: number;
+  privateBytes: number;
+  gcHeap: number;
+  committed: number;
+}
+
+export interface EngineMemoryView {
+  mode: 'bounded' | 'throughput';
+  sharedRamInUse: number;
+  sharedRamCapacity: number;
+  sharedRamRetained: number;
+  sharedRamAuto?: boolean;
+  process: ProcessMemoryView;
+}
+
+export interface EngineHealthView {
+  state: 'Healthy' | 'Degraded' | 'Recovering' | 'Stopped';
+  component?: string | null;
+  reason?: string | null;
+  faults: number;
 }
 
 export interface FeedItem {
@@ -271,7 +331,7 @@ export interface DayDevice {
 }
 
 export const api = {
-  health: () => call<{ ok: boolean }>('/health'),
+  health: () => call<{ ok: boolean; engine?: EngineHealthView | null; memory?: EngineMemoryView }>('/health'),
   devices: () => call<Device[]>('/devices'),
   snapshot: () => call<Snapshot>('/snapshot'),
   events: (after: number) => call<FeedItem[]>(`/events?after=${after}`),
@@ -283,6 +343,9 @@ export const api = {
   /** Deja o no borrar desde el explorador en esos dispositivos (se recuerda). */
   setDevicesCanDelete: (ids: string[], allowed: boolean) =>
     call<Device[]>('/devices/delete-allowed', { method: 'POST', body: JSON.stringify({ ids, allowed }) }),
+  /** Profundidad de indexado de esos dispositivos; null vuelve a la de su categoría. */
+  setDevicesIndex: (ids: string[], depth: IndexDepthMode | null) =>
+    call<Device[]>('/devices/index', { method: 'POST', body: JSON.stringify({ ids, depth }) }),
   settings: () => call<AppSettings>('/settings'),
   /** Cambia el tipo de un dispositivo; null vuelve al detectado. */
   setDeviceKind: (id: string, kind: DeviceKind | null) =>

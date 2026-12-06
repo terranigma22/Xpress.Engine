@@ -6,7 +6,45 @@ public sealed record EngineSnapshot(
     long SharedRamInUse,
     long SharedRamCapacity,
     IReadOnlyList<ReaderSnapshot> Readers,   // lectores con trabajo ahora
-    bool IsPaused = false);                    // pausa general (CopyEngine.Pause)
+    bool IsPaused = false,                    // pausa general (CopyEngine.Pause)
+    EngineHealthInfo? Health = null,          // salud de los servicios de fondo
+    long SharedRamRetained = 0);              // búferes libres guardados en el pool
+
+/// <summary>Salud del engine: si algún servicio de fondo falló y se está recuperando.</summary>
+public enum EngineHealth
+{
+    /// <summary>Todo funciona.</summary>
+    Healthy,
+    /// <summary>Algo falló; el engine sigue vivo y lo está reintentando.</summary>
+    Degraded,
+    /// <summary>Se está recuperando de un fallo.</summary>
+    Recovering,
+    /// <summary>El engine se está cerrando.</summary>
+    Stopped,
+}
+
+/// <summary>
+/// Estado de salud para la interfaz y el registro. Un fallo nunca deja el engine mudo: se publica
+/// aquí con el componente y el motivo, y desaparece en cuanto ese componente vuelve a responder.
+/// </summary>
+/// <param name="State">Salud actual.</param>
+/// <param name="Component">Servicio que falló (telemetría, reconexión, planificador…), o null.</param>
+/// <param name="Reason">Último error, o null.</param>
+/// <param name="Faults">Fallos acumulados desde que arrancó el engine.</param>
+/// <param name="SinceUtc">Desde cuándo está en este estado.</param>
+public sealed record EngineHealthInfo(EngineHealth State, string? Component, string? Reason, int Faults, DateTime SinceUtc)
+{
+    /// <summary>Todo bien.</summary>
+    public static EngineHealthInfo Healthy { get; } = new(EngineHealth.Healthy, null, null, 0, DateTime.UtcNow);
+}
+
+/// <summary>Estado del indexado de un dispositivo, para la interfaz y el registro.</summary>
+/// <param name="Depth">Profundidad configurada.</param>
+/// <param name="Folders">Carpetas recordadas ahora.</param>
+/// <param name="Pending">Carpetas que faltan por leer en la cola de fondo.</param>
+/// <param name="Complete">No queda nada por leer.</param>
+/// <param name="DiskReads">Lecturas de carpeta hechas en el disco desde que arrancó el índice.</param>
+public sealed record IndexInfo(IndexDepth Depth, int Folders, int Pending, bool Complete, long DiskReads);
 
 /// <summary>Qué hace un lector ahora.</summary>
 public enum ReaderState
@@ -106,7 +144,8 @@ public sealed record TargetSnapshot(
     int FilesDeleted = 0,
     int FilesMoved = 0,
     long RamInUse = 0,
-    long RamLimit = 0)
+    long RamLimit = 0,
+    IndexInfo? Index = null)
 {
     // RamInUse/RamLimit: lo leído que espera en RAM a escribirse en este destino, y su tope.
     // FilesDeleted/FilesMoved: borrados y movidos en la sesión por Diferencias, Espejo o Sincronización.

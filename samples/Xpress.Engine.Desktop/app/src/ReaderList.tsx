@@ -7,12 +7,18 @@ import { deviceName } from './model';
 import { HelpChoices, SwitchChoices } from './ReaderMenus';
 import { useReaderActions } from './useReaderActions';
 
-const waiting: Partial<Record<ReaderState, string>> = {
-  waitingFreeRam: 'esperando RAM libre',
-  waitingWriters: 'esperando a que escriban',
-  waitingPaused: 'destinos en pausa',
-  finished: 'leído, terminan de escribir',
-  paused: 'En pausa',
+/**
+ * Estado del lector en una pill de ancho fijo: siglas y color por estado, texto completo en el
+ * tooltip. Con el texto entero, la velocidad y el % se salían de la fila y quedaban recortados.
+ */
+const readerState: Record<ReaderState, { short: string; label: string; color: string }> = {
+  reading: { short: 'L', label: 'Leyendo', color: 'var(--ok)' },
+  waitingFreeRam: { short: 'RAM', label: 'Esperando RAM libre', color: 'var(--warn)' },
+  waitingWriters: { short: 'ESC', label: 'Esperando a que escriban', color: 'var(--warn)' },
+  waitingPaused: { short: 'II', label: 'Destinos en pausa', color: 'var(--warn)' },
+  finished: { short: 'FIN', label: 'Leído, terminan de escribir', color: 'var(--info)' },
+  paused: { short: 'II', label: 'Lector en pausa', color: 'var(--warn)' },
+  idle: { short: '—', label: 'Sin trabajo', color: 'var(--mute)' },
 };
 
 /** Lo que le queda por leer a un lector (cada fichero de origen una vez). */
@@ -53,12 +59,18 @@ export function ReaderList({ readers: all, targets, devices, selected, onSelect,
     <div className="rlist" role="listbox" aria-label="Lectores">
       {readers.length > 0 && <div className="lhead"><Icon name="reading" size={12} />Lectores<span>{readers.length}</span></div>}
       {readers.map(r => {
-        const wait = r.paused ? waiting.paused : waiting[r.state];
-        const color = wait ? 'var(--warn)' : 'var(--ok)';
+        const st = r.paused ? readerState.paused : readerState[r.state];
+        const color = st.color;
         const filePct = r.fileLength > 0 ? (100 * r.fileRead) / r.fileLength : 0;
         const pct = r.bytesTotal > 0 ? (100 * r.bytesRead) / r.bytesTotal : 0;
         const ids = r.targetIds;
         const to = ids.length === 1 ? `→ ${nameOf(ids[0])}` : ids.length > 1 ? `→ ${ids.length} destinos` : '';
+        const stateTip = [
+          `Estado\t${st.label}`,
+          r.file ? `Fichero\t${r.file}` : null,
+          `Velocidad\t${formatSpeed(r.speed)}`,
+          `Progreso\t${Math.floor(pct)}%`,
+        ].filter((line): line is string => line != null).join('\n');
         return (
           <div className={`drow reader-row${selected === r.id ? ' sel' : ''}`} key={r.id} role="option" aria-selected={selected === r.id}
             onMouseDown={e => e.stopPropagation()} onClick={() => onSelect(r.id)}
@@ -98,8 +110,8 @@ export function ReaderList({ readers: all, targets, devices, selected, onSelect,
             </div>
             <div className="dside">
               <div className="nums">
-                <span data-tip="Velocidad de lectura">{formatSpeed(r.speed)}</span>
-                <span className={wait ? 'warn' : ''}>{wait ?? 'leyendo'}</span>
+                <span className="speed" data-tip="Velocidad de lectura">{formatSpeed(r.speed)}</span>
+                <span className="rstate" style={{ color }} data-tip={stateTip}>{st.short}</span>
                 <b>{Math.floor(pct)}%</b>
               </div>
               {/* Como un escritor: el círculo es el fichero que lee (nombre y %, en el tooltip); la barra, el total. */}

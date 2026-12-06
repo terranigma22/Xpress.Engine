@@ -22,6 +22,7 @@ public sealed class Target
         Id = id;
         _root = root;
         Config = config;
+        IndexDepth = config.IndexDepth;
         Identity = identity;
         IsolatedBudget = config.Read is IsolatedRead read ? new RamBudget(read.MaxRam, read.Chunk) : null;
         // Llega con el engine en pausa general: espera como los demás.
@@ -34,6 +35,35 @@ public sealed class Target
     public string Root => _root;
 
     public TargetConfig Config { get; }
+
+    private volatile IndexDepth _indexDepth;
+
+    /// <summary>
+    /// Profundidad de indexado efectiva. Se puede cambiar en caliente
+    /// (<see cref="SetIndexDepth"/>); el índice se rehace con la nueva.
+    /// </summary>
+    public IndexDepth IndexDepth
+    {
+        get => _indexDepth;
+        internal set => _indexDepth = value;
+    }
+
+    /// <summary>
+    /// Cómo va el indexado de este dispositivo, o null si no indexa o aún no se ha creado.
+    /// No lee el disco.
+    /// </summary>
+    public IndexInfo? IndexState
+    {
+        get
+        {
+            DeviceIndex? index;
+            lock (_engine.Sync) index = Index;
+            return index?.State;
+        }
+    }
+
+    /// <summary>Cambia la profundidad de indexado y rehace el índice, sin tocar la copia en curso.</summary>
+    public void SetIndexDepth(IndexDepth depth) => _engine.SetIndexDepth(this, depth);
 
     /// <summary>Datos opcionales del dispositivo que dio el cliente (para reconocerlo y para estadísticas).</summary>
     public DeviceIdentity Identity { get; }
@@ -205,26 +235,19 @@ public sealed class Target
     /// <summary>Memoria del explorador (null hasta que se explora, o si está desactivada). Bajo <see cref="CopyEngine.Sync"/>.</summary>
     internal DeviceIndex? Index { get; set; }
 
-    /// <summary>Vigila todo el dispositivo para notar lo que se borra fuera de la app (<see cref="EngineOptions.RecordOutsideDeletes"/>).</summary>
-    internal FileSystemWatcher? DeviceWatcher { get; set; }
-
     /// <summary>Carpetas que se están vigilando. Bajo su propio candado.</summary>
     internal List<FolderWatch> Watches { get; } = [];
     internal bool MarkerOnDisk { get; set; }
     internal bool MarkerFailed { get; set; }
 
-    /// <summary>Algunos ficheros ya completados (ruta relativa y tamaño), como prueba al reconocer el dispositivo. Bajo Sync.</summary>
-    internal List<(string Relative, long Length)> CompletedSample { get; } = [];
+    /// <summary>
+    /// Las entregas de este destino y los contadores que salen de ellas. Es el único sitio que sabe
+    /// cuántos ficheros y bytes hay en el dispositivo. Bajo <see cref="CopyEngine.Sync"/>.
+    /// </summary>
+    internal TargetDeliveries Deliveries { get; } = new();
 
     /// <summary>Le queda trabajo pendiente o en curso. Bajo Sync.</summary>
-    internal bool HasOpenWork => FilesDone < FilesTotal || RepeatsOpen > 0 || Running.Count > 0;
-
-    /// <summary>
-    /// Lo entregado en esta sesión, por ruta dentro del destino. Nunca se borra mientras el destino
-    /// exista: si un fichero vuelve a entrar (lo borraron en el dispositivo), se copia y se
-    /// actualiza su registro, pero no cuenta como copia nueva. Bajo Sync.
-    /// </summary>
-    internal Dictionary<string, DeliveredFile> Delivered { get; } = new(StringComparer.OrdinalIgnoreCase);
+    internal bool HasOpenWork => Deliveries.FilesDone < Deliveries.FilesTotal || RepeatsOpen > 0 || Running.Count > 0;
 
     /// <summary>Recopias (ficheros ya entregados que se vuelven a copiar) pendientes o en curso. Bajo Sync.</summary>
     internal int RepeatsOpen { get; set; }
@@ -253,7 +276,7 @@ public sealed class Target
     /// </summary>
     public IReadOnlyList<DeliveredFile> GetDelivered()
     {
-        lock (_engine.Sync) return [.. Delivered.Values];
+        lock (_engine.Sync) return [.. Deliveries.All];
     }
 
     /// <summary>
@@ -285,7 +308,9 @@ public sealed class Target
     /// <summary>
     /// Bytes compartidos que este destino tiene esperando a ser escritos. Con su tope
     /// (<see cref="CopyEngine.SharedRamOf"/>) decide si el lector le da el siguiente fichero ya o
-    /// después: así un destino lento nunca frena a los rápidos. Con Interlocked.
+    /// después. En <see cref="MemoryMode.Throughput"/> un destino lento no frena a los rápidos; en
+    /// <see cref="MemoryMode.Bounded"/> el lector espera al más lento solo cuando el fichero no cabe
+    /// entero en la RAM libre o se limita la RAM, como el Copier. Con Interlocked.
     /// </summary>
     private long _sharedQueued;
     internal long SharedQueued => Interlocked.Read(ref _sharedQueued);
@@ -306,10 +331,6 @@ public sealed class Target
 
     // Estado bajo CopyEngine.Sync.
     internal HashSet<Transfer> Running { get; } = [];
-    internal long TotalBytes { get; set; }
-    internal long CompletedBytes { get; set; }
-    internal int FilesTotal { get; set; }
-    internal int FilesDone { get; set; }
     internal int FilesFailed { get; set; }
     internal int FilesSkipped { get; set; }
     internal int FilesDeleted { get; set; }

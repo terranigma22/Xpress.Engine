@@ -31,7 +31,7 @@ public sealed partial class CopyEngine
                 items.Add(new WorkItem(t.Id, RelativeOf(t), t.File.Length, WorkState.Failed, Reason: t.FailReason));
             foreach (var (id, path, length) in target.CancelledLog)
                 items.Add(new WorkItem(id, path, length, WorkState.Cancelled));
-            foreach (var d in target.Delivered.Values.OrderBy(d => d.LastCopiedUtc))
+            foreach (var d in target.Deliveries.All.OrderBy(d => d.LastCopiedUtc))
                 items.Add(new WorkItem(0, d.RelativePath, d.Length, WorkState.Done));
             return items;
         }
@@ -44,7 +44,7 @@ public sealed partial class CopyEngine
             return _transfers.Values.Count(t => t.Target == target && !t.IsTerminal && !t.IsCancelled)
                 + target.Failed.Count(f => !_transfers.ContainsKey(f.Id))
                 + target.CancelledLog.Count
-                + target.Delivered.Count;
+                + target.Deliveries.Count;
     }
 
     /// <summary>Su sitio en la cola de su lector (los aislados copian en ese orden).</summary>

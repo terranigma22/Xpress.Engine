@@ -16,6 +16,9 @@ internal sealed class RamBudget(long capacity, long chunk)
     public long Capacity { get; } = capacity;
     public long InUse { get { lock (_sync) return Capacity - _available; } }
 
+    /// <summary>Bytes que hay que reservar para leer <paramref name="size"/> (el tamaño real del búfer).</summary>
+    public int CapacityFor(int size) => Pool.CapacityFor(size);
+
     public async ValueTask RentAsync(long bytes, CancellationToken ct)
     {
         if (bytes > Capacity)

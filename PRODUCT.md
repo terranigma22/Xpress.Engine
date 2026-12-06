@@ -20,7 +20,7 @@ Copy content to many devices at the same time, as fast as the hardware allows, w
 
 ## Positioning
 
-Built on the Xpress Copy Engine: one temporary reader per source volume that reads each file once and fans it out to every disk target; isolated readers for slow devices so they never slow the rest; safe writes (`.xpart` + rename); a disconnected device keeps its session and resumes when it comes back, recognised by a session marker written on the device. Session counters (bytes, files, %, average speed) are never reset while a device is connected, because statistics and payments depend on them.
+Built on the Xpress Copy Engine: one temporary reader per source volume that reads each file once and fans it out to every disk target; isolated readers for slow devices so they never slow the rest; safe writes (`.xpart` + rename); a disconnected device keeps its session and resumes when it comes back, recognised by a session marker written on the device. The device list reflects what is on the device: deleting a file updates its file and byte counts, and copying the same path again counts once. Session history (the day log) keeps every copy and delete for statistics and payments.
 
 ## Operating Context
 

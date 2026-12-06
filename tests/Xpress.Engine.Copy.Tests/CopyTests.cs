@@ -344,11 +344,12 @@ public sealed class CopyTests
     public void Defaults_match_the_design()
     {
         var engine = new EngineOptions();
-        Assert.Null(engine.SharedRam);                       // se adapta a la RAM libre al crear el engine
+        Assert.Null(engine.SharedRam);                        // automático: RAM total − reserva
+        Assert.Equal(MemoryMode.Bounded, engine.MemoryMode);  // como el Copier: cola acotada
         Assert.Equal(1.GB(), engine.KeepFreeRam);
 
         var target = new TargetConfig();
-        Assert.Equal(Read.Shared(), target.Read);            // tope por destino: la mitad de la RAM compartida
+        Assert.Equal(Read.Shared(), target.Read);            // por defecto, la RAM por proceso
         Assert.Equal(WriteMode.Buffered, target.WriteMode);
         Assert.Equal(VerifyMode.Size, target.Verify);
         Assert.Equal(Read.Isolated(2.MB(), 200.MB()), Read.Isolated());

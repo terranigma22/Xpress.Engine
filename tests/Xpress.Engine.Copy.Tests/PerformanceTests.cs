@@ -3,9 +3,11 @@ using System.Diagnostics;
 namespace Xpress.Engine.Copy.Tests;
 
 /// <summary>
-/// Un destino rápido nunca va al paso de uno lento: el lector no espera a nadie al terminar un
-/// fichero y cada destino escribe su cola a su ritmo (el usuario lo midió en Windows: el Copier
-/// tardaba 44 s y 1:21 en dos discos; el engine, 1:20 en los dos).
+/// Con <see cref="MemoryMode.Throughput"/> un destino rápido nunca va al paso de uno lento: el lector
+/// no espera a nadie al terminar un fichero y cada destino escribe su cola a su ritmo (el usuario lo
+/// midió en Windows: el Copier tardaba 44 s y 1:21 en dos discos; el engine, 1:20 en los dos). El
+/// defecto es <see cref="MemoryMode.Bounded"/> (disciplina del Copier), que se prueba en
+/// <c>MemoryModeTests</c>.
 /// </summary>
 public sealed class PerformanceTests
 {
@@ -19,7 +21,7 @@ public sealed class PerformanceTests
 
     [Theory]
     [InlineData(64)]   // RAM de sobra: el rápido va todo lo rápido que puede
-    [InlineData(2)]    // RAM justa: el lento ocupa su parte y el rápido sigue igualmente
+    [InlineData(16)]   // RAM suficiente para el trabajo entero (8 MB): el rápido se adelanta igual
     public async Task A_fast_target_does_not_wait_for_a_slow_one(int sharedRamMb)
     {
         using var src = new TempDir("src");
@@ -28,7 +30,7 @@ public sealed class PerformanceTests
         for (var i = 0; i < Files; i++) src.File($"Show/E{i:00}.mkv", FileSize, seed: i + 1);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = sharedRamMb * 1024L * 1024, SharedChunk = Chunk });
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = sharedRamMb * 1024L * 1024, SharedChunk = Chunk, MemoryMode = MemoryMode.Throughput });
         var fast = engine.AddTarget(fastDir.Path);
         var slow = engine.AddTarget(slowDir.Path);
         engine.TestBeforeWrite = (target, _) => target == slow ? Task.Delay(SlowPerBlock) : Task.CompletedTask;
@@ -55,10 +57,20 @@ public sealed class PerformanceTests
     }
 
     [Fact]
-    public async Task The_adaptive_shared_ram_stays_between_512_MB_and_4_GB()
+    public async Task Shared_ram_is_auto_by_default_and_explicit_when_set()
     {
         await using var engine = CopyEngine.Create();
-        Assert.InRange(engine.SharedRam, 512L * 1024 * 1024, 4L * 1024 * 1024 * 1024);
+        var auto = Math.Max(7.MB(), GC.GetGCMemoryInfo().TotalAvailableMemoryBytes - 1.GB());
+        Assert.Equal(auto, engine.SharedRam);
+        Assert.Equal(MemoryMode.Bounded, engine.MemoryMode);
+
+        await using var other = CopyEngine.Create(new EngineOptions { SharedRam = 2L * 1024 * 1024 * 1024 });
+        Assert.Equal(2L * 1024 * 1024 * 1024, other.SharedRam);
+        Assert.Equal(MemoryMode.Bounded, other.MemoryMode);
+
+        // Sin tope de 4 GB: un equipo grande puede fijar un techo mucho mayor.
+        await using var huge = CopyEngine.Create(new EngineOptions { SharedRam = 64L * 1024 * 1024 * 1024 });
+        Assert.Equal(64L * 1024 * 1024 * 1024, huge.SharedRam);
     }
 
     [Fact]
@@ -202,6 +214,45 @@ public sealed class PerformanceTests
         while (pool.Used && DateTime.UtcNow < limit) await Task.Delay(50, Ct);
         Assert.False(pool.Used, "en reposo se sueltan los búferes");
         Assert.Equal(0, pool.Retained);
+    }
+
+    [Fact]
+    public async Task A_finished_writer_releases_its_ram_while_another_keeps_copying()
+    {
+        using var src = new TempDir("src");
+        using var fastDir = new TempDir("fast");
+        using var slowDir = new TempDir("slow");
+        var fastFile = src.File("rapido.bin", 3 * Chunk, seed: 1);
+        var slowFile = src.File("lento.bin", 40 * Chunk, seed: 2);
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = Chunk });
+        var fast = engine.AddTarget(fastDir.Path, new TargetConfig { Read = Read.Isolated(chunk: Chunk, maxRam: 8 * Chunk) });
+        var slow = engine.AddTarget(slowDir.Path, new TargetConfig { Read = Read.Isolated(chunk: Chunk, maxRam: 8 * Chunk) });
+        engine.TestBeforeWrite = (target, _) => target == slow ? Task.Delay(30, Ct) : Task.CompletedTask;
+
+        // Primero el lento, para que siga copiando cuando el rápido termine.
+        var slowJob = engine.Copy([slowFile], [slow]);
+        await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single(t => t.Id == slow.Id).Running.Count > 0, "el lento empieza");
+        var fastJob = engine.Copy([fastFile], [fast]);
+        await fastJob.Completion.WaitAsync(Timeout, Ct);
+        await WaitUntilAsync(() => fast.Isolated is null, "el escritor rápido termina");
+
+        Assert.False(slowJob.Completion.IsCompleted, "el lento sigue copiando");
+        // El rápido ya soltó sus búferes; antes se quedaban retenidos hasta que el engine entero parase.
+        Assert.Equal(0, fast.IsolatedBudget!.Pool.Retained);
+        Assert.False(fast.IsolatedBudget.Pool.Used);
+
+        await slowJob.Completion.WaitAsync(Timeout, Ct);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, string what)
+    {
+        var until = DateTime.UtcNow + Timeout;
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < until, what);
+            await Task.Delay(10, Ct);
+        }
     }
 
     [Fact]

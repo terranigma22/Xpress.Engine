@@ -45,9 +45,20 @@ var sessions = new Sessions(Settings.DataDir);
 sessions.TakePrevious();
 // El engine anota cada fichero copiado o fallido en su historial del día (historial/aaaa-mm-dd.jsonl).
 var historyDir = Path.Combine(Settings.DataDir, "historial");
-builder.Services.AddSingleton(_ => CopyEngine.Create(new EngineOptions { JournalPath = sessions.JournalPath, HistoryDir = historyDir }));
-builder.Services.AddSingleton(new EventFeed { LogDir = Path.Combine(Settings.DataDir, "registro") });
 builder.Services.AddSingleton(_ => Settings.Load());
+builder.Services.AddSingleton(sp =>
+{
+    var settings = sp.GetRequiredService<Settings>();
+    return CopyEngine.Create(new EngineOptions
+    {
+        JournalPath = sessions.JournalPath,
+        HistoryDir = historyDir,
+        // El presupuesto total se fija al crear el engine: cambiarlo requiere reiniciar.
+        SharedRam = settings.SharedRamBytes(),
+        MemoryMode = Settings.ToMemoryMode(settings.MemoryMode),
+    });
+});
+builder.Services.AddSingleton(new EventFeed { LogDir = Path.Combine(Settings.DataDir, "registro") });
 builder.Services.AddSingleton<AutoAttach>();
 
 var app = builder.Build();
@@ -81,6 +92,9 @@ var startedAt = DateTime.Now;
 
 Target? FindTarget(int id) => engine.Targets.FirstOrDefault(t => t.Id == id);
 
+// Lleva a los destinos activos la profundidad de indexado que toca (por categoría o por dispositivo).
+void ApplyIndexDepths() => IndexDepths.ApplyAll(engine, settings);
+
 // Los datos de los dispositivos (formato, libre) se refrescan como mucho cada 1,5 s.
 IReadOnlyList<Device> cachedDevices = [];
 var devicesAt = DateTime.MinValue;
@@ -103,9 +117,50 @@ Device? DeviceOf(string root) => Devices()
     .FirstOrDefault();
 
 
+// Memoria real del proceso (lo que ve el sistema), no la contabilidad del presupuesto del engine.
+static (long WorkingSet, long PrivateBytes, long GcHeap, long Committed) ProcessMemory()
+{
+    using var process = System.Diagnostics.Process.GetCurrentProcess();
+    return (process.WorkingSet64, process.PrivateMemorySize64,
+        GC.GetTotalMemory(forceFullCollection: false), GC.GetGCMemoryInfo().TotalCommittedBytes);
+}
+
 const int MaxPriority = 5;
 
-app.MapGet("/api/health", () => Results.Ok(new { ok = true }));
+app.MapGet("/api/health", () =>
+{
+    var snapshot = engine.GetSnapshot();
+    var health = snapshot.Health;
+    var memory = ProcessMemory();
+    return Results.Ok(new
+    {
+        // Degradado: el engine sigue vivo, pero algún servicio de fondo está reintentando.
+        ok = health is null || health.State != EngineHealth.Degraded,
+        engine = health is null ? null : new
+        {
+            state = health.State.ToString(),
+            health.Component,
+            health.Reason,
+            health.Faults,
+        },
+        // La cifra del engine es contabilidad; la del proceso es la real.
+        memory = new
+        {
+            mode = engine.MemoryMode == MemoryMode.Bounded ? "bounded" : "throughput",
+            sharedRamInUse = snapshot.SharedRamInUse,
+            sharedRamCapacity = snapshot.SharedRamCapacity,
+            sharedRamRetained = snapshot.SharedRamRetained,
+            sharedRamAuto = settings.SharedRamMb == 0,
+            process = new
+            {
+                workingSet = memory.WorkingSet,
+                privateBytes = memory.PrivateBytes,
+                gcHeap = memory.GcHeap,
+                committed = memory.Committed,
+            },
+        },
+    });
+});
 
 // Dispositivos detectados (esto es del cliente, no del engine).
 app.MapGet("/api/devices", () => DeviceScanner.List(engine.Targets, settings));
@@ -125,6 +180,7 @@ app.MapPost("/api/devices/kind", (DeviceKindRequest request) =>
     foreach (var t in engine.Targets.Where(t => Path.GetFullPath(t.Root) == Path.GetFullPath(device.Root)))
         t.Labels = new Dictionary<string, string>(t.Labels) { ["kind"] = kind };
     feed.Note($"{device.Name}: tipo cambiado a mano; la lectura y la escritura se aplican al volver a conectarlo", "acc");
+    ApplyIndexDepths();
     return Results.Ok(DeviceScanner.List(engine.Targets, settings));
 });
 
@@ -156,6 +212,19 @@ app.MapPost("/api/devices/delete-allowed", (DeviceDeleteRequest request) =>
     return Results.Ok(DeviceScanner.List(engine.Targets, settings));
 });
 
+// Profundidad de indexado del explorador por dispositivo. null: la de su categoría.
+app.MapPost("/api/devices/index", (DeviceIndexRequest request) =>
+{
+    if (request.Depth is not null && !Settings.IndexModes.Contains(request.Depth))
+        return Results.BadRequest(new { error = $"Modo de indexado desconocido: {request.Depth}" });
+    var chosen = DeviceScanner.List(engine.Targets, settings).Where(d => request.Ids?.Contains(d.Id) == true).ToList();
+    if (chosen.Count == 0) return Results.BadRequest(new { error = "Ese dispositivo no está disponible." });
+    settings.SetIndexDepth(chosen.Select(d => (d.Id, d.Kind)), request.Depth);
+    ApplyIndexDepths();
+    devicesAt = DateTime.MinValue;
+    return Results.Ok(DeviceScanner.List(engine.Targets, settings));
+});
+
 // ¿Sale en Destinos y recibe lo que se tira «a todos»? Sin dispositivo conocido, sí.
 var lastNames = new Dictionary<int, string>();
 // Borrados en curso por destino (uno a la vez en cada uno) y los que siguen en segundo plano.
@@ -179,6 +248,8 @@ app.MapPost("/api/settings", (SettingsRequest request) =>
 {
     var error = settings.Apply(request);
     settings.ApplyTo(engine);
+    ApplyIndexDepths();
+    devicesAt = DateTime.MinValue;   // que la próxima lectura de dispositivos ya vea la profundidad nueva
     return error is null ? Results.Ok(settings.View()) : Results.BadRequest(new { error });
 });
 
@@ -569,6 +640,7 @@ app.MapPost("/api/copy/preview", (CopyRequest request) =>
 app.MapGet("/api/snapshot", () =>
 {
     var snapshot = engine.GetSnapshot();
+    var memory = ProcessMemory();
     // Los ocultos no salen, salvo con trabajo en curso (como el Copier con los que leen).
     var hidden = engine.Targets.Where(t => !IsVisible(t)).Select(t => t.Id).ToHashSet();
     var targets = snapshot.Targets
@@ -589,6 +661,10 @@ app.MapGet("/api/snapshot", () =>
         WorkCount = FindTarget(t.Id)?.WorkCount ?? 0,
         // Borrando en segundo plano: cuántos ficheros de cuántos.
         Deleting = deletes.TryGetValue(t.Id, out var del) && del.Last is { } dp ? new { dp.Files, dp.Total } : null,
+        // Cómo va el indexado del explorador (no afecta a la copia).
+        Index = t.Index is { } idx
+            ? new { Depth = DeviceScanner.IndexDepthText(idx.Depth), idx.Folders, idx.Pending, idx.Complete, idx.DiskReads }
+            : null,
         t.Priority,
         t.BytesDone,
         t.BytesTotal,
@@ -667,6 +743,26 @@ app.MapGet("/api/snapshot", () =>
         }).ToList(),
         snapshot.SharedRamInUse,
         snapshot.SharedRamCapacity,
+        // Búferes libres guardados en el pool y modo de memoria del lector compartido.
+        snapshot.SharedRamRetained,
+        // Techo automático (RAM del sistema − reserva) o fijado a mano.
+        sharedRamAuto = settings.SharedRamMb == 0,
+        memoryMode = engine.MemoryMode == MemoryMode.Bounded ? "bounded" : "throughput",
+        process = new
+        {
+            workingSet = memory.WorkingSet,
+            privateBytes = memory.PrivateBytes,
+            gcHeap = memory.GcHeap,
+            committed = memory.Committed,
+        },
+        // Salud de los servicios de fondo: el engine nunca falla en silencio.
+        health = snapshot.Health is { } healthState ? new
+        {
+            state = healthState.State.ToString(),
+            healthState.Component,
+            healthState.Reason,
+            healthState.Faults,
+        } : null,
         // RAM del equipo: el total lo da el runtime; la disponible, el sondeo del engine.
         systemRamTotal = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes,
         systemRamAvailable = MemoryProbe.Default?.AvailableBytes(),
@@ -1024,6 +1120,7 @@ internal sealed record DeviceKindRequest(string Id, string? Kind);
 internal sealed record DeviceVisibleRequest(string[]? Ids, bool Visible);
 
 internal sealed record DeviceDeleteRequest(string[]? Ids, bool Allowed);
+internal sealed record DeviceIndexRequest(string[]? Ids, string? Depth);
 internal sealed record CloneRequest(int FromId, int[]? ToIds);
 internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles, string? Mode = null, string? Folder = null);
 internal sealed record SwitchReaderRequest(string Root, string To);

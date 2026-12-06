@@ -8,16 +8,46 @@ public static class SizeExtensions
     public static long GB(this int value) => value * 1024L * 1024L * 1024L;
 }
 
+/// <summary>
+/// Qué hace el lector compartido cuando un destino va lento a mitad de fichero.
+/// </summary>
+public enum MemoryMode
+{
+    /// <summary>
+    /// El lector no espera a ningún destino: la cola de cada uno no tiene tope y solo limita el
+    /// presupuesto compartido. Los rápidos se adelantan; la RAM puede subir hasta el presupuesto.
+    /// Es el comportamiento anterior.
+    /// </summary>
+    Throughput,
+
+    /// <summary>
+    /// Como el Copier: cada destino tiene una cola acotada por fichero. Si el fichero cabe en la RAM
+    /// libre (y <see cref="EngineOptions.LimitRam"/> está apagado) se encola entero y el lector no
+    /// espera a ese destino; si no cabe, o se limita la RAM, la cola es
+    /// <see cref="EngineOptions.ProcessRam"/> + <see cref="EngineOptions.ExtraRam"/> y el lector se
+    /// para en el destino más lento de ese fichero. La RAM es predecible. Es el modo por defecto.
+    /// </summary>
+    Bounded,
+}
+
 /// <summary>Opciones globales del engine. Todo tiene un valor por defecto pensado para PCs modestos.</summary>
 public sealed record EngineOptions
 {
     /// <summary>
     /// RAM para el reparto compartido (todos los orígenes): los bloques leídos que esperan a que
-    /// cada destino los escriba. Es lo que deja a un destino rápido ir por delante de uno lento sin
-    /// esperarlo. Por defecto (<c>null</c>) se adapta a la RAM libre al crear el engine, como el
-    /// Copier: la mitad de la libre menos la reserva, entre 512 MB y 4 GB.
+    /// cada destino los escriba. Es un techo explícito, no una medición. <c>null</c> (por defecto)
+    /// significa automático: la RAM total que ve el runtime menos <see cref="KeepFreeRam"/>. Se fija
+    /// al crear el engine; para cambiarlo hay que crear otro.
     /// </summary>
     public long? SharedRam { get; init; }
+
+    /// <summary>
+    /// Qué hace el lector con un destino lento a mitad de fichero (<see cref="MemoryMode"/>). Por
+    /// defecto <see cref="MemoryMode.Bounded"/>, como el Copier: cola acotada y RAM predecible.
+    /// Con <see cref="MemoryMode.Throughput"/> los destinos rápidos se adelantan y la RAM puede
+    /// subir hasta <see cref="SharedRam"/>.
+    /// </summary>
+    public MemoryMode MemoryMode { get; init; } = MemoryMode.Bounded;
 
     /// <summary>
     /// Tamaño de trozo de los lectores compartidos (uno por volumen de origen). Es el mismo para
@@ -31,6 +61,13 @@ public sealed record EngineOptions
     /// (<see cref="CopyEngine.KeepFreeRam"/>).
     /// </summary>
     public long KeepFreeRam { get; init; } = 1.GB();
+
+    /// <summary>
+    /// Opcional: en Windows, al quedar el engine ocioso, devolver al sistema el working set del
+    /// proceso (como el <c>FullFlushMemory</c> del Copier). Apagado por defecto: el reposo ya vacía
+    /// el pool y hace un GC completo. En macOS y Linux no hace nada.
+    /// </summary>
+    public bool TrimWorkingSetOnIdle { get; init; }
 
     /// <summary>Cómo saber la RAM libre del sistema. <c>null</c> desactiva la reserva.</summary>
     public IMemoryProbe? MemoryProbe { get; init; } = Xpress.Engine.Copy.MemoryProbe.Default;
@@ -51,27 +88,26 @@ public sealed record EngineOptions
     public bool ExplorerCache { get; init; } = true;
 
     /// <summary>
-    /// Con <see cref="ExplorerCache"/>: recorrer de fondo todo el dispositivo, poco a poco, para saber
-    /// el tamaño de cada carpeta antes de entrar. Mientras el destino escribe va despacio para no
-    /// quitarle velocidad a la copia. Por defecto sí. Desactivado, solo se conoce lo visitado y su primer nivel.
+    /// Con <see cref="ExplorerCache"/>: cuántas carpetas se recuerdan como mucho por dispositivo. Al
+    /// pasarse, se olvidan las leídas hace más tiempo (nunca la raíz). Por defecto 20 000.
     /// </summary>
-    public bool ExplorerBackgroundIndex { get; init; } = true;
+    public int ExplorerCacheMaxFolders { get; init; } = 20_000;
 
     /// <summary>
     /// Con <see cref="ExplorerCache"/>: anotar en el historial (<see cref="HistoryEvent.Deleted"/>, con
     /// motivo «Borrado fuera de la app») los ficheros que desaparecen del dispositivo sin que los borre
-    /// el engine: desde el Finder, el Explorador o el propio teléfono. Se notan al releer las carpetas
-    /// del dispositivo: cada destino conectado se recorre de fondo y se vigila entero, así cualquier
-    /// fichero que estaba y desaparece se anota, aunque nadie lo explore. Lo que pasa con el
-    /// dispositivo desconectado o el engine cerrado no se puede saber. Por defecto sí.
+    /// el engine: desde el Finder, el Explorador o el propio teléfono. Se notan al releer una carpeta
+    /// (la vigilada que se está mirando o cualquiera que se vuelva a visitar), nunca recorriendo el
+    /// dispositivo entero por detrás. Lo que pasa con el dispositivo desconectado o el engine cerrado
+    /// no se puede saber. Por defecto sí.
     /// </summary>
     public bool RecordOutsideDeletes { get; init; } = true;
 
     /// <summary>
     /// Con <see cref="ExplorerCache"/>: anotar en el historial (<see cref="HistoryEvent.Copied"/>, con
-    /// motivo «Copiado fuera de la app») los ficheros que aparecen en un destino conectado sin que los
-    /// copie el engine: desde el Finder, el Explorador o el propio teléfono. Se anotan cuando dejan de
-    /// crecer, con su tamaño final; un renombrado no cuenta. Por defecto sí.
+    /// motivo «Copiado fuera de la app») los ficheros que aparecen en una carpeta del destino sin que
+    /// los copie el engine: desde el Finder, el Explorador o el propio teléfono. Se anotan cuando dejan
+    /// de crecer, con su tamaño final; un renombrado no cuenta. Por defecto sí.
     /// </summary>
     public bool RecordOutsideCopies { get; init; } = true;
 
@@ -91,18 +127,20 @@ public sealed record EngineOptions
     public bool CopyEmptyFiles { get; init; }
 
     /// <summary>
-    /// «Limitar RAM», como la opción global del Copier. Desactivada (por defecto), un destino puede
-    /// pasarse de su tope a mitad de un fichero mientras quede RAM compartida: el lector no se para
-    /// por él. Activada, ningún destino pasa nunca de <see cref="ProcessRam"/> + <see cref="ExtraRam"/>: el lector
-    /// espera a los destinos a los que está tirando. Gasta menos RAM, pero el lento frena más.
+    /// «Limitar RAM», como la opción global del Copier. Desactivada (por defecto), un fichero que
+    /// cabe en la RAM libre se encola entero y el lector no se para por el destino; si no cabe, la
+    /// cola ya se acota a <see cref="ProcessRam"/> + <see cref="ExtraRam"/>. Activada, ese tope es
+    /// duro también a mitad de fichero: ningún destino pasa nunca de
+    /// <see cref="ProcessRam"/> + <see cref="ExtraRam"/> y el lector espera a los destinos a los que
+    /// está tirando. Gasta menos RAM, pero el lento frena más.
     /// </summary>
     public bool LimitRam { get; init; }
 
     /// <summary>
     /// «Memoria RAM por proceso» del Copier (512 MB por defecto): lo que un destino compartido puede
     /// tener leído y sin escribir para aceptar un fichero nuevo. Con <see cref="LimitRam"/> es además
-    /// su tope duro. Un <see cref="SharedRead.MaxRam"/> del destino manda sobre este valor, y nunca
-    /// pasa de la mitad de la RAM compartida (así un lento no la ocupa entera).
+    /// su tope duro. Un <see cref="SharedRead.MaxRam"/> del destino manda sobre este valor; el único
+    /// techo global es <see cref="SharedRam"/>.
     /// </summary>
     public long ProcessRam { get; init; } = 512L * 1024 * 1024;
 
@@ -135,8 +173,9 @@ public abstract record ReadStrategy;
 /// <summary>Lee del lector compartido del origen. El tamaño de trozo lo fija el origen.</summary>
 /// <param name="MaxRam">
 /// RAM compartida que puede tener este destino esperando a ser escrita. Mientras la tenga ocupada,
-/// el lector sigue leyendo para los demás destinos y a este le llega lo siguiente después: un
-/// destino lento nunca frena a los rápidos. <c>null</c>: la mitad de la RAM compartida.
+/// el lector sigue leyendo para los demás destinos y a este le llega lo siguiente después. En
+/// <see cref="MemoryMode.Bounded"/> además acota la cola del fichero que se está leyendo.
+/// <c>null</c>: se usa <see cref="EngineOptions.ProcessRam"/>.
 /// </param>
 public sealed record SharedRead(long? MaxRam = null) : ReadStrategy;
 
@@ -146,7 +185,7 @@ public sealed record IsolatedRead(long Chunk, long MaxRam) : ReadStrategy;
 /// <summary>Atajos para crear estrategias de lectura con valores por defecto.</summary>
 public static class Read
 {
-    /// <summary>Lectura compartida. Por defecto, cada destino puede ocupar hasta la mitad de la RAM compartida.</summary>
+    /// <summary>Lectura compartida. Por defecto, cada destino puede ocupar <see cref="EngineOptions.ProcessRam"/>.</summary>
     public static SharedRead Shared(long? maxRam = null) => new(maxRam);
 
     /// <summary>Lectura aislada. Por defecto trozo de 2 MB y 200 MB de RAM, como Xpress.</summary>
@@ -179,12 +218,50 @@ public enum VerifyMode
     Size,
 }
 
+/// <summary>
+/// Cuánto indexa un dispositivo para el explorador. El recorrido se hace de fondo y con pausas
+/// mientras el destino escribe; nunca quita velocidad a la copia. Lo que se visita siempre se lee,
+/// aunque esté por debajo de la profundidad: esto solo limita el recorrido anticipado.
+/// </summary>
+public enum IndexDepth
+{
+    /// <summary>No se indexa: cada visita lee el disco.</summary>
+    Off = 0,
+
+    /// <summary>Solo la raíz (el primer nivel visible). Por defecto.</summary>
+    Root = 1,
+
+    /// <summary>La raíz y un nivel más de carpetas.</summary>
+    Two = 2,
+
+    /// <summary>Todo el dispositivo, poco a poco. Solo se elige a mano.</summary>
+    Full = -1,
+}
+
+/// <summary>Profundidad efectiva como niveles de carpeta (raíz = 0).</summary>
+internal static class IndexDepthExtensions
+{
+    public static int MaxFolderDepth(this IndexDepth depth) => depth switch
+    {
+        IndexDepth.Root => 0,
+        IndexDepth.Two => 1,
+        IndexDepth.Full => int.MaxValue,
+        _ => -1,
+    };
+}
+
 /// <summary>Configuración de un destino. Solo se escribe lo que se quiere cambiar.</summary>
 public sealed record TargetConfig
 {
     public ReadStrategy Read { get; init; } = Xpress.Engine.Copy.Read.Shared();
     public WriteMode WriteMode { get; init; } = WriteMode.Buffered;
     public VerifyMode Verify { get; init; } = VerifyMode.Size;
+
+    /// <summary>
+    /// Cuánto indexa el explorador para este dispositivo. Por defecto solo la raíz; recorrer todo
+    /// (<see cref="IndexDepth.Full"/>) es una decisión manual, porque recorre el dispositivo entero.
+    /// </summary>
+    public IndexDepth IndexDepth { get; init; } = IndexDepth.Root;
 
     /// <summary>
     /// Escribe en la raíz del dispositivo un fichero oculto con el id de la sesión mientras tenga

@@ -56,8 +56,12 @@ var foto = engine.GetSnapshot();                                                
   - cancelar un solo fichero;
   - prioridad;
   - añadir ficheros a un trabajo en marcha.
-- **Para PCs modestos:** 512 MB para el reparto compartido, 200 MB por destino aislado y 1 GB
-  de RAM siempre libre para el sistema (en Windows y Linux).
+- **Para PCs modestos y equipos grandes:** `Bounded` por defecto (como el Copier), con techo
+  automático (RAM del sistema − reserva), 512 MB por destino compartido, 200 MB por destino aislado
+  y 1 GB de RAM siempre libre para el sistema (en Windows y Linux).
+- **Ajustes de memoria en dos niveles:** *Básico* es un preset real (Acotada, 512 MB por
+  dispositivo, sin extra, 1 GB de reserva, techo automático) y el valor por defecto; *Avanzado*
+  deja tocar cada tope.
 - **Omite** los ficheros que ya están en el destino con el mismo tamaño y fecha (±100 s).
 - **Tirar sin detenerse:** `Copy` y `job.Add` vuelven al instante; recorrer carpetas se hace en
   segundo plano, en orden. Una ruta que no existe se avisa con `ItemFailed` y no para lo demás.
@@ -74,13 +78,16 @@ var foto = engine.GetSnapshot();                                                
   (`.xpress-session`) que escribe en el dispositivo mientras tiene trabajo, aunque vuelva con otra
   ruta; sin marca, por su identidad opcional (`DeviceIdentity`) y ficheros ya copiados. Ante la
   duda no reengancha y avisa. `target.Cancel()` cancela lo pendiente de un destino.
-- **Contadores de sesión:** bytes, ficheros, % y media de cada destino acumulan todo lo tirado y
-  no se reinician mientras el destino exista (estadísticas y pagos dependen de ello).
+- **Estadísticas del dispositivo:** los ficheros y bytes de cada destino dicen lo que hay ahora
+  en él: borrar un fichero descuenta, y volver a copiar la misma ruta cuenta una sola vez. El
+  historial del día guarda aparte cada copia y cada borrado (para Hoy y cobros).
 - **Velocidad media real:** el snapshot da la media de cada destino (bytes escritos entre el
   tiempo de trabajo, sin contar pausas) y la ETA sale de ella. Así no salta con la caché del
   sistema. La instantánea sigue disponible en `CurrentBytesPerSecond`.
 
-El diseño completo, con las fases siguientes, está en `docs/diseno-engine.html`.
+El diseño completo, con las fases siguientes, está en `docs/diseno-engine.html`. La arquitectura
+del motor (conceptos, flujo de una copia e invariantes) y por dónde empezar a leer el código están
+en [`docs/arquitectura.md`](docs/arquitectura.md).
 
 ## Probarlo
 

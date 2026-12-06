@@ -39,13 +39,17 @@ internal sealed class DeviceIndex
     private readonly HashSet<string> _queued = new(Planner.PathComparer);
     private readonly SemaphoreSlim _signal = new(0);
     private readonly string _root;
-    private readonly bool _crawl;
+    private readonly IndexDepth _depth;
+    private readonly int _maxDepth;
+    private readonly int _maxFolders;
     private readonly Func<bool> _connected;
     private readonly Func<bool> _busy;
     private readonly Func<string, bool> _ownLive;
+    private readonly CancellationTokenSource _cts;
     private readonly CancellationToken _ct;
     private Task? _worker;
     private bool _crawlStarted;
+    private bool _reading;
     private long _diskReads;
     /// <summary>Lo que acaba de escribir el propio engine: el sistema lo avisará como un cambio más.</summary>
     private readonly Dictionary<string, DateTime> _ownWrites = new(Planner.PathComparer);
@@ -82,23 +86,51 @@ internal sealed class DeviceIndex
     public event Action<IReadOnlyList<(string Rel, long Length)>>? CopiedOutside;
 
     /// <param name="root">Raíz del destino.</param>
-    /// <param name="crawl">Recorrer de fondo todo el dispositivo.</param>
+    /// <param name="depth">Hasta dónde se recorre de fondo. Off no llega aquí: sin índice.</param>
+    /// <param name="maxFolders">Tope de carpetas recordadas; al pasarse se olvidan las más viejas.</param>
     /// <param name="connected">¿El dispositivo está conectado?</param>
     /// <param name="busy">¿El destino está escribiendo? (entonces el lector de fondo va despacio)</param>
     /// <param name="ownLive">¿Esa ruta completa (o algo dentro) la está escribiendo ahora el engine?</param>
     /// <param name="ct">Cierre del engine.</param>
-    public DeviceIndex(string root, bool crawl, Func<bool> connected, Func<bool> busy, Func<string, bool> ownLive, CancellationToken ct)
+    public DeviceIndex(string root, IndexDepth depth, int maxFolders, Func<bool> connected, Func<bool> busy, Func<string, bool> ownLive, CancellationToken ct)
     {
         _ownLive = ownLive;
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        _crawl = crawl;
+        _depth = depth;
+        _maxDepth = depth.MaxFolderDepth();
+        _maxFolders = Math.Max(1, maxFolders);
         _connected = connected;
         _busy = busy;
-        _ct = ct;
+        _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _ct = _cts.Token;
     }
 
     /// <summary>Raíz del destino que se indexa (si el dispositivo vuelve en otra ruta, se empieza de cero).</summary>
     public string Root => _root;
+
+    /// <summary>Profundidad configurada para este índice.</summary>
+    public IndexDepth Depth => _depth;
+
+    /// <summary>Cómo va el recorrido de fondo (carpetas recordadas y las que faltan).</summary>
+    public IndexInfo State
+    {
+        get
+        {
+            lock (_sync)
+            {
+                var pending = _queue.Count + (_reading ? 1 : 0);
+                return new IndexInfo(_depth, _folders.Count, pending, pending == 0,
+                    Interlocked.Read(ref _diskReads));
+            }
+        }
+    }
+
+    /// <summary>Suelta el lector de fondo y los avisos. Lo que ya se sabe se descarta.</summary>
+    public void Dispose()
+    {
+        try { _cts.Cancel(); } catch (ObjectDisposedException) { }
+        _cts.Dispose();
+    }
 
     private string Full(string rel) => rel.Length == 0 ? _root : Path.Combine(_root, rel);
 
@@ -124,14 +156,19 @@ internal sealed class DeviceIndex
         fromCache = cached is not null;
         var entries = cached ?? Read(rel);
         if (revalidate) Enqueue(rel, Priority.Revalidate);
+        // La profundidad se cuenta desde la carpeta que se está mirando, no desde la raíz: con
+        // «dos niveles», entrar en una carpeta indexa esa carpeta y un nivel más, en cualquier
+        // profundidad. Así la memoria del explorador sigue a la navegación.
+        var baseDepth = DepthOf(rel);
         foreach (var sub in entries.Where(e => e.IsFolder))
         {
             var child = Path.Combine(rel, sub.Name);
+            if (DepthOf(child) - baseDepth > _maxDepth) continue;
             bool known;
             lock (_sync) known = _folders.ContainsKey(child);
             if (!known) Enqueue(child, Priority.Prefetch);
         }
-        if (_crawl) StartCrawl();
+        if (_maxDepth > 0) StartCrawl();
         return entries;
     }
 
@@ -190,15 +227,47 @@ internal sealed class DeviceIndex
             var before = old?.Entries ?? (_fresh.Remove(rel) ? [] : null);
             if (before is not null && changed && Present()) Compare(rel, before, entries, gone);
             _folders[rel] = new Folder { Entries = entries, ReadUtc = DateTime.UtcNow };
+            TrimLocked();
         }
         Report(gone);
         List<string> next;
         lock (_sync) { next = [.. _toRead]; _toRead.Clear(); }
         foreach (var path in next) Enqueue(path, Priority.Revalidate);
-        if (_crawl)
-            foreach (var sub in entries.Where(e => e.IsFolder)) Enqueue(Path.Combine(rel, sub.Name), Priority.Crawl);
+        foreach (var sub in entries.Where(e => e.IsFolder))
+        {
+            var child = Path.Combine(rel, sub.Name);
+            if (DepthOf(child) <= _maxDepth) Enqueue(child, Priority.Crawl);
+        }
         if (changed) Changed(rel);
         return entries;
+    }
+
+    /// <summary>Profundidad de una carpeta dentro del destino: la raíz es 0.</summary>
+    private static int DepthOf(string rel)
+    {
+        if (rel.Length == 0) return 0;
+        var depth = 1;
+        foreach (var c in rel)
+            if (c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar) depth++;
+        return depth;
+    }
+
+    /// <summary>Bajo el candado: si hay más carpetas que el tope, se olvidan las leídas hace más tiempo.</summary>
+    private void TrimLocked()
+    {
+        while (_folders.Count > _maxFolders)
+        {
+            string? oldest = null;
+            var at = DateTime.MaxValue;
+            foreach (var (key, value) in _folders)
+            {
+                if (key.Length == 0 || value.ReadUtc >= at) continue;   // la raíz nunca se olvida
+                at = value.ReadUtc;
+                oldest = key;
+            }
+            if (oldest is null) break;
+            _folders.Remove(oldest);
+        }
     }
 
     /// <summary>Lo que hay en una carpeta del disco, sin subcarpetas: lo que se ve (sin ocultos ni la marca de sesión).</summary>
@@ -461,6 +530,7 @@ internal sealed class DeviceIndex
             if (_folders.TryGetValue(parent, out var f))
                 f.Entries = [.. f.Entries, new DiskEntry(Path.GetFileName(rel), true, 0, DateTime.UtcNow)];
             _folders[rel] = new Folder { Entries = [], ReadUtc = DateTime.UtcNow };
+            TrimLocked();
         }
         Changed(parent);
     }
@@ -543,11 +613,11 @@ internal sealed class DeviceIndex
 
     // ───────── lector de fondo ─────────
 
-    /// <summary>Empieza a conocer el dispositivo sin que nadie lo explore: la raíz y, si se recorre, todo.</summary>
+    /// <summary>Empieza a conocer el dispositivo sin que nadie lo explore: la raíz y, si se configuró, sus niveles.</summary>
     public void Prime()
     {
         Enqueue("", Priority.Prefetch);
-        if (_crawl) StartCrawl();
+        if (_maxDepth > 0) StartCrawl();
     }
 
     private void StartCrawl()
@@ -610,8 +680,10 @@ internal sealed class DeviceIndex
                 }
                 // Mientras el destino escribe, el lector de fondo va despacio para no quitarle velocidad.
                 if (_busy()) await Task.Delay(BusyPause, _ct).ConfigureAwait(false);
+                lock (_sync) _reading = true;
                 try { Read(next.Rel); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* ya no está o no se puede leer */ }
+                finally { lock (_sync) _reading = false; }
             }
         }
         catch (OperationCanceledException) { /* cierre del engine */ }

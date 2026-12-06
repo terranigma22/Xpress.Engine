@@ -150,7 +150,7 @@ public sealed class ExplorerTests
     }
 
     [Fact]
-    public async Task Deleting_forgets_the_delivery_so_a_new_drop_copies_again()
+    public async Task Deleting_updates_the_device_stats_and_a_new_drop_counts_once()
     {
         using var src = new TempDir("src");
         using var dst = new TempDir("dst");
@@ -165,16 +165,26 @@ public sealed class ExplorerTests
         Assert.Equal(1, result.Files);
         Assert.Equal(50_000, result.Bytes);
         Assert.Empty(result.Failed);
+        // Lo borrado deja de contar: 2 ficheros y 100 000 bytes, no 3 y 150 000.
         Assert.Equal(2, target.GetDelivered().Count);
+        Assert.DoesNotContain(target.GetWork(), w => w.Path.EndsWith("e1.bin"));
+        var stats = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((2, 100_000L), (stats.FilesDone, stats.BytesDone));
+        Assert.Equal((2, 100_000L), (stats.FilesTotal, stats.BytesTotal));
         await log.WaitForAsync(e => e is FileDeleted { Path: var p } && p.EndsWith("e1.bin"));
 
         var again = await engine.Copy([show], [target], options).Completion.WaitAsync(Timeout, Ct);
         Assert.Equal(1, again.Completed);
         Assert.True(File.Exists(Path.Combine(dst.Path, "Show", "e1.bin")));
+        var t = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((3, 150_000L), (t.FilesDone, t.BytesDone));
+        Assert.Equal((3, 150_000L), (t.FilesTotal, t.BytesTotal));
+        Assert.Equal(0, t.FilesRecopied);
 
         var folder = target.Delete(["Show"]);
         Assert.Equal(3, folder.Files);
         Assert.False(Directory.Exists(Path.Combine(dst.Path, "Show")));
+        Assert.Empty(target.GetWork());
         Assert.Empty(target.GetDelivered());
     }
 
@@ -322,6 +332,110 @@ public sealed class ExplorerTests
         Assert.Equal(0, watch.Version);
     }
 
+    [Fact]
+    public async Task By_default_only_the_root_folder_is_indexed()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("Fotos/2024/viaje.jpg", 1_500, seed: 1);
+        dst.File("Musica/tema.mp3", 800, seed: 2);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+
+        // El bucle de reconexión prepara el índice de la raíz: primer nivel visible y nada más.
+        await Until(() => target.IndexState is { Complete: true, Folders: >= 1 }, "raíz indexada");
+        Assert.Equal(IndexDepth.Root, target.IndexState!.Depth);
+        Assert.Equal(1, target.IndexState.Folders);
+        Assert.Equal(IndexDepth.Root, engine.GetSnapshot().Targets.Single().Index?.Depth);
+
+        // Entrar en una carpeta la lee al momento, pero no recorre lo de dentro por adelantado.
+        Assert.Equal(["Fotos", "Musica"], target.Browse().Entries.Select(e => e.Name));
+        Assert.Equal(["2024"], target.Browse("Fotos").Entries.Select(e => e.Name));
+        await Task.Delay(300, Ct);
+        Assert.Equal(2, target.IndexState!.Folders);
+    }
+
+    [Fact]
+    public async Task Two_levels_index_the_folder_you_open_and_one_more()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("A/B/C/d.bin", 1_000, seed: 1);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path, new TargetConfig { IndexDepth = IndexDepth.Two });
+
+        // Desde la raíz: la raíz y A (un nivel más), pero no B.
+        await Until(() => target.IndexState is { Complete: true, Folders: >= 1 }, "raíz y A indexadas");
+        Assert.NotNull(target.Index!.Info("A", []).Items);
+        Assert.Null(target.Index.Info(Path.Combine("A", "B"), []).Items);
+
+        // Entrar en A: se indexa A y un nivel más (B). C queda para cuando se entre en B.
+        Assert.Equal(["B"], target.Browse("A").Entries.Select(e => e.Name));
+        await Until(() => target.Index!.Info(Path.Combine("A", "B"), []).Items is not null, "B indexada al entrar en A");
+        Assert.Null(target.Index.Info(Path.Combine("A", "B", "C"), []).Items);
+
+        // Entrar en B: ahora el nivel siguiente es C.
+        Assert.Equal(["C"], target.Browse(Path.Combine("A", "B")).Entries.Select(e => e.Name));
+        await Until(() => target.Index!.Info(Path.Combine("A", "B", "C"), []).Items is not null, "C indexada al entrar en B");
+    }
+
+    [Fact]
+    public async Task Full_indexing_is_opt_in_and_crawls_the_device()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("Fotos/2024/viaje.jpg", 1_500, seed: 1);
+        dst.File("Fotos/2024/playa.jpg", 2_500, seed: 2);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path, new TargetConfig { IndexDepth = IndexDepth.Full });
+
+        await Until(() => target.IndexState is { Complete: true, Folders: >= 3 }, "recorrido completo");
+        Assert.Equal(IndexDepth.Full, target.IndexState!.Depth);
+        Assert.Equal(2, target.Index!.Info(Path.Combine("Fotos", "2024"), []).Items);
+    }
+
+    [Fact]
+    public async Task Off_indexing_creates_no_index_and_reads_the_disk_on_every_browse()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("a.bin", 1_000, seed: 1);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path, new TargetConfig { IndexDepth = IndexDepth.Off });
+
+        await Task.Delay(1200, Ct);   // deja pasar el tick de reconexión
+        Assert.Null(target.IndexState);
+        Assert.False(target.Browse().FromCache);
+
+        File.WriteAllText(Path.Combine(dst.Path, "b.bin"), "x");
+        var again = target.Browse();
+        Assert.Equal(["a.bin", "b.bin"], again.Entries.Select(e => e.Name));
+        Assert.False(again.FromCache);
+    }
+
+    [Fact]
+    public async Task Changing_the_index_depth_rebuilds_the_index_in_place()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("Fotos/2024/viaje.jpg", 1_500, seed: 1);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+
+        await Until(() => target.IndexState is { Complete: true }, "raíz indexada");
+        Assert.Equal(IndexDepth.Root, target.IndexState!.Depth);
+
+        target.SetIndexDepth(IndexDepth.Full);
+        await Until(() => target.IndexState is { Depth: IndexDepth.Full, Complete: true, Folders: >= 3 }, "índice rehecho");
+    }
+
+    [Fact]
+    public async Task The_index_cache_has_a_cap_and_never_forgets_the_root()
+    {
+        using var dst = new TempDir("dst");
+        for (var i = 0; i < 10; i++) dst.File($"C{i}/f.bin", 10, seed: i);
+        await using var engine = CopyEngine.Create(new EngineOptions { ExplorerCacheMaxFolders = 3 });
+        var target = engine.AddTarget(dst.Path, new TargetConfig { IndexDepth = IndexDepth.Full });
+
+        await Until(() => target.IndexState is { Complete: true, Folders: <= 3 }, "tope de caché");
+        Assert.Equal(10, target.Index!.Info("", []).Items);
+    }
+
     private static async Task Until(Func<bool> condition, string what)
     {
         var until = DateTime.UtcNow.AddSeconds(20);
@@ -340,7 +454,8 @@ public sealed class ExplorerTests
         dst.File("Series/Show/e2.bin", 2_000, seed: 2);
         dst.File("Series/Otra/x.bin", 500, seed: 3);
         await using var engine = CopyEngine.Create();
-        var target = engine.AddTarget(dst.Path);
+        // Saber el tamaño antes de entrar es recorrer de fondo: ahora es opt-in.
+        var target = engine.AddTarget(dst.Path, new TargetConfig { IndexDepth = IndexDepth.Full });
 
         var first = target.Browse("Series");
         Assert.False(first.FromCache);
@@ -373,8 +488,9 @@ public sealed class ExplorerTests
         using var dst = new TempDir("dst");
         var show = Show(src);
         dst.File("Show/viejo.bin", 1_000, seed: 9);
-        // Sin el recorrido de fondo: aquí se cuentan las lecturas de la carpeta y no deben colarse las suyas.
-        await using var engine = CopyEngine.Create(new EngineOptions { ExplorerBackgroundIndex = false });
+        // Por defecto solo se indexa la raíz: aquí se cuentan las lecturas de la carpeta y no deben
+        // colarse lecturas de fondo de sus subcarpetas.
+        await using var engine = CopyEngine.Create();
         var target = engine.AddTarget(dst.Path);
         using var watch = target.Watch("Show");
         // La raíz, conocida: así la lectura de fondo que la adelanta al vigilar el dispositivo (cada
@@ -388,9 +504,11 @@ public sealed class ExplorerTests
         await engine.Copy([show], [target], new CopyOptions { Structure = Structure.KeepFolder }).Completion.WaitAsync(Timeout, Ct);
         Assert.True(watch.Version > before);
         var listing = target.Browse("Show");
+        Assert.True(listing.FromCache);   // sale de la memoria del explorador, no del disco
         Assert.Equal(["e1.bin", "e2.bin", "e10.bin", "viejo.bin"], listing.Entries.Select(e => e.Name));
         Assert.All(listing.Entries.Take(3), e => Assert.Equal(EntryState.Delivered, e.State));
-        Assert.Equal(reads, target.Index.DiskReads);
+        // Como mucho, el revalidador de fondo relee la carpeta una vez si había pasado el margen.
+        Assert.InRange(target.Index.DiskReads, reads, reads + 1);
 
         // Un cambio de fuera (lo avisa el sistema): la siguiente visita lee el disco.
         File.WriteAllText(Path.Combine(dst.Path, "Show", "fuera.bin"), "x");
@@ -468,7 +586,7 @@ public sealed class ExplorerTests
     }
 
     [Fact]
-    public async Task Any_file_deleted_from_a_connected_device_is_recorded_even_if_nobody_explores_it()
+    public async Task Files_deleted_in_watched_folders_are_recorded_without_a_full_crawl()
     {
         using var dst = new TempDir("dst");
         using var data = new TempDir("data");
@@ -479,9 +597,15 @@ public sealed class ExplorerTests
         await using (var engine = CopyEngine.Create(new EngineOptions { HistoryDir = history }))
         {
             var target = engine.AddTarget(dst.Path);
-            // Nadie lo explora: el engine lo conoce solo, de fondo.
-            await Until(() => target.Index?.Info(Path.Combine("Fotos", "2024"), []).Items == 2
-                && target.Index.Info("Musica", []).Items == 1, "dispositivo conocido");
+            // Carpetas calientes (las que el explorador está mirando): se leen una vez y se vigilan.
+            // Para notar que una carpeta entera desaparece hay que vigilar la carpeta que la contiene.
+            target.Browse();
+            target.Browse(Path.Combine("Fotos", "2024"));
+            target.Browse("Musica");
+            using var root = target.Watch();
+            using var photos = target.Watch(Path.Combine("Fotos", "2024"));
+            using var music = target.Watch("Musica");
+            // Nadie las vuelve a explorar: el aviso del sistema basta.
             File.Delete(Path.Combine(dst.Path, "Fotos", "2024", "viaje.jpg"));
             Directory.Delete(Path.Combine(dst.Path, "Musica"), recursive: true);
             await Until(() => DayHistory.Read(history, DateOnly.FromDateTime(DateTime.Now)).Count(e => e.Event == HistoryEvent.Deleted) == 2, "borrados anotados");
@@ -501,11 +625,16 @@ public sealed class ExplorerTests
         using var data = new TempDir("data");
         var show = Show(src);
         dst.File("Fotos/vieja.jpg", 3_000_000, seed: 1);
+        Directory.CreateDirectory(Path.Combine(dst.Path, "Pelis"));
         var history = Path.Combine(data.Path, "historial");
         await using (var engine = CopyEngine.Create(new EngineOptions { HistoryDir = history }))
         {
             var target = engine.AddTarget(dst.Path);
-            await Until(() => target.Index?.Info("Fotos", []).Items == 1, "dispositivo conocido");
+            // Carpetas calientes: se leen una vez y se vigilan; no se recorre el volumen entero.
+            target.Browse("Fotos");
+            target.Browse("Pelis");
+            using var photos = target.Watch("Fotos");
+            using var pelis = target.Watch("Pelis");
 
             // Lo que copia la app no es «de fuera».
             await engine.Copy([show], [target], new CopyOptions { Structure = Structure.KeepFolder }).Completion.WaitAsync(Timeout, Ct);
