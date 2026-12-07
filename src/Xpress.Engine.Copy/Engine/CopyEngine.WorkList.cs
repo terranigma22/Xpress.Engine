@@ -59,7 +59,7 @@ public sealed partial class CopyEngine
     private int QueuePosition(Transfer t)
     {
         if (!t.Queued) return -1;
-        var pending = t.Target.IsIsolated ? t.Target.Isolated?.Pending : _readers.GetValueOrDefault(t.Volume)?.Pending;
+        var pending = t.Target.IsIsolated ? t.Target.Isolated?.Pending : _readers.Find(t.Volume)?.Pending;
         return pending?.IndexOf(t) ?? int.MaxValue;
     }
 

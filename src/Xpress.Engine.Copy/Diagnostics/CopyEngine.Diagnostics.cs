@@ -20,7 +20,7 @@ public sealed partial class CopyEngine
     /// <summary>Máximo de lecturas simultáneas observado por volumen. Debe ser siempre 1.</summary>
     internal IReadOnlyDictionary<string, int> MaxReadsByVolume
     {
-        get { lock (Sync) return new Dictionary<string, int>(_maxReads, Planner.PathComparer); }
+        get => _readers.MaxReadsByVolume();
     }
 
     /// <summary>Volcado del estado interno, para diagnosticar un test que no termina.</summary>
@@ -33,7 +33,7 @@ public sealed partial class CopyEngine
                 $"Destino {t.Id} pausado={t.IsPaused} aislado={t.IsIsolated} running={t.Running.Count} " +
                 $"hechos={t.Deliveries.FilesDone}/{t.Deliveries.FilesTotal} ram={(t.IsolatedBudget?.InUse ?? 0)} " +
                 $"escritor={(t.Isolated is null ? "no" : $"cola {t.Isolated.Pending.Count}")}"));
-            lines.AddRange(_readers.Values.Select(r => $"Lector {r.Volume} cola={r.Pending.Count} {r.DebugState}"));
+            lines.AddRange(_readers.Live.Select(r => $"Lector {r.Volume} cola={r.Pending.Count} {r.DebugState}"));
             lines.AddRange(_transfers.Values.Select(t =>
                 $"T{t.Id} job={t.Job.Id} destino={t.Target.Id} estado={t.State} enCola={t.Queued} " +
                 $"intentos={t.Attempts} cancelado={t.IsCancelled} {Path.GetFileName(t.DestinationPath)}"));

@@ -16,7 +16,6 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     private readonly SessionJournal _journal;
     private readonly List<Target> _targets = [];
     // Lectores vivos, uno por volumen de origen. Nacen con el primer fichero y mueren al quedarse sin trabajo.
-    private readonly Dictionary<string, SharedReader> _readers = new(Planner.PathComparer);
     private readonly List<Task> _finishedLoops = [];
     // Transferencias no terminadas, por id (para cancelar). Las terminadas se quitan.
     private readonly Dictionary<long, Transfer> _transfers = [];
@@ -24,8 +23,6 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     private readonly Dictionary<string, Transfer> _activeDestinations = new(Planner.PathComparer);
     // Peticiones de copia: se planifican en segundo plano, en orden de llegada.
     private readonly Channel<PlanRequest> _plans = Channel.CreateUnbounded<PlanRequest>(new() { SingleReader = true });
-    private readonly Dictionary<string, int> _activeReads = new(Planner.PathComparer);
-    private readonly Dictionary<string, int> _maxReads = new(Planner.PathComparer);
     private readonly Task _telemetry;
     private readonly Task _planner;
     private readonly Task _watch;
@@ -40,6 +37,8 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     private readonly SessionMarkerService _markers;
     private readonly ReconnectMonitor _reconnect;
     private readonly ExplorerService _explorer;
+    // Lectores compartidos vivos y sus estadísticas (parte del núcleo, bajo Sync).
+    private readonly ReaderRegistry _readers;
     private readonly TelemetryService _telemetryService;
 
     private CopyEngine(EngineOptions options, ResolvedServices services)
@@ -60,6 +59,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         _background = new BackgroundWork(_health);
         _markers = new SessionMarkerService(Sync, _background, _shutdown.Token);
         _reconnect = new ReconnectMonitor(this, _health, Clock, Timings);
+        _readers = new ReaderRegistry(Sync, volume => new SharedReader(this, volume));
         _explorer = new ExplorerService(this, options, Clock, Io, _shutdown.Token);
         _journal = new SessionJournal(services.JournalStore, Clock, Timings, GetJournal);
         // El historial de serie se crea aquí, tras validar: si las opciones no valen, no queda un hilo abierto.
@@ -330,7 +330,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
                 return stats.Snapshot(files.Sum(t => t.File.Length), files.Count);
             }
             readers = [
-                .. _readers.Values.Select(r => WithPending(r.Stats, r.Pending)),
+                .. _readers.Live.Select(r => WithPending(r.Stats, r.Pending)),
                 .. _targets.Where(t => t.Isolated is not null).Select(t => WithPending(t.Isolated!.Stats, t.Isolated!.Pending))];
 
             ramInUse = Memory.Shared.InUse;
@@ -369,7 +369,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
             List<Task> loops;
             lock (Sync)
             {
-                loops = [.. _readers.Values.Select(r => r.Loop),
+                loops = [.. _readers.Live.Select(r => r.Loop),
                     .. _targets.Where(t => t.Isolated is not null).Select(t => t.Isolated!.Loop),
                     .. _finishedLoops];
                 _finishedLoops.Clear();
@@ -765,7 +765,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         List<Action> kicks;
         lock (Sync)
         {
-            kicks = [.. _readers.Values.Select(r => (Action)r.Kick),
+            kicks = [.. _readers.Live.Select(r => (Action)r.Kick),
                 .. _targets.Where(t => t.Isolated is not null).Select(t => (Action)t.Isolated!.Kick)];
         }
         foreach (var kick in kicks) kick();
@@ -1166,7 +1166,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     Lock IReconnectHost.Sync => Sync;
     Lock ITelemetryHost.Sync => Sync;
     IReadOnlyCollection<Target> ITelemetryHost.RegisteredTargets => _targets;
-    IReadOnlyCollection<ReaderStats> ITelemetryHost.ReaderStats => _readerStats.Values;
+    IReadOnlyCollection<ReaderStats> ITelemetryHost.ReaderStats => _readers.AllStats;
     void ITelemetryHost.MarkDisconnected(Target target) => MarkDisconnected(target);
     IReadOnlyCollection<Target> IReconnectHost.RegisteredTargets => _targets;
     void IReconnectHost.MarkDisconnected(Target target) => MarkDisconnected(target);
@@ -1225,12 +1225,8 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
             return;
         }
 
-        if (!_readers.TryGetValue(t.Volume, out var reader))
-        {
-            reader = new SharedReader(this, t.Volume);
-            _readers[t.Volume] = reader;
-            reader.Start(_shutdown.Token);
-        }
+        var reader = _readers.GetOrCreate(t.Volume, out var created);
+        if (created) reader.Start(_shutdown.Token);
         reader.Pending.Add(t);
     }
 
@@ -1240,7 +1236,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         if (!t.Queued) return;
         t.Queued = false;
         if (t.Target.IsIsolated) t.Target.Isolated?.Pending.Remove(t);
-        else if (_readers.TryGetValue(t.Volume, out var reader)) reader.Pending.Remove(t);
+        else _readers.Find(t.Volume)?.Pending.Remove(t);
     }
 
     /// <summary>
@@ -1249,11 +1245,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     /// </summary>
     internal void ReaderFinished(SharedReader reader)
     {
-        if (_readers.TryGetValue(reader.Volume, out var current) && ReferenceEquals(current, reader))
-        {
-            _readers.Remove(reader.Volume);
-            _finishedLoops.Add(reader.Loop);
-        }
+        if (_readers.Retire(reader)) _finishedLoops.Add(reader.Loop);
     }
 
     /// <summary>Un escritor aislado se queda sin trabajo: desaparece. Bajo <see cref="Sync"/>.</summary>
@@ -1269,33 +1261,11 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         }
     }
 
-    private readonly Dictionary<string, ReaderStats> _readerStats = new(StringComparer.OrdinalIgnoreCase);
-
     /// <summary>Las estadísticas de un lector (las mismas toda la sesión). Bajo <see cref="Sync"/> o fuera.</summary>
-    internal ReaderStats ReaderStatsFor(string volume, int? targetId)
-    {
-        lock (Sync)
-        {
-            var key = targetId is { } id ? $"#{id}" : volume;
-            if (!_readerStats.TryGetValue(key, out var stats)) _readerStats[key] = stats = new ReaderStats(volume, targetId);
-            return stats;
-        }
-    }
+    internal ReaderStats ReaderStatsFor(string volume, int? targetId) => _readers.StatsFor(volume, targetId);
 
-    internal void ReadStarted(string volume)
-    {
-        lock (Sync)
-        {
-            var now = _activeReads.GetValueOrDefault(volume) + 1;
-            _activeReads[volume] = now;
-            if (now > _maxReads.GetValueOrDefault(volume)) _maxReads[volume] = now;
-        }
-    }
-
-    internal void ReadEnded(string volume)
-    {
-        lock (Sync) _activeReads[volume] = _activeReads[volume] - 1;
-    }
+    /// <summary>Los lectores compartidos vivos.</summary>
+    internal ReaderRegistry Readers => _readers;
 
     /// <summary>Una transferencia terminó: libera su destino y deja de seguirla.</summary>
     private void Forget(Transfer t)

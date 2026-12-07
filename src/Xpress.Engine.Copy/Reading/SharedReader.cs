@@ -270,9 +270,9 @@ internal sealed class SharedReader
     private async Task CopyFileAsync(List<Transfer> batch, ReaderHelper? helper, int slot, CancellationToken ct)
     {
         var volume = helper?.Volume ?? Volume;
-        _engine.ReadStarted(volume);
+        _engine.Readers.ReadStarted(volume);
         try { await CopyFileCoreAsync(batch, helper, slot, ct).ConfigureAwait(false); }
-        finally { _engine.ReadEnded(volume); }
+        finally { _engine.Readers.ReadEnded(volume); }
     }
 
     private async Task CopyFileCoreAsync(List<Transfer> batch, ReaderHelper? helper, int slot, CancellationToken ct)
