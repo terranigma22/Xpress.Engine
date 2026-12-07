@@ -1,0 +1,119 @@
+namespace Xpress.Engine.Copy.Internal;
+
+/// <summary>
+/// El pulso del engine, una vez por <see cref="EngineOptions.TelemetryInterval"/>: velocidades de
+/// lectores y destinos, sonda de escrituras atascadas, devolución de RAM que sobra y guardado del
+/// diario. Un tick malo se registra en la salud y el siguiente sigue.
+/// </summary>
+internal sealed class TelemetryService(
+    ITelemetryHost host,
+    MemoryManager memory,
+    SessionJournal journal,
+    HealthMonitor health,
+    BackgroundWork background,
+    IEngineIo io,
+    IClock clock,
+    EngineOptions options,
+    EngineTimings timings)
+{
+    // Sin trabajo durante este rato, se devuelven los búferes guardados.
+    private static readonly TimeSpan IdleRelease = TimeSpan.FromSeconds(2);
+
+    // Última devolución de RAM mientras había trabajo (cada MaintenanceInterval como máximo).
+    private DateTime _lastMaintenanceUtc = clock.UtcNow;
+    private DateTime _idleSince = clock.UtcNow;
+
+    public async Task RunAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(options.TelemetryInterval);
+        _idleSince = clock.UtcNow;
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+            {
+                // Un tick malo no puede dejar al engine sin velocidad, sin ETA ni sin liberar RAM.
+                try
+                {
+                    io.OnTelemetryTick();
+                    Tick();
+                    health.Clear("telemetría");
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    health.Fault("telemetría", e);
+                }
+            }
+        }
+        catch (OperationCanceledException) { /* cierre normal */ }
+    }
+
+    private void Tick()
+    {
+        MaintainMemory();
+        journal.SaveIfDue();
+
+        List<ReaderStats> readers;
+        lock (host.Sync) readers = [.. host.ReaderStats];
+        foreach (var stats in readers) stats.UpdateSpeed(options.TelemetryInterval, options.SpeedWindow);
+
+        lock (host.Sync)
+            foreach (var target in host.RegisteredTargets) UpdateTarget(target);
+    }
+
+    private void MaintainMemory()
+    {
+        var inUse = memory.InUse();
+        if (inUse > 0)
+        {
+            _idleSince = clock.UtcNow;
+            // Mientras hay trabajo: si el pool guarda más de lo que se usa (porque un destino ya
+            // terminó), se devuelve al sistema aunque otro siga copiando. No se espera a que el
+            // engine entero quede ocioso: con un disco aún copiando, eso no llega nunca.
+            if (clock.UtcNow - _lastMaintenanceUtc >= timings.MaintenanceInterval)
+            {
+                _lastMaintenanceUtc = clock.UtcNow;
+                memory.Maintain(inUse);
+            }
+        }
+        else if (clock.UtcNow - _idleSince > IdleRelease && memory.ReleaseIdle())
+        {
+            BlockPool.ReleaseToSystem();
+        }
+    }
+
+    /// <summary>Bajo el candado del núcleo: velocidad del destino y, si no avanza, sonda de atasco.</summary>
+    private void UpdateTarget(Target target)
+    {
+        var speed = target.Speed;
+        speed.Update(options.TelemetryInterval,
+            writing: target.Running.Count > 0,
+            paused: !target.CanWork,
+            idle: target.Running.Count == 0 && target.Deliveries.FilesDone == target.Deliveries.FilesTotal,
+            window: options.SpeedWindow);
+        // Una escritura que no avanza: ¿sigue ahí el dispositivo? Si no, se corta.
+        if (target.CanWork && !speed.Probing && target.Running.Any(r => r.Writing)
+            && clock.UtcNow - speed.LastProgressUtc > timings.StallProbeAfter)
+        {
+            speed.Probing = true;
+            background.Track(ProbeStalledAsync(target));
+        }
+    }
+
+    /// <summary>Un destino lleva rato sin escribir: si su dispositivo no responde, se da por desconectado. Nunca lanza.</summary>
+    private async Task ProbeStalledAsync(Target target)
+    {
+        try
+        {
+            var responds = await ReconnectMonitor.RespondsAsync(target).ConfigureAwait(false);
+            lock (host.Sync)
+            {
+                target.Speed.LastProgressUtc = clock.UtcNow;
+                if (!responds) host.MarkDisconnected(target);
+            }
+        }
+        finally
+        {
+            lock (host.Sync) target.Speed.Probing = false;
+        }
+    }
+}

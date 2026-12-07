@@ -10,8 +10,6 @@ public sealed class Target
 {
     private readonly CopyEngine _engine;
     private int _priority;
-    private long _written;
-    private long _lastWritten;
     private volatile string _root;
     private volatile bool _connected = true;
 
@@ -25,7 +23,7 @@ public sealed class Target
         IndexDepth = config.IndexDepth;
         Identity = identity;
         IsolatedBudget = config.Read is IsolatedRead read ? new RamBudget(read.MaxRam, read.Chunk) : null;
-        LastProgressUtc = engine.Clock.UtcNow;
+        Speed = new TargetSpeed(engine.Clock);
         // Llega con el engine en pausa general: espera como los demás.
         if (engine.IsPaused) Gate.Pause();
     }
@@ -213,11 +211,8 @@ public sealed class Target
     /// <summary>Parciales (.xpart) que no se pudieron borrar porque el dispositivo no estaba. Bajo Sync.</summary>
     internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Última vez que se escribió algo en él, para notar una escritura colgada. Bajo Sync.</summary>
-    internal DateTime LastProgressUtc { get; set; }
-
-    /// <summary>Hay una comprobación del dispositivo en marcha (para no lanzar otra). Bajo Sync.</summary>
-    internal bool Probing { get; set; }
+    /// <summary>Su velocidad: la actualiza el bucle de telemetría.</summary>
+    internal TargetSpeed Speed { get; }
     internal void SetRoot(string root) => _root = root;
 
     // Marca de sesión: un candado propio para escribirla o borrarla (E/S fuera del candado del engine).
@@ -330,49 +325,4 @@ public sealed class Target
     private long _runningBytes;
     internal long RunningBytes => Interlocked.Read(ref _runningBytes);
     internal void AddRunningBytes(long bytes) => Interlocked.Add(ref _runningBytes, bytes);
-    internal void AddWritten(long bytes) => Interlocked.Add(ref _written, bytes);
-
-    // Acumuladores de la media. Solo los toca el bucle de telemetría.
-    private TimeSpan _workingTime;
-
-    /// <summary>Tiempo trabajando en la sesión (sin pausas ni ratos ociosos). Nunca se reinicia.</summary>
-    internal TimeSpan WorkingTime => _workingTime;
-    private long _workingBytes;
-
-    /// <summary>Tiempo de trabajo mínimo antes de publicar una media, para no mostrar números absurdos al empezar.</summary>
-    internal static readonly TimeSpan MinimumAverageWindow = TimeSpan.FromSeconds(1);
-
-    /// <summary>
-    /// Velocidad media real de la sesión (bytes/s): todo lo escrito en este destino entre el
-    /// tiempo que ha tenido trabajo, sin pausas. Es la que se muestra y la que da la ETA. Nunca se
-    /// reinicia mientras el destino exista: es parte del histórico de la sesión.
-    /// </summary>
-    internal double AverageSpeed { get; private set; }
-
-    /// <summary>Velocidad del momento: lo escrito en la ventana (<see cref="EngineOptions.SpeedWindow"/>).</summary>
-    internal double CurrentSpeed { get; private set; }
-    private readonly Internal.SpeedWindow _currentWindow = new();
-
-    /// <param name="interval">Tiempo desde la última llamada.</param>
-    /// <param name="writing">Hay al menos un fichero en curso hacia este destino.</param>
-    /// <param name="paused">El destino está pausado: ese tiempo no cuenta para la media.</param>
-    /// <param name="idle">No le queda nada por copiar: ese tiempo tampoco cuenta (no baja la media).</param>
-    /// <param name="window">Ventana de la velocidad del momento.</param>
-    internal void UpdateSpeed(TimeSpan interval, bool writing, bool paused, bool idle, TimeSpan window)
-    {
-        var written = Interlocked.Read(ref _written);
-        var delta = written - _lastWritten;
-        _lastWritten = written;
-
-        if (delta > 0) LastProgressUtc = _engine.Clock.UtcNow;
-        // Sin nada escribiéndose es 0 al momento, y al volver no arrastra lo de antes.
-        if (!writing) { _currentWindow.Reset(); CurrentSpeed = 0; }
-        else CurrentSpeed = _currentWindow.Add(interval, delta, window);
-
-        // Solo cuenta el tiempo con trabajo y sin pausa: ni pausar ni estar ocioso bajan la media.
-        // El tiempo esperando al lector compartido sí cuenta: así la ETA es realista.
-        if (!paused && !idle) _workingTime += interval;
-        _workingBytes += delta;
-        AverageSpeed = _workingTime >= MinimumAverageWindow ? _workingBytes / _workingTime.TotalSeconds : 0;
-    }
 }

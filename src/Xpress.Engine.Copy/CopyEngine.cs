@@ -8,7 +8,7 @@ namespace Xpress.Engine.Copy;
 /// reparte el trabajo. Crea un lector temporal por cada volumen de origen mientras haya algo que
 /// leer de él, y escritores temporales para los destinos. No sabe nada de dispositivos.
 /// </summary>
-public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
+public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetryHost
 {
     private readonly CancellationTokenSource _shutdown = new();
     private readonly EventHub _hub = new();
@@ -40,8 +40,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
     private readonly SessionMarkerService _markers;
     private readonly ReconnectMonitor _reconnect;
     private readonly ExplorerService _explorer;
-    // Última devolución de RAM mientras había trabajo (cada 5 s como máximo).
-    private DateTime _lastMaintenanceUtc;
+    private readonly TelemetryService _telemetryService;
 
     private CopyEngine(EngineOptions options, ResolvedServices services)
     {
@@ -52,7 +51,6 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
         Io = services.Io;
         VolumeResolver = services.VolumeResolver;
         DeviceProbe = services.DeviceProbe;
-        _lastMaintenanceUtc = Clock.UtcNow;
         // Un preset manda: se resuelve para la RAM del equipo y sustituye a los valores sueltos.
         Memory = MemoryManager.Create(options, Timings, IsolatedBudgets);
         if (options.TelemetryInterval <= TimeSpan.Zero) throw new ArgumentException("TelemetryInterval debe ser positivo.", nameof(options));
@@ -69,9 +67,11 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
             ? new HistoryLog(sink, ownsSink: false, Clock)
             : new HistoryLog(options.HistoryDir is { Length: > 0 } dir ? new FileHistorySink(dir) : null, ownsSink: true, Clock);
 
+        _telemetryService = new TelemetryService(this, Memory, _journal, _health, _background, Io, Clock, options, Timings);
+
         // Los servicios de fondo arrancan los últimos, con todo lo demás ya listo. Se supervisan: si
         // uno falla, se registra y se reinicia. Un bucle nunca puede quedarse muerto en silencio.
-        _telemetry = _health.SuperviseAsync("telemetría", RunTelemetryAsync, _shutdown.Token);
+        _telemetry = _health.SuperviseAsync("telemetría", _telemetryService.RunAsync, _shutdown.Token);
         _planner = _health.SuperviseAsync("planificador", RunPlannerAsync, _shutdown.Token);
         _watch = _health.SuperviseAsync("reconexión", _reconnect.RunAsync, _shutdown.Token);
     }
@@ -313,12 +313,12 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
                 var progressDone = Math.Clamp(done - t.RepeatBytesOpen + repeatWritten, 0, progressTotal);
                 var remaining = Math.Max(0, deliveries.TotalBytes - done) + Math.Max(0, t.RepeatBytesOpen - repeatWritten);
                 // La ETA sale de la media, no de la instantánea: así no salta con la caché del sistema.
-                TimeSpan? eta = t.AverageSpeed > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.AverageSpeed) : null;
+                TimeSpan? eta = t.Speed.Average > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.Speed.Average) : null;
                 return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.IsConnected, t.Priority,
                     done, deliveries.TotalBytes, deliveries.FilesDone, deliveries.FilesTotal, t.FilesFailed, t.FilesSkipped,
-                    t.AverageSpeed, t.CurrentSpeed, eta,
+                    t.Speed.Average, t.Speed.Current, eta,
                     [.. t.Running.OrderBy(r => r.Id).Select(r => new RunningFile(r.Id, RelativeOf(r), r.BytesWritten, r.File.Length, r.Writing))],
-                    t.FilesRecopied, t.WorkingTime, progressDone, progressTotal, t.RepeatsOpen,
+                    t.FilesRecopied, t.Speed.WorkingTime, progressDone, progressTotal, t.RepeatsOpen,
                     t.FilesCancelled, t.CancelledRecentFiles, t.FilesDeleted, t.FilesMoved,
                     RamInUse: t.IsolatedBudget?.InUse ?? t.SharedQueued,
                     RamLimit: t.IsolatedBudget?.Capacity ?? Memory.SharedRamWithExtraOf(t));
@@ -784,7 +784,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
     {
         t.Writing = true;
         t.StartedUtc = Clock.UtcNow;
-        t.Target.LastProgressUtc = Clock.UtcNow;
+        t.Target.Speed.LastProgressUtc = Clock.UtcNow;
         Io.OnStarted(t.Info);
         _hub.Publish(new FileStarted(t.Info));
     }
@@ -813,7 +813,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
     {
         t.AddBytes(bytes);
         if (t.CountsAsNew) t.Target.AddRunningBytes(bytes);
-        t.Target.AddWritten(bytes);
+        t.Target.Speed.AddWritten(bytes);
     }
 
     internal void OnCompleted(Transfer t)
@@ -1164,6 +1164,10 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
     internal SessionMarkerService Markers => _markers;
 
     Lock IReconnectHost.Sync => Sync;
+    Lock ITelemetryHost.Sync => Sync;
+    IReadOnlyCollection<Target> ITelemetryHost.RegisteredTargets => _targets;
+    IReadOnlyCollection<ReaderStats> ITelemetryHost.ReaderStats => _readerStats.Values;
+    void ITelemetryHost.MarkDisconnected(Target target) => MarkDisconnected(target);
     IReadOnlyCollection<Target> IReconnectHost.RegisteredTargets => _targets;
     void IReconnectHost.MarkDisconnected(Target target) => MarkDisconnected(target);
     void IReconnectHost.Reattach(Target target, string newRoot, string how) => Reattach(target, newRoot, how);
@@ -1422,94 +1426,6 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
 
 
 
-
-    private async Task RunTelemetryAsync(CancellationToken ct)
-    {
-        using var timer = new PeriodicTimer(Options.TelemetryInterval);
-        var idleSince = Clock.UtcNow;
-        try
-        {
-            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
-            {
-                // Un tick malo no puede dejar al engine sin velocidad, sin ETA ni sin liberar RAM.
-                try
-                {
-                    Io.OnTelemetryTick();
-                    TickTelemetry(ref idleSince);
-                    _health.Clear("telemetría");
-                }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    _health.Fault("telemetría", e);
-                }
-            }
-        }
-        catch (OperationCanceledException) { /* cierre normal */ }
-    }
-
-    private void TickTelemetry(ref DateTime idleSince)
-    {
-        var inUse = Memory.InUse();
-        if (inUse > 0)
-        {
-            idleSince = Clock.UtcNow;
-            // Mientras hay trabajo: si el pool guarda más de lo que se usa (porque un destino ya
-            // terminó), se devuelve al sistema aunque otro siga copiando. No se espera a que el
-            // engine entero quede ocioso: con un disco aún copiando, eso no llega nunca.
-            if (Clock.UtcNow - _lastMaintenanceUtc >= Timings.MaintenanceInterval)
-            {
-                _lastMaintenanceUtc = Clock.UtcNow;
-                Memory.Maintain(inUse);
-            }
-        }
-        else if (Clock.UtcNow - idleSince > TimeSpan.FromSeconds(2) && Memory.ReleaseIdle())
-        {
-            BlockPool.ReleaseToSystem();
-        }
-
-        _journal.SaveIfDue();
-
-        List<ReaderStats> readerStats;
-        lock (Sync) readerStats = [.. _readerStats.Values];
-        foreach (var stats in readerStats) stats.UpdateSpeed(Options.TelemetryInterval, Options.SpeedWindow);
-        lock (Sync)
-        {
-            foreach (var target in _targets)
-            {
-                target.UpdateSpeed(Options.TelemetryInterval,
-                    writing: target.Running.Count > 0,
-                    paused: !target.CanWork,
-                    idle: target.Running.Count == 0 && target.Deliveries.FilesDone == target.Deliveries.FilesTotal,
-                    window: Options.SpeedWindow);
-                // Una escritura que no avanza: ¿sigue ahí el dispositivo? Si no, se corta.
-                if (target.CanWork && !target.Probing && target.Running.Any(r => r.Writing)
-                    && Clock.UtcNow - target.LastProgressUtc > Timings.StallProbeAfter)
-                {
-                    target.Probing = true;
-                    _background.Track(ProbeStalledAsync(target));
-                }
-            }
-        }
-    }
-
-
-    /// <summary>Un destino lleva rato sin escribir: si su dispositivo no responde, se da por desconectado. Nunca lanza.</summary>
-    private async Task ProbeStalledAsync(Target target)
-    {
-        try
-        {
-            var responds = await ReconnectMonitor.RespondsAsync(target).ConfigureAwait(false);
-            lock (Sync)
-            {
-                target.LastProgressUtc = Clock.UtcNow;
-                if (!responds) MarkDisconnected(target);
-            }
-        }
-        finally
-        {
-            lock (Sync) target.Probing = false;
-        }
-    }
 
     // ───────── diario de la sesión ─────────
 
