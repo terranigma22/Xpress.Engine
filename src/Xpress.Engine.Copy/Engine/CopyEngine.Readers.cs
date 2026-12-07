@@ -99,7 +99,7 @@ public sealed partial class CopyEngine
             var newStats = ReaderStatsFor(toVolume, null);
             newStats.TakeOver(ReaderStatsFor(volume, null));
             readerId = newStats.Id;
-            _journalDirty = true;
+            _journal.MarkDirty();
         }
         Kick();
         _hub.Publish(new SourceSwitched(readerId, volume, toVolume, from!, toFolder, files, bytes));

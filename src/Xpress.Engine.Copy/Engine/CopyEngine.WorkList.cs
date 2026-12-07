@@ -92,7 +92,7 @@ public sealed partial class CopyEngine
                 else if (target.Failed.FirstOrDefault(f => f.Id == id) is { } failed)
                 {
                     target.Failed.Remove(failed);
-                    _journalDirty = true;
+                    _journal.MarkDirty();
                     removed++;
                 }
             }

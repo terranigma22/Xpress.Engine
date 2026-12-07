@@ -15,7 +15,7 @@ public sealed partial class CopyEngine : ICopyEngine
     private readonly IHistorySink? _history;
     // El historial de serie lo cierra el engine; uno del cliente, el cliente.
     private readonly bool _ownsHistory;
-    private readonly IJournalStore? _journal;
+    private readonly SessionJournal _journal;
     private readonly List<Target> _targets = [];
     // Lectores vivos, uno por volumen de origen. Nacen con el primer fichero y mueren al quedarse sin trabajo.
     private readonly Dictionary<string, SharedReader> _readers = new(Planner.PathComparer);
@@ -84,16 +84,17 @@ public sealed partial class CopyEngine : ICopyEngine
         ProcessRam = profile.ProcessRam;
         ExtraRam = profile.ExtraRam;
         KeepFreeRam = profile.KeepFreeRam;
-        // Los servicios de fondo se supervisan: si uno falla, se registra y se reinicia; el engine
-        // sigue vivo y coherente. Un bucle nunca puede quedarse muerto en silencio.
         _health = new HealthMonitor(Clock, _shutdown.Token);
         _background = new BackgroundWork(_health);
-        _telemetry = _health.SuperviseAsync("telemetría", RunTelemetryAsync, _shutdown.Token);
-        _planner = _health.SuperviseAsync("planificador", RunPlannerAsync, _shutdown.Token);
-        // El de serie se crea aquí, tras validar: si las opciones no valen, no queda un hilo abierto.
+        _journal = new SessionJournal(services.JournalStore, Clock, Timings, GetJournal);
+        // El historial de serie se crea aquí, tras validar: si las opciones no valen, no queda un hilo abierto.
         _ownsHistory = services.HistorySink is null;
         _history = services.HistorySink ?? (options.HistoryDir is { Length: > 0 } dir ? new FileHistorySink(dir) : null);
-        _journal = services.JournalStore;
+
+        // Los servicios de fondo arrancan los últimos, con todo lo demás ya listo. Se supervisan: si
+        // uno falla, se registra y se reinicia. Un bucle nunca puede quedarse muerto en silencio.
+        _telemetry = _health.SuperviseAsync("telemetría", RunTelemetryAsync, _shutdown.Token);
+        _planner = _health.SuperviseAsync("planificador", RunPlannerAsync, _shutdown.Token);
         _watch = _health.SuperviseAsync("reconexión", RunReconnectWatchAsync, _shutdown.Token);
     }
 
@@ -389,7 +390,7 @@ public sealed partial class CopyEngine : ICopyEngine
     {
         if (_shutdown.IsCancellationRequested) return;
         // Lo pendiente queda en el diario tal cual antes de cerrar: al cerrar, todo se cancela.
-        SaveJournal(closing: true);
+        _journal.Save(closing: true);
         await _shutdown.CancelAsync().ConfigureAwait(false);
         _plans.Writer.TryComplete();
         // El lector de fondo de cada índice se para con el engine; no queda nada abierto.
@@ -712,7 +713,7 @@ public sealed partial class CopyEngine : ICopyEngine
             }
             job.EndPlan();
             job.TryFinish(_hub);
-            _journalDirty = true;
+            _journal.MarkDirty();
         }
         Kick();
     }
@@ -915,7 +916,7 @@ public sealed partial class CopyEngine : ICopyEngine
             deliveries.Sample.Add((RelativeOf(t), t.File.Length));
             deliveries.TrimSample();
             Forget(t);
-            _journalDirty = true;
+            _journal.MarkDirty();
             LogHistory(t, HistoryEvent.Copied);
             _hub.Publish(new FileCompleted(t.Info, t.Repeat));
             idle = !t.Target.HasOpenWork;
@@ -948,7 +949,7 @@ public sealed partial class CopyEngine : ICopyEngine
             }
             t.Job.Open--;
             Forget(t);
-            _journalDirty = true;
+            _journal.MarkDirty();
             _hub.Publish(new FileCancelled(t.Info));
             t.Job.TryFinish(_hub);
             if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
@@ -1145,7 +1146,7 @@ public sealed partial class CopyEngine : ICopyEngine
             _transfers[t.Id] = t;
             _activeDestinations[t.DestinationPath] = t;
             Enqueue(t);
-            _journalDirty = true;
+            _journal.MarkDirty();
             _hub.Publish(new FileRequeued(t.Info, all ? "Copiar ficheros con errores." : "Falló con el dispositivo: se vuelve a copiar."));
         }
     }
@@ -1267,7 +1268,7 @@ public sealed partial class CopyEngine : ICopyEngine
                 t.DestinationPath = moved;
             }
             target.SetRoot(newRoot);
-            _journalDirty = true;
+            _journal.MarkDirty();
         }
         // Reconocido por su marca, la tiene; si no, se reescribirá antes del próximo fichero.
         target.MarkerOnDisk = how == "marca";
@@ -1765,7 +1766,7 @@ public sealed partial class CopyEngine : ICopyEngine
         t.Target.Failed.Add(t);
         if (countAsOpen) t.Job.Open--;
         Forget(t);
-        _journalDirty = true;
+        _journal.MarkDirty();
         LogHistory(t, HistoryEvent.Failed, reason);
         _hub.Publish(new FileFailed(t.Info, reason));
         t.Job.TryFinish(_hub);
@@ -1842,7 +1843,7 @@ public sealed partial class CopyEngine : ICopyEngine
             BlockPool.ReleaseToSystem();
         }
 
-        if (_journalDirty && Clock.UtcNow - _journalWritten >= Timings.JournalDelay) SaveJournal();
+        _journal.SaveIfDue();
 
         List<ReaderStats> readerStats;
         lock (Sync) readerStats = [.. _readerStats.Values];
@@ -1888,11 +1889,6 @@ public sealed partial class CopyEngine : ICopyEngine
 
     // ───────── diario de la sesión ─────────
 
-    private readonly Lock _journalLock = new();
-    private volatile bool _journalDirty;
-    private volatile bool _journalClosed;
-    private DateTime _journalWritten = DateTime.MinValue;
-
 
     /// <summary>Lo que le queda a cada destino, para el diario. Null si no queda nada.</summary>
     public JournalSession? GetJournal()
@@ -1914,29 +1910,6 @@ public sealed partial class CopyEngine : ICopyEngine
 
         static JournalFile FileOf(Transfer t) =>
             new(t.File.FullPath, t.File.Length, t.File.LastWriteUtc, Path.GetRelativePath(t.Target.Root, t.DestinationPath));
-    }
-
-    /// <summary>Escribe el diario (o lo borra si no queda nada). Nunca lanza: el diario no puede parar la copia.</summary>
-    private void SaveJournal(bool closing = false)
-    {
-        if (_journal is not { } store) return;
-        lock (_journalLock)
-        {
-            if (_journalClosed) return;
-            if (closing) _journalClosed = true;
-            _journalDirty = false;
-            _journalWritten = Clock.UtcNow;
-            try
-            {
-                var journal = GetJournal();
-                if (journal is null) store.Clear();
-                else store.Save(journal);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                _journalDirty = true;   // se intenta de nuevo en el próximo margen
-            }
-        }
     }
 
     /// <summary>
@@ -2052,7 +2025,7 @@ public sealed partial class CopyEngine : ICopyEngine
                     target.Failed.Add(t);
                 }
             }
-            _journalDirty = true;
+            _journal.MarkDirty();
             job.TryFinish(_hub);
             foreach (var target in job.Targets.Where(t => !t.HasOpenWork)) SyncMarkerLater(target);
         }
@@ -2121,7 +2094,7 @@ public sealed partial class CopyEngine : ICopyEngine
         Deliver(t);
         t.Job.Open--;
         Forget(t);
-        _journalDirty = true;
+        _journal.MarkDirty();
         _hub.Publish(new FileCompleted(t.Info, t.Repeat));
         if (!finish) return;
         t.Job.TryFinish(_hub);
