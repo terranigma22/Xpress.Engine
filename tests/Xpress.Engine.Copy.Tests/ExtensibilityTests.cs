@@ -208,4 +208,33 @@ public sealed class ExtensibilityTests
         await job.Completion.WaitAsync(Timeout, Ct);
         await WaitUntilAsync(() => journal.Last?.Files is null or 0, "el diario se vacía al terminar");
     }
+
+    /// <summary>Lo último que llegó, primero.</summary>
+    private sealed class NewestFirst : IPriorityStrategy
+    {
+        public ReadCandidate Pick(IReadOnlyList<ReadCandidate> candidates) => candidates.MaxBy(c => c.Arrival)!;
+    }
+
+    [Fact]
+    public async Task A_client_priority_strategy_decides_the_reading_order()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        for (var i = 0; i < 4; i++) src.File($"Show/e{i}.bin", 1000, seed: i);
+        var io = new FakeEngineIo();
+        var started = new ConcurrentQueue<string>();
+        io.OnStarted = t => started.Enqueue(Path.GetFileName(t.DestinationPath));
+
+        await using var engine = CopyEngine.Create(null, new EngineServices { PriorityStrategy = new NewestFirst(), Io = io });
+        var target = engine.AddTarget(dst.Path);
+        engine.Pause();
+        var job = engine.Copy([Path.Combine(src.Path, "Show")], [target]);
+        await WaitUntilAsync(() => target.GetWork().Count(w => w.State == WorkState.Queued) == 4, "cuatro en cola");
+        var queued = target.GetWork().OrderBy(w => w.Id).Select(w => Path.GetFileName(w.Path)).ToList();
+        engine.Resume();
+        await job.Completion.WaitAsync(Timeout, Ct);
+
+        // Se leyeron del último en llegar al primero.
+        Assert.Equal(Enumerable.Reverse(queued), started);
+    }
 }

@@ -25,6 +25,9 @@ public sealed class EngineServices
     /// <summary>Tiempos internos (sondas, mantenimiento, diario). Solo para pruebas.</summary>
     internal EngineTimings? Timings { get; init; }
 
+    /// <summary>Qué fichero lee ahora cada lector compartido. Por defecto, <see cref="XpressPriority"/>.</summary>
+    public IPriorityStrategy? PriorityStrategy { get; init; }
+
     /// <summary>Qué se recorre al expandir una carpeta tirada. Por defecto, <see cref="HiddenAndSystemFilter"/>.</summary>
     public IFileFilter? FileFilter { get; init; }
 
@@ -50,6 +53,7 @@ public sealed class EngineServices
         VolumeResolver ?? MountVolumeResolver.Instance,
         DeviceProbe ?? FileSystemDeviceProbe.Instance,
         FileFilter ?? HiddenAndSystemFilter.Instance,
+        PriorityStrategy ?? XpressPriority.Instance,
         HistorySink,
         JournalStore ?? (options.JournalPath is { } path ? new FileJournalStore(path) : null),
         Timings ?? new EngineTimings(),

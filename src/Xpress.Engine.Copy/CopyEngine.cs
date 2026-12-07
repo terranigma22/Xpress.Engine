@@ -50,6 +50,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         Clock = services.Clock;
         Timings = services.Timings;
         FileFilter = services.FileFilter;
+        PriorityStrategy = services.PriorityStrategy;
         Io = services.Io;
         VolumeResolver = services.VolumeResolver;
         DeviceProbe = services.DeviceProbe;
@@ -134,6 +135,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     /// <summary>Puntos de observación de la E/S (solo las pruebas ponen uno propio).</summary>
     internal IEngineIo Io { get; }
+
+    /// <summary>Qué fichero lee ahora cada lector compartido.</summary>
+    internal IPriorityStrategy PriorityStrategy { get; }
 
     /// <summary>Qué se recorre al expandir una carpeta tirada.</summary>
     internal IFileFilter FileFilter { get; }

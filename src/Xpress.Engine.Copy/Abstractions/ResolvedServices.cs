@@ -6,6 +6,7 @@ internal sealed record ResolvedServices(
     IVolumeResolver VolumeResolver,
     IDeviceProbe DeviceProbe,
     IFileFilter FileFilter,
+    IPriorityStrategy PriorityStrategy,
     IHistorySink? HistorySink,
     IJournalStore? JournalStore,
     EngineTimings Timings,

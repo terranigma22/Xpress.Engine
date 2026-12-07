@@ -228,17 +228,11 @@ internal sealed class SharedReader
         var hasRoom = ready.Where(t => t.Target.SharedQueued < _engine.SharedRamOf(t.Target)).ToList();
         waitingForRoom = ready.Count > 0 && hasRoom.Count == 0;
         var leaders = hasRoom.Select(t => t.File.FullPath).ToHashSet(StringComparer.Ordinal);
-        var group = ready
+        var groups = ready
             .Where(t => leaders.Contains(t.File.FullPath) && t.Target.SharedQueued < _engine.SharedRamWithExtraOf(t.Target))
             .GroupBy(t => t.File.FullPath, StringComparer.Ordinal)
-            // Lo que se pidió copiar primero (lista de trabajo), en el orden en que se pidió.
-            .OrderByDescending(g => g.Any(t => t.First))
-            .ThenBy(g => g.Where(t => t.First).Select(t => t.FirstOrder).DefaultIfEmpty(long.MaxValue).Min())
-            .ThenByDescending(g => g.Max(t => t.Target.Priority))
-            .ThenByDescending(g => g.Count() == ready.Count(t => t.File.FullPath == g.Key))   // entran todos sus destinos
-            .ThenByDescending(g => g.Count())
-            .ThenBy(g => g.Min(t => t.Id))
-            .FirstOrDefault();
+            .ToList();
+        var group = groups.Count == 0 ? null : PickGroup(groups, ready);
         if (group is null) return [];
 
         // Un destino recibe como mucho una transferencia por lectura: escribe sus ficheros de uno en
@@ -251,6 +245,26 @@ internal sealed class SharedReader
             _engine.MarkRunning(t);
         }
         return batch;
+    }
+
+    /// <summary>Pregunta a la estrategia de prioridad qué fichero se lee (ver <see cref="IPriorityStrategy"/>).</summary>
+    private IGrouping<string, Transfer> PickGroup(List<IGrouping<string, Transfer>> groups, List<Transfer> ready)
+    {
+        var candidates = groups.Select(g =>
+        {
+            var first = g.Where(t => t.First).Select(t => t.FirstOrder).DefaultIfEmpty(long.MaxValue).Min();
+            return new ReadCandidate(
+                g.Key,
+                g.First().File.Length,
+                [.. g.Select(t => t.Target)],
+                AllTargetsReady: g.Count() == ready.Count(t => t.File.FullPath == g.Key),
+                CopyFirst: g.Any(t => t.First),
+                FirstOrder: first,
+                Arrival: g.Min(t => t.Id));
+        }).ToList();
+        var picked = _engine.PriorityStrategy.Pick(candidates);
+        var at = candidates.IndexOf(picked);
+        return at >= 0 ? groups[at] : throw new InvalidOperationException("La estrategia de prioridad devolvió un candidato que no estaba en la lista.");
     }
 
     private async Task CopyFileAsync(List<Transfer> batch, ReaderHelper? helper, int slot, CancellationToken ct)
