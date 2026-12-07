@@ -1,0 +1,16 @@
+namespace Xpress.Engine.Server.Models;
+
+/// <summary>Usar un dispositivo como destino a mano, por su raíz.</summary>
+public sealed record AddTargetRequest(string Root);
+
+/// <summary>Cambiar el tipo de un dispositivo (null: el detectado).</summary>
+public sealed record DeviceKindRequest(string Id, string? Kind);
+
+/// <summary>Mostrar u ocultar dispositivos.</summary>
+public sealed record DeviceVisibleRequest(string[]? Ids, bool Visible);
+
+/// <summary>Dejar o no borrar desde el explorador en esos dispositivos.</summary>
+public sealed record DeviceDeleteRequest(string[]? Ids, bool Allowed);
+
+/// <summary>Profundidad de indexado de esos dispositivos (null: la de su categoría).</summary>
+public sealed record DeviceIndexRequest(string[]? Ids, string? Depth);
