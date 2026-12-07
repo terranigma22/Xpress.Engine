@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Textos en español para el registro y los resúmenes.</summary>
 public static class Format

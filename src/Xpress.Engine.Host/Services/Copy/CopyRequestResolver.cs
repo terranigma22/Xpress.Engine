@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Una tirada ya resuelta: qué rutas, a qué destinos y con qué opciones.</summary>
 public sealed record ResolvedCopy(List<string> Paths, List<Target> Targets, CopyOptions Options);

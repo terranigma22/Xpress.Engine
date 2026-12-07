@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>
 /// Resumen de lo hecho hoy para la página «Hoy», a partir del historial que lleva el engine

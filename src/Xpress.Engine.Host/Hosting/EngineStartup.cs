@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Hosting;
+namespace Xpress.Engine.Host.Hosting;
 
 /// <summary>Arranque y cierre del engine dentro del proceso web.</summary>
 public static class EngineStartup

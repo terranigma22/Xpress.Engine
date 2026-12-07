@@ -1,6 +1,6 @@
 using Xpress.Engine.Devices;
 
-namespace Xpress.Engine.Server.Models;
+namespace Xpress.Engine.Host.Models;
 
 /// <summary>Un dispositivo montado que se puede usar como destino.</summary>
 /// <param name="Id">Identificador estable del volumen (para recordar el tipo elegido a mano).</param>

@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Estado de un destino como lo pinta la interfaz.</summary>
 public static class TargetStates

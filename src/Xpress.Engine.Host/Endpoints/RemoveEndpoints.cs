@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpress.Engine.Server.Endpoints;
+namespace Xpress.Engine.Host.Endpoints;
 
 /// <summary>
 /// Quitar tirando (Ctrl al soltar): lo contrario de una tirada. Solo se quitan los ficheros que son

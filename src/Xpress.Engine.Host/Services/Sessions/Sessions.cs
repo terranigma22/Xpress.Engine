@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>
 /// La copia sin terminar de la vez anterior (apagón, cierre) y las sesiones guardadas con nombre,

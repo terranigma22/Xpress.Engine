@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Xpress.Engine.Host</RootNamespace>
+    <Description>Puente HTTP y pipe entre una interfaz no .NET (Tauri, Electron, web) y el engine de copia, con las features de cliente que todo copiador necesita: dispositivos, ajustes, historial «Hoy» y sesiones guardadas.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />
+    <ProjectReference Include="../Xpress.Engine.Devices/Xpress.Engine.Devices.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpress.Engine.Server.Endpoints;
+namespace Xpress.Engine.Host.Endpoints;
 
 /// <summary>Tiradas (copiar, diferencias, espejo, sincronizar), su vista previa y clonar listas.</summary>
 public static class CopyEndpoints

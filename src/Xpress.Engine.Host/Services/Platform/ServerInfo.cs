@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Datos del proceso del servidor: cuándo se abrió.</summary>
 public sealed class ServerInfo

@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Lo que se pide al sistema de escritorio: abrir ficheros y mostrar carpetas (cosa del cliente, no del engine).</summary>
 public sealed class DesktopShell

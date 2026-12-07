@@ -10,7 +10,7 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />
-    <ProjectReference Include="../../../src/Xpress.Engine.Devices/Xpress.Engine.Devices.csproj" />
+    <ProjectReference Include="../Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />
+    <ProjectReference Include="../Xpress.Engine.Host/Xpress.Engine.Host.csproj" />
   </ItemGroup>
 </Project>

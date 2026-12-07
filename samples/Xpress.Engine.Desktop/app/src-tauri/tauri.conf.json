@@ -6,7 +6,7 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
-    "beforeDevCommand": "dotnet build ../server -v q -nologo && npm run dev",
+    "beforeDevCommand": "dotnet build ../../../src/Xpress.Engine.Server -v q -nologo && npm run dev",
     "beforeBuildCommand": "npm run build"
   },
   "app": {

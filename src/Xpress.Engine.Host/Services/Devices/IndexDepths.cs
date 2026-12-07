@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>
 /// Lleva a los destinos activos la profundidad de indexado que dicen los ajustes: la elegida a mano
@@ -7,9 +7,9 @@ namespace Xpress.Engine.Server.Services;
 /// </summary>
 public static class IndexDepths
 {
-    public static void ApplyAll(CopyEngine engine, Settings settings)
+    public static void ApplyAll(CopyEngine engine, Settings settings, IEnumerable<Device> devices)
     {
-        foreach (var device in DeviceScanner.List(engine.Targets, settings)) Apply(engine, settings, device);
+        foreach (var device in devices) Apply(engine, settings, device);
     }
 
     public static void Apply(CopyEngine engine, Settings settings, Device device)

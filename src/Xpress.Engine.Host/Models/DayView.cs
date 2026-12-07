@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Models;
+namespace Xpress.Engine.Host.Models;
 
 public sealed record DayView(string Date, DayTotals Totals, IReadOnlyList<DayDevice> Devices);
 public sealed record DayTotals(int Devices, int Files, long Bytes, int Recopies, int Errors)

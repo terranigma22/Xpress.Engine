@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Xpress.Engine.Server.Hosting;
+namespace Xpress.Engine.Server;
 
 /// <summary>Si la app que nos lanzó ya no existe (se cerró de golpe), el servidor se cierra: no deja el puerto ocupado.</summary>
 public static class ParentWatch

@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   tests:
-    name: Tests del engine en Windows
+    name: Tests en Windows
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -27,6 +27,10 @@ jobs:
           dotnet-version: '11.0.x'
       - name: Tests
         run: dotnet test tests/Xpress.Engine.Copy.Tests --blame-hang --blame-hang-timeout 5m
+      - name: Tests de dispositivos y del host
+        run: |
+          dotnet test tests/Xpress.Engine.Devices.Tests --blame-hang --blame-hang-timeout 5m
+          dotnet test tests/Xpress.Engine.Host.Tests --blame-hang --blame-hang-timeout 5m
       - name: Desconexión real
         # Un VHD (diskpart; el runner es administrador) se desconecta a la fuerza a mitad de copia.
         env:
@@ -128,7 +132,7 @@ jobs:
       # El servidor del engine en un solo ejecutable con su .NET dentro: el equipo del cliente no necesita .NET.
       - name: Publicar el servidor del engine
         run: |
-          dotnet publish samples/Xpress.Engine.Desktop/server -c Release -r ${{ matrix.rid }} --self-contained -p:PublishSingleFile=true -o out/server
+          dotnet publish src/Xpress.Engine.Server -c Release -r ${{ matrix.rid }} --self-contained -p:PublishSingleFile=true -o out/server
           mkdir -p samples/Xpress.Engine.Desktop/app/src-tauri/binaries
           cp "out/server/xpress-engine-server${{ matrix.exe }}" "samples/Xpress.Engine.Desktop/app/src-tauri/binaries/xpress-engine-server-${{ matrix.triple }}${{ matrix.exe }}"
 

@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpress.Engine.Server.Endpoints;
+namespace Xpress.Engine.Host.Endpoints;
 
 /// <summary>Lectores de origen: cambiar, ayudar, paralelo, pausar, continuar y cancelar.</summary>
 public static class ReadersEndpoints

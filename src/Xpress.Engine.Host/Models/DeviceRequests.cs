@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Models;
+namespace Xpress.Engine.Host.Models;
 
 /// <summary>Usar un dispositivo como destino a mano, por su raíz.</summary>
 public sealed record AddTargetRequest(string Root);

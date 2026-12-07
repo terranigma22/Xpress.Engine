@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Resultado de un borrado pedido desde el explorador: lo que devolver, o el error.</summary>
 public sealed record DeleteOutcome(object? Result, string? Error);

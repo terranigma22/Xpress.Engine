@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Hosting;
+namespace Xpress.Engine.Server;
 
 /// <summary>
 /// Argumentos del servidor: <c>xpress-engine-server [--port 5199] [--parent pid] [--pipe [nombre]]</c>.

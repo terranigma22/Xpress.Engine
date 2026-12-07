@@ -1,7 +1,8 @@
 using System.Globalization;
+using Xpress.Engine.Copy;
 using Xpress.Engine.Copy.Internal;
 
-namespace Xpress.Engine.Server.Hosting;
+namespace Xpress.Engine.Server;
 
 /// <summary>
 /// Modo demo (para pruebas, nunca se activa solo): frena la escritura o la lectura para poder ver con

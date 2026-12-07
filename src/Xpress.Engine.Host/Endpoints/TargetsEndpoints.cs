@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpress.Engine.Server.Endpoints;
+namespace Xpress.Engine.Host.Endpoints;
 
 /// <summary>Destinos: activarlos a mano y sus acciones (pausa, prioridad, abrir…), y la pausa general.</summary>
 public static class TargetsEndpoints

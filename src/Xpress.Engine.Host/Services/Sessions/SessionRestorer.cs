@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Enseñar y continuar sesiones: la copia sin terminar y las guardadas con nombre.</summary>
 public sealed class SessionRestorer(CopyEngine engine, JobRegistry jobs, EventFeed feed, DeviceCatalog devices)

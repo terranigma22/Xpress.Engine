@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpress.Engine.Server.Endpoints;
+namespace Xpress.Engine.Host.Endpoints;
 
 /// <summary>Copia sin terminar (apagón, cierre) y sesiones guardadas.</summary>
 public static class SessionsEndpoints

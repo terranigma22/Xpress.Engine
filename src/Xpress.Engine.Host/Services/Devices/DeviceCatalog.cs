@@ -1,10 +1,10 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>
 /// Los dispositivos vistos desde el servidor: la lista (con una caché corta), a qué dispositivo
 /// pertenece una ruta y los nombres que enseña la interfaz.
 /// </summary>
-public sealed class DeviceCatalog(CopyEngine engine, Settings settings)
+public sealed class DeviceCatalog(CopyEngine engine, Settings settings, DeviceScanner scanner)
 {
     // Los datos de los dispositivos (formato, libre) se refrescan como mucho cada 1,5 s.
     private static readonly TimeSpan CacheTime = TimeSpan.FromSeconds(1.5);
@@ -16,7 +16,7 @@ public sealed class DeviceCatalog(CopyEngine engine, Settings settings)
     private readonly Dictionary<int, string> _lastNames = [];
 
     /// <summary>Lista recién leída del sistema (sin caché).</summary>
-    public IReadOnlyList<Device> Scan() => DeviceScanner.List(engine.Targets, settings);
+    public IReadOnlyList<Device> Scan() => scanner.List(engine.Targets, settings);
 
     /// <summary>Lista con caché de 1,5 s, para lo que se pide muchas veces (la foto).</summary>
     public IReadOnlyList<Device> Cached()

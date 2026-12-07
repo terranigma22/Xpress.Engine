@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpress.Engine.Server.Endpoints;
+namespace Xpress.Engine.Host.Endpoints;
 
 /// <summary>
 /// Explorador interno: la carpeta con el estado de cada fichero, buscar, carpeta nueva, renombrar y

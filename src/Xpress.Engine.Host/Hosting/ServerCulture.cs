@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Xpress.Engine.Server.Hosting;
+namespace Xpress.Engine.Host.Hosting;
 
 /// <summary>
 /// El idioma del servidor. El engine habla inglés por defecto; la app es en español, así que se le

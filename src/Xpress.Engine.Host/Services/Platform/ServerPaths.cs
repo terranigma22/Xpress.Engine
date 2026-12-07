@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Carpetas de datos del servidor, todas dentro de <see cref="Settings.DataDir"/>.</summary>
 public static class ServerPaths

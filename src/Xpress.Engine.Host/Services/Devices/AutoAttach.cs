@@ -1,79 +1,34 @@
-namespace Xpress.Engine.Server.Services;
+using Xpress.Engine.Devices;
+
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>
-/// Activa como destino cada dispositivo externo que aparece, sin que el operador toque nada.
-/// Si vuelve uno que se desconectó, el engine lo reengancha a su sesión (marca o identidad).
+/// Activa como destino cada dispositivo visible que aparece, con <see cref="DeviceAttacher{TDevice}"/>
+/// de <c>Xpress.Engine.Devices</c>. Aquí solo va lo de esta app: qué se activa y cómo (los ajustes)
+/// y las notas del registro.
 /// </summary>
-public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings settings)
+public sealed class AutoAttach
 {
-    private readonly HashSet<string> _failed = new(StringComparer.OrdinalIgnoreCase);
-    private HashSet<string> _present = new(StringComparer.OrdinalIgnoreCase);
+    private readonly DeviceAttacher<Device> _attacher;
 
-    public void Start(CancellationToken stopping) => _ = Task.Run(async () =>
+    public AutoAttach(CopyEngine engine, EventFeed feed, Settings settings, DeviceScanner scanner)
     {
-        while (!stopping.IsCancellationRequested)
-        {
-            try { Scan(); }
-            catch (Exception e) { feed.Note($"Error al revisar dispositivos: {e.Message}", "bad"); }
-            try { await Task.Delay(1500, stopping); } catch (OperationCanceledException) { return; }
-        }
-    });
-
-    private void Scan()
-    {
-        var devices = DeviceScanner.List(engine.Targets, settings);
-        _failed.IntersectWith(devices.Select(d => d.Root)); // si lo quitan y vuelven a poner, se reintenta
-        var previous = _present;
-        _present = new HashSet<string>(devices.Select(d => d.Root), StringComparer.OrdinalIgnoreCase);
-        foreach (var device in devices.Where(d => previous.Contains(d.Root)))
-            RestoreFolders(device);
-        foreach (var device in devices)
-        {
-            // Los visibles se activan solos; el del equipo empieza oculto (suele ser el origen). Si ya tiene
-            // un destino conectado, nada; si el que tiene está desconectado (se quitó sin trabajo, así que
-            // ya no lleva marca), registrarlo otra vez lo reengancha a su sesión por identidad.
-            if (!device.Visible || _failed.Contains(device.Root)
-                || DeviceScanner.TargetsIn(engine.Targets, device.Root).Any(t => t.IsConnected)) continue;
-            try
-            {
-                var target = Activate(engine, settings, device);
-                feed.Note($"{device.Name} conectado: listo como destino ({(target.Config.Read is IsolatedRead ? "aislado" : "compartido")}, {(target.Config.WriteMode == WriteMode.Unbuffered ? "sin búfer" : "con búfer")})", "acc");
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                _failed.Add(device.Root);
-                feed.Note($"{device.Name}: no se puede usar como destino ({e.Message})", "bad");
-            }
-        }
+        _attacher = new DeviceAttacher<Device>(engine, new Policy(engine, settings, scanner));
+        _attacher.ScanFailed += e => feed.Note($"Error al revisar dispositivos: {e.Message}", "bad");
+        _attacher.Attached += (device, target) =>
+            feed.Note($"{device.Name} conectado: listo como destino ({(target.Config.Read is IsolatedRead ? "aislado" : "compartido")}, {(target.Config.WriteMode == WriteMode.Unbuffered ? "sin búfer" : "con búfer")})", "acc");
+        _attacher.AttachFailed += (device, e) => feed.Note($"{device.Name}: no se puede usar como destino ({e.Message})", "bad");
+        _attacher.FolderRestored += device => feed.Note($"{device.Name}: su carpeta se había borrado; se creó otra vez", "warn");
+        _attacher.FolderRestoreFailed += (device, e) => feed.Note($"{device.Name}: no se pudo recrear la carpeta ({e.Message})", "bad");
         // Si la categoría o el override cambiaron mientras estaba desconectado, al volver se aplica
         // la profundidad que dicen los ajustes (antes se quedaba la de cuando se conectó).
-        foreach (var device in devices) IndexDepths.Apply(engine, settings, device);
+        _attacher.Scanned += devices =>
+        {
+            foreach (var device in devices) IndexDepths.Apply(engine, settings, device);
+        };
     }
 
-    /// <summary>
-    /// Alguien borró la carpeta de trabajo con el dispositivo enchufado (sigue montado desde la
-    /// revisión anterior, así que es el mismo). El engine no puede saberlo, el cliente sí: se
-    /// vuelve a crear la carpeta y, si el engine lo dio por desconectado, se reengancha.
-    /// Si el dispositivo se desenchufó de verdad, no se toca: eso lo decide el engine con su marca.
-    /// </summary>
-    private void RestoreFolders(Device device)
-    {
-        foreach (var target in DeviceScanner.TargetsIn(engine.Targets, device.Root))
-        {
-            if (Directory.Exists(target.Root)) continue;
-            try
-            {
-                if (!Directory.Exists(device.Root)) return; // se acaba de desenchufar
-                Directory.CreateDirectory(target.Root);
-                if (!target.IsConnected) target.Reconnect();
-                feed.Note($"{device.Name}: su carpeta se había borrado; se creó otra vez", "warn");
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                feed.Note($"{device.Name}: no se pudo recrear la carpeta ({e.Message})", "bad");
-            }
-        }
-    }
+    public void Start(CancellationToken stopping) => _ = _attacher.Start(stopping);
 
     /// <summary>Da de alta el dispositivo como destino desde su raíz, como el Copier: dónde queda cada cosa lo decide la estructura.</summary>
     public static Target Activate(CopyEngine engine, Settings settings, Device device)
@@ -88,5 +43,19 @@ public sealed class AutoAttach(CopyEngine engine, EventFeed feed, Settings setti
         // Nombre y tipo van con cada fichero al historial del día.
         target.Labels = new Dictionary<string, string> { ["name"] = device.Name, ["kind"] = device.Kind };
         return target;
+    }
+
+    /// <summary>
+    /// Los visibles se activan solos; el del equipo empieza oculto (suele ser el origen).
+    /// </summary>
+    private sealed class Policy(CopyEngine engine, Settings settings, DeviceScanner scanner) : IAttachPolicy<Device>
+    {
+        public IReadOnlyList<Device> List() => scanner.List(engine.Targets, settings);
+
+        public string RootOf(Device device) => device.Root;
+
+        public bool ShouldAttach(Device device) => device.Visible;
+
+        public Target Attach(Device device) => Activate(engine, settings, device);
     }
 }

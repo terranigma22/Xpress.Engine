@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Preset = Xpress.Engine.Copy.MemoryPreset;
 
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>
 /// Ajustes de la app, guardados en disco. La estructura va por categoría de dispositivo, como en el

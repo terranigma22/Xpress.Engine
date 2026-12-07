@@ -1,19 +1,17 @@
 using Xpress.Engine.Devices;
 
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>
 /// Dispositivos para la app, a partir del proveedor de <c>Xpress.Engine.Devices</c> (tipo por bus,
 /// nunca por tamaño). Aquí solo se decide lo que es de esta app: nombres, tipo cambiado a mano y el
 /// disco del equipo, que se ofrece por la carpeta del usuario.
 /// </summary>
-public static class DeviceScanner
+public sealed class DeviceScanner(IDeviceProvider provider)
 {
-    public static IDeviceProvider Provider { get; set; } = DeviceProvider.Default;
-
-    public static IReadOnlyList<Device> List(IReadOnlyList<Target> targets, Settings settings)
+    public IReadOnlyList<Device> List(IReadOnlyList<Target> targets, Settings settings)
     {
-        var all = Provider.List();
+        var all = provider.List();
         var devices = new List<Device>();
         if (SystemDevice(targets, settings, all.FirstOrDefault(d => d.IsSystem)) is { } system) devices.Add(system);
         foreach (var info in all.Where(d => !d.IsSystem))
@@ -25,7 +23,7 @@ public static class DeviceScanner
     {
         var detected = KindText(info.Kind);
         var kind = settings.KindFor(info.Id) ?? detected;
-        var target = TargetsIn(targets, root).FirstOrDefault();
+        var target = DevicePaths.TargetsIn(targets, root).FirstOrDefault();
         return new Device(info.Id, name, root, info.TotalBytes, info.FreeBytes, info.FileSystem, isSystem, target?.Id,
             kind, detected, BusText(info.Bus), info.Model, settings.VisibleFor(info.Id, isSystem),
             settings.CanDeleteFor(info.Id, isSystem),
@@ -98,7 +96,7 @@ public static class DeviceScanner
             var name = OperatingSystem.IsMacOS() ? "Este Mac" : "Este equipo";
             if (system is not null) return ToDevice(system, home, name, true, targets, settings);
             var drive = new DriveInfo(Path.GetPathRoot(home)!);
-            var target = TargetsIn(targets, home).FirstOrDefault();
+            var target = DevicePaths.TargetsIn(targets, home).FirstOrDefault();
             return new Device(home, name, home, drive.TotalSize, drive.AvailableFreeSpace, drive.DriveFormat, true, target?.Id,
                 "boot", "boot", "", null, settings.VisibleFor(home, true), settings.CanDeleteFor(home, true),
                 IndexDepthText(target?.IndexDepth ?? settings.IndexDepthFor(home, "boot")),
@@ -114,13 +112,4 @@ public static class DeviceScanner
         }
     }
 
-    private static int? TargetIn(IReadOnlyList<Target> targets, string root) => TargetsIn(targets, root).FirstOrDefault()?.Id;
-
-    /// <summary>Destinos cuya carpeta está dentro de ese dispositivo.</summary>
-    public static IEnumerable<Target> TargetsIn(IReadOnlyList<Target> targets, string root)
-    {
-        var prefix = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
-        return targets.Where(t =>
-            (Path.TrimEndingDirectorySeparator(t.Root) + Path.DirectorySeparatorChar).StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-    }
 }

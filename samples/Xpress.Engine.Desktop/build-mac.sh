@@ -12,7 +12,7 @@ if [[ "${1:-}" == "--intel" ]]; then rid=osx-x64; triple=x86_64-apple-darwin; fi
 
 echo "── Servidor del engine ($rid)"
 out="$(mktemp -d)"
-dotnet publish server -c Release -r "$rid" --self-contained -p:PublishSingleFile=true -o "$out" -v q -nologo
+dotnet publish ../../src/Xpress.Engine.Server -c Release -r "$rid" --self-contained -p:PublishSingleFile=true -o "$out" -v q -nologo
 mkdir -p app/src-tauri/binaries
 cp "$out/xpress-engine-server" "app/src-tauri/binaries/xpress-engine-server-$triple"
 rm -rf "${out:?}"

@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Atajos sobre el engine que usan varios endpoints.</summary>
 public static class EngineExtensions

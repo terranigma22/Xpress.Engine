@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>La foto del estado para pintar la interfaz (<c>/api/snapshot</c>).</summary>
 public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, DeviceCatalog devices, DeleteService deletes, ServerInfo info)

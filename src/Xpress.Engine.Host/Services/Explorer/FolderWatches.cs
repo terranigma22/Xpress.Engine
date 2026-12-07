@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>
 /// Carpetas que el explorador está mirando: se vigilan con el sistema para volver a leerlas solo si

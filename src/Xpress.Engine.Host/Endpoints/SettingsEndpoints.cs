@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpress.Engine.Server.Endpoints;
+namespace Xpress.Engine.Host.Endpoints;
 
 /// <summary>Ajustes de la app.</summary>
 public static class SettingsEndpoints
@@ -18,7 +18,7 @@ public static class SettingsEndpoints
         {
             var error = settings.Apply(request);
             settings.ApplyTo(engine);
-            IndexDepths.ApplyAll(engine, settings);
+            IndexDepths.ApplyAll(engine, settings, devices.Scan());
             devices.Invalidate();   // que la próxima lectura de dispositivos ya vea la profundidad nueva
             return error is null ? Results.Ok(settings.View(engine)) : Results.BadRequest(new { error });
         });

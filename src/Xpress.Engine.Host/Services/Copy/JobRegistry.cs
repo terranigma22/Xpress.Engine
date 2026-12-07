@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Los trabajos de copia lanzados desde el servidor (tiradas, clonados, sesiones y shell).</summary>
 public sealed class JobRegistry

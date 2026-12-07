@@ -1,7 +1,7 @@
-using Xpress.Engine.Server.Hosting;
+using Xpress.Engine.Host.Hosting;
 using Preset = Xpress.Engine.Copy.MemoryPreset;
 
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 // Ajustes de memoria: niveles (presets), techo compartido y reparto.
 public sealed partial class Settings

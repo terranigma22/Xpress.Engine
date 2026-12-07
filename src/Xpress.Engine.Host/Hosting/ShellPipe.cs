@@ -1,4 +1,6 @@
-namespace Xpress.Engine.Server.Hosting;
+using Xpress.Engine.Devices;
+
+namespace Xpress.Engine.Host.Hosting;
 
 /// <summary>Tareas de copia desde la shell por un named pipe: a la carpeta o dispositivo indicado, o a todos los activos.</summary>
 public static class ShellPipe
@@ -17,7 +19,7 @@ public static class ShellPipe
                 var full = Path.GetFullPath(copy.Target);
                 // El dispositivo que contiene esa carpeta (el de raíz más larga, por si hay uno dentro de otro).
                 var device = devices.Scan()
-                    .Where(d => Directory.Exists(d.Root) && TargetPaths.IsUnder(full, d.Root))
+                    .Where(d => Directory.Exists(d.Root) && DevicePaths.IsUnder(full, d.Root))
                     .MaxBy(d => d.Root.Length);
                 return device is null ? [] : [AutoAttach.Activate(engine, settings, device)];
             },
@@ -27,7 +29,7 @@ public static class ShellPipe
             {
                 jobs.Add(job);
                 var to = copy.Target is null ? "todos los destinos"
-                    : devices.NameOf(engine.Targets.Where(t => TargetPaths.IsUnder(Path.GetFullPath(copy.Target), t.Root)).MaxBy(t => t.Root.Length)?.Root ?? copy.Target);
+                    : devices.NameOf(engine.Targets.Where(t => DevicePaths.IsUnder(Path.GetFullPath(copy.Target), t.Root)).MaxBy(t => t.Root.Length)?.Root ?? copy.Target);
                 feed.Note($"Shell: {Format.Describe([.. copy.Sources])} a {to}", "acc");
             });
         Console.WriteLine($"Tareas de copia por pipe: {pipeName}");

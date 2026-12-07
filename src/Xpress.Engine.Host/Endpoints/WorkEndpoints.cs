@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpress.Engine.Server.Endpoints;
+namespace Xpress.Engine.Host.Endpoints;
 
 /// <summary>Lista de trabajo de un destino: lo que copia, lo que espera (en orden), lo fallido, lo cancelado y lo entregado.</summary>
 public static class WorkEndpoints

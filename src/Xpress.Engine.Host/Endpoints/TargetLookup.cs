@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Endpoints;
+namespace Xpress.Engine.Host.Endpoints;
 
 /// <summary>Buscar el destino de la ruta <c>/api/targets/{id}</c> y traducir los errores del engine.</summary>
 internal static class TargetLookup

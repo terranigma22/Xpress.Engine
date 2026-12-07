@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 // Estructura de carpetas y modo de escritura según la categoría del dispositivo.
 public sealed partial class Settings

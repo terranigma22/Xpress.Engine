@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Models;
+namespace Xpress.Engine.Host.Models;
 
 /// <summary>
 /// Una tirada. <paramref name="Explorer"/>: soltado en el explorador (en <paramref name="Folder"/>, o

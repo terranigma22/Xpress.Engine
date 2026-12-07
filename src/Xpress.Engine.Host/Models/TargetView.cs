@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Models;
+namespace Xpress.Engine.Host.Models;
 
 /// <summary>Un destino en la foto (<c>/api/snapshot</c>). El orden de las propiedades es el del JSON.</summary>
 public sealed class TargetView

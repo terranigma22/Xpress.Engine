@@ -1,13 +1,27 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Xpress.Engine.Devices;
 
-namespace Xpress.Engine.Server.Hosting;
+namespace Xpress.Engine.Host.Hosting;
 
-/// <summary>Registro en DI de todo lo del servidor: JSON, CORS, el engine y los servicios (todos singletons).</summary>
+/// <summary>Lo que se puede cambiar del host al registrarlo.</summary>
+public sealed class XpressEngineHostOptions
+{
+    /// <summary>De dónde salen los dispositivos. Por defecto, el proveedor del sistema.</summary>
+    public IDeviceProvider Devices { get; set; } = DeviceProvider.Default;
+
+    /// <summary>Piezas enchufables del engine (por ejemplo, el modo demo). Por defecto, ninguna.</summary>
+    public EngineServices? EngineServices { get; set; }
+}
+
+/// <summary>Registro en DI de todo lo del host: JSON, CORS, el engine y los servicios (todos singletons).</summary>
 public static class ServiceRegistration
 {
-    public static IServiceCollection AddXpressServer(this IServiceCollection services)
+    public static IServiceCollection AddXpressEngine(this IServiceCollection services, Action<XpressEngineHostOptions>? configure = null)
     {
+        var options = new XpressEngineHostOptions();
+        configure?.Invoke(options);
+
         services.ConfigureHttpJsonOptions(o =>
         {
             o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -27,9 +41,10 @@ public static class ServiceRegistration
         sessions.TakePrevious();
         services.AddSingleton(sessions);
         services.AddSingleton(_ => Settings.Load());
-        services.AddSingleton(sp => CreateEngine(sp.GetRequiredService<Settings>(), sessions));
+        services.AddSingleton(sp => CreateEngine(sp.GetRequiredService<Settings>(), sessions, options.EngineServices));
         services.AddSingleton(new EventFeed { LogDir = ServerPaths.LogDir });
 
+        services.AddSingleton(new DeviceScanner(options.Devices));
         services.AddSingleton<AutoAttach>();
         services.AddSingleton<ServerInfo>();
         services.AddSingleton<DesktopShell>();
@@ -44,7 +59,7 @@ public static class ServiceRegistration
         return services;
     }
 
-    private static CopyEngine CreateEngine(Settings settings, Sessions sessions) => CopyEngine.Create(new EngineOptions
+    private static CopyEngine CreateEngine(Settings settings, Sessions sessions, EngineServices? engineServices) => CopyEngine.Create(new EngineOptions
     {
         JournalPath = sessions.JournalPath,
         // El engine anota cada fichero copiado o fallido en su historial del día.
@@ -56,5 +71,5 @@ public static class ServiceRegistration
         MemoryMode = Settings.ToMemoryMode(settings.MemoryMode),
         // La app habla español: razones, resultados y errores del engine, en español.
         Culture = ServerCulture.Spanish,
-    }, DemoMode.Services());
+    }, engineServices);
 }

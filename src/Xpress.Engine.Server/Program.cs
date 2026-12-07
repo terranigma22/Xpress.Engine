@@ -1,31 +1,20 @@
-using Xpress.Engine.Server.Endpoints;
-using Xpress.Engine.Server.Hosting;
+using Xpress.Engine.Host.Endpoints;
+using Xpress.Engine.Host.Hosting;
+using Xpress.Engine.Server;
 
-// Proceso local que aloja el engine para la app de escritorio (Tauri). Solo escucha en 127.0.0.1.
+// Proceso local que aloja el engine para interfaces no .NET (la app de Tauri). Solo escucha en 127.0.0.1.
 //   xpress-engine-server [--port 5199] [--parent pid] [--pipe [nombre]]
 var options = ServerOptions.Parse(args);
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls($"http://127.0.0.1:{options.Port}");
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
-builder.Services.AddXpressServer();
+builder.Services.AddXpressEngine(o => o.EngineServices = DemoMode.Services());
 
 var app = builder.Build();
 app.UseCors();
 await app.StartEngineAsync();
-
-app.MapHealthEndpoints();
-app.MapSnapshotEndpoints();
-app.MapSettingsEndpoints();
-app.MapDevicesEndpoints();
-app.MapTargetsEndpoints();
-app.MapExplorerEndpoints();
-app.MapWorkEndpoints();
-app.MapReadersEndpoints();
-app.MapCopyEndpoints();
-app.MapRemoveEndpoints();
-app.MapTodayEndpoints();
-app.MapSessionsEndpoints();
+app.MapXpressEngine();
 
 if (options.PipeName is { } pipeName) app.StartShellPipe(pipeName);
 app.StopEngineOnShutdown();

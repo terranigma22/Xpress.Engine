@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Memoria real del proceso (lo que ve el sistema), no la contabilidad del presupuesto del engine.</summary>
 public readonly record struct ProcessMemory(long WorkingSet, long PrivateBytes, long GcHeap, long Committed)

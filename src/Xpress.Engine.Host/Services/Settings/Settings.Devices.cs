@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 // Ajustes por dispositivo: indexado, tipo elegido a mano, visibilidad y borrado.
 public sealed partial class Settings

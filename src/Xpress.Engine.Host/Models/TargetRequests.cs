@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Models;
+namespace Xpress.Engine.Host.Models;
 
 /// <summary>Cuerpo de las acciones de un destino: cuánto sube la prioridad o qué ruta abrir.</summary>
 public sealed record PriorityRequest(int? Delta, string? Path = null);

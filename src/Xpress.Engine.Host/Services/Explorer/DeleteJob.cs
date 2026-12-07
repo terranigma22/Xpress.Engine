@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Services;
+namespace Xpress.Engine.Host.Services;
 
 /// <summary>Un borrado en curso: lo último que contó el engine.</summary>
 public sealed class DeleteJob : IProgress<DeleteProgress>

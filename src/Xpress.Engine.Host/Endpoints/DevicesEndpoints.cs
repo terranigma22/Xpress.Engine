@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpress.Engine.Server.Endpoints;
+namespace Xpress.Engine.Host.Endpoints;
 
 /// <summary>Dispositivos detectados (esto es del cliente, no del engine) y sus ajustes.</summary>
 public static class DevicesEndpoints
@@ -31,7 +31,7 @@ public static class DevicesEndpoints
             foreach (var t in engine.Targets.Where(t => Path.GetFullPath(t.Root) == Path.GetFullPath(device.Root)))
                 t.Labels = new Dictionary<string, string>(t.Labels) { ["kind"] = kind };
             feed.Note($"{device.Name}: tipo cambiado a mano; la lectura y la escritura se aplican al volver a conectarlo", "acc");
-            IndexDepths.ApplyAll(engine, settings);
+            IndexDepths.ApplyAll(engine, settings, devices.Scan());
             return Results.Ok(devices.Scan());
         });
 
@@ -70,7 +70,7 @@ public static class DevicesEndpoints
             var chosen = devices.Scan().Where(d => request.Ids?.Contains(d.Id) == true).ToList();
             if (chosen.Count == 0) return Results.BadRequest(new { error = Unavailable });
             settings.SetIndexDepth(chosen.Select(d => (d.Id, d.Kind)), request.Depth);
-            IndexDepths.ApplyAll(engine, settings);
+            IndexDepths.ApplyAll(engine, settings, devices.Scan());
             devices.Invalidate();
             return Results.Ok(devices.Scan());
         });

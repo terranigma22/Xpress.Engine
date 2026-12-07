@@ -1,4 +1,4 @@
-namespace Xpress.Engine.Server.Models;
+namespace Xpress.Engine.Host.Models;
 
 /// <summary>Un lector, por la raíz del volumen que lee.</summary>
 public sealed record ReaderRequest(string Root);
