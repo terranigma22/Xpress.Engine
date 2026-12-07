@@ -4,6 +4,8 @@ using Xpress.Engine.Server.Hosting;
 // Proceso local que aloja el engine para la app de escritorio (Tauri). Solo escucha en 127.0.0.1.
 //   xpress-engine-server [--port 5199] [--parent pid] [--pipe [nombre]]
 var options = ServerOptions.Parse(args);
+// Lo que se valida sin engine (estructura, nombres de preset) sigue la cultura del hilo: español.
+ServerCulture.Apply();
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls($"http://127.0.0.1:{options.Port}");

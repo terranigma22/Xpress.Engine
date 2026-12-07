@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Diagnostics;
 using System.Text;
 using Spectre.Console;
@@ -29,7 +30,9 @@ if (parsed is null)
     return 1;
 }
 
-var engineOptions = new EngineOptions();
+// La TUI habla español: el engine también (por defecto habla inglés).
+CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("es");
+var engineOptions = new EngineOptions { Culture = CultureInfo.GetCultureInfo("es") };
 if (parsed.RamMb is int ram) engineOptions = engineOptions with { SharedRam = ram.MB() };
 if (parsed.ChunkMb is int chunk) engineOptions = engineOptions with { SharedChunk = chunk.MB() };
 CopyEngine engine;
