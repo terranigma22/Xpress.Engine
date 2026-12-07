@@ -100,6 +100,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <a href="#desconexion">Desconexión</a>
 <a href="#valores">Valores por defecto</a>
 <a href="#uso">Ejemplo mínimo</a>
+<a href="#enchufar">Enchufar piezas</a>
 <a href="#tui">Primera UI: TUI</a>
 <a href="#mejoras">Mejoras sobre hoy</a>
 <a href="#fases">Fases</a>
@@ -153,7 +154,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <div class="layer"><b>Writers</b><span>uno por destino; escribe en .part y renombra al terminar</span></div>
 <div class="layer"><b>Control</b><span>PauseGate, cancelación por nivel, reintentos y watchdog</span></div>
 <div class="layer"><b>Journal · Telemetry</b><span>reanudar tras un corte; velocidad media real y ETA</span></div>
-<div class="layer client"><b>Enchufables</b><span>ITargetDriver (MTP…), ISourceReader, IPriorityStrategy, IJobJournal, IFileFilter, IVerifier</span></div>
+<div class="layer client"><b>Enchufables</b><span>hoy: ICopyEngine, IClock, IVolumeResolver, IDeviceProbe, IMemoryProbe, IPriorityStrategy, IFileFilter, IHistorySink, IJournalStore · más adelante: ITargetDriver (MTP…), ISourceReader, IVerifier</span></div>
 </div>
 
 <h2 id="decisiones">Cómo decide el engine</h2>
@@ -359,7 +360,13 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 <tr><td><code>TargetConfig.Resume</code></td><td><code>Restart</code></td><td>Tras un corte se copia el fichero entero: lo más seguro. <code>Checkpoint</code> se activa a mano.</td></tr>
 <tr><td>Reintentos y watchdog</td><td>2 reintentos, 60 s sin progreso</td><td>Los valores actuales de Xpress.</td></tr>
 <tr><td><code>CopyOptions.RetryDelays</code></td><td>1 s y 3 s</td><td>Aguanta cortes breves (una memoria que se reinicia). Disco lleno o fichero demasiado grande fallan al momento, sin reintentar.</td></tr>
-<tr><td><code>IPriorityStrategy</code></td><td>el orden de Xpress</td><td>Manual, automática, más destinos, destinos ociosos.</td></tr>
+<tr><td><code>EngineServices.PriorityStrategy</code></td><td><code>XpressPriority</code></td><td>El orden de Xpress: lo pedido primero, la prioridad del destino, el fichero al que entran todos sus destinos, el que va a más destinos y el que llegó antes.</td></tr>
+<tr><td><code>EngineServices.Clock</code></td><td><code>SystemClock</code></td><td>La hora del sistema en UTC.</td></tr>
+<tr><td><code>EngineServices.VolumeResolver</code></td><td><code>MountVolumeResolver</code></td><td>La raíz de la ruta en Windows; el punto de montaje en macOS y Linux. Un lector por volumen.</td></tr>
+<tr><td><code>EngineServices.DeviceProbe</code></td><td><code>FileSystemDeviceProbe</code></td><td>Mira si la raíz del destino existe y se puede listar.</td></tr>
+<tr><td><code>EngineServices.FileFilter</code></td><td><code>HiddenAndSystemFilter</code></td><td>Se salta lo oculto y lo de sistema dentro de las carpetas tiradas. Un fichero tirado suelto siempre se copia.</td></tr>
+<tr><td><code>EngineServices.HistorySink</code></td><td><code>FileHistorySink</code> en <code>HistoryDir</code></td><td>Un fichero JSON Lines por día; sin carpeta, no hay historial.</td></tr>
+<tr><td><code>EngineServices.JournalStore</code></td><td><code>FileJournalStore</code> en <code>JournalPath</code></td><td>Escritura atómica; sin ruta, no hay diario.</td></tr>
 </table>
 
 <div class="note"><b>Pensado para PCs con pocos recursos.</b> Por defecto cada destino compartido tiene como mucho 512 MB (+512 MB de margen) esperando a escribirse en modo acotado, cada memoria aislada 200 MB, y el engine nunca deja al sistema con menos de 1 GB libre: la reserva pausa las lecturas antes de que el PC se quede sin memoria. En un PC pequeño, <code>Preset = Basic</code> fija además un techo de 2 GB para toda la copia.</div>
@@ -394,6 +401,19 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 <span class="c">// En cualquier momento, desde la UI:</span>
 usb.Pause();  usb.Resume();  externo.Priority = <span class="s">10</span>;  job.CancelFile(fileId);
 engine.AddFiles(job, <span class="s">@"D:\Pelis\Estreno.mkv"</span>);   <span class="c">// ficheros en vivo</span></pre>
+
+<h2 id="enchufar">Enchufar piezas</h2>
+<p class="muted">Las piezas que el engine usa por dentro se pueden cambiar por las del cliente con <code>EngineServices</code>. Lo que no se indica usa la de serie (ver «Valores por defecto»): sin <code>EngineServices</code>, el engine funciona exactamente igual.</p>
+<pre><span class="k">var</span> engine = <span class="t">CopyEngine</span>.Create(<span class="k">new</span> <span class="t">EngineOptions</span> { HistoryDir = historial }, <span class="k">new</span> <span class="t">EngineServices</span>
+{
+    FileFilter       = <span class="k">new</span> <span class="t">SoloVideos</span>(),        <span class="c">// IFileFilter: qué trae una carpeta tirada</span>
+    PriorityStrategy = <span class="k">new</span> <span class="t">LoMasPequenoPrimero</span>(), <span class="c">// IPriorityStrategy: qué lee ahora cada lector</span>
+    HistorySink      = <span class="k">new</span> <span class="t">HistorialEnBaseDeDatos</span>(), <span class="c">// IHistorySink: dónde va el historial del día</span>
+});
+
+<span class="c">// La app depende de la interfaz y la simula en sus pruebas:</span>
+<span class="t">ICopyEngine</span> copiador = engine;</pre>
+<p class="muted">Reglas: <code>IPriorityStrategy.Pick</code> y <code>IHistorySink.Write</code> se llaman en mitad de la copia y deben volver al instante; la sonda de dispositivo siempre se llama con un plazo, así que una colgada no bloquea el engine.</p>
 
 <h2 id="tui">Primera UI: una TUI para probar</h2>
 <p>Antes de la interfaz real, una app de terminal sencilla y bonita, hecha con <b>Spectre.Console</b>. Funciona igual en Windows, macOS y Linux y sirve para probar el engine con discos reales y ver si hay cuellos de botella.</p>
