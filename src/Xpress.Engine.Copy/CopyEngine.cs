@@ -35,11 +35,9 @@ public sealed partial class CopyEngine : ICopyEngine
     private long _jobIds;
     private int _targetIds;
 
-    // Salud: un fallo de un servicio de fondo se apunta y se borra en cuanto vuelve a responder.
-    private readonly Lock _healthSync = new();
-    private readonly Dictionary<string, string> _faults = new(StringComparer.Ordinal);
-    private int _faultCount;
-    private DateTime _healthSinceUtc;
+    // Salud de los servicios de fondo y tareas sueltas que el cierre espera.
+    private readonly HealthMonitor _health;
+    private readonly BackgroundWork _background;
     // Destinos cuya sonda se colgó: no se vuelven a sondear hasta que pase este tiempo.
     private readonly Dictionary<Target, DateTime> _probeBackoff = [];
     // Última devolución de RAM mientras había trabajo (cada 5 s como máximo).
@@ -54,7 +52,6 @@ public sealed partial class CopyEngine : ICopyEngine
         Io = services.Io;
         VolumeResolver = services.VolumeResolver;
         DeviceProbe = services.DeviceProbe;
-        _healthSinceUtc = Clock.UtcNow;
         _lastMaintenanceUtc = Clock.UtcNow;
         // Un preset manda: se resuelve para la RAM del equipo y sustituye a los valores sueltos.
         var profile = MemoryPresets.For(options.Preset, MachineRam(), options.SharedChunk)
@@ -89,13 +86,15 @@ public sealed partial class CopyEngine : ICopyEngine
         KeepFreeRam = profile.KeepFreeRam;
         // Los servicios de fondo se supervisan: si uno falla, se registra y se reinicia; el engine
         // sigue vivo y coherente. Un bucle nunca puede quedarse muerto en silencio.
-        _telemetry = SuperviseAsync("telemetría", RunTelemetryAsync, _shutdown.Token);
-        _planner = SuperviseAsync("planificador", RunPlannerAsync, _shutdown.Token);
+        _health = new HealthMonitor(Clock, _shutdown.Token);
+        _background = new BackgroundWork(_health);
+        _telemetry = _health.SuperviseAsync("telemetría", RunTelemetryAsync, _shutdown.Token);
+        _planner = _health.SuperviseAsync("planificador", RunPlannerAsync, _shutdown.Token);
         // El de serie se crea aquí, tras validar: si las opciones no valen, no queda un hilo abierto.
         _ownsHistory = services.HistorySink is null;
         _history = services.HistorySink ?? (options.HistoryDir is { Length: > 0 } dir ? new FileHistorySink(dir) : null);
         _journal = services.JournalStore;
-        _watch = SuperviseAsync("reconexión", RunReconnectWatchAsync, _shutdown.Token);
+        _watch = _health.SuperviseAsync("reconexión", RunReconnectWatchAsync, _shutdown.Token);
     }
 
     /// <summary>
@@ -429,18 +428,7 @@ public sealed partial class CopyEngine : ICopyEngine
 
         // Las marcas de sesión pendientes (se ponen o quitan en otro hilo) terminan antes de cerrar.
         // Igual con las tareas de fondo (comprobar un dispositivo, cortar su E/S), que pueden lanzar otras.
-        while (true)
-        {
-            Task[] markers;
-            lock (_markerTasks)
-            {
-                _markerTasks.RemoveAll(t => t.IsCompleted);
-                markers = [.. _markerTasks];
-            }
-            if (markers.Length == 0) break;
-            try { await Task.WhenAll(markers).ConfigureAwait(false); }
-            catch (Exception) { /* cada una ya trata sus errores; nada debe impedir el cierre */ }
-        }
+        await _background.DrainAsync().ConfigureAwait(false);
 
         // Lo que quedó en cola o esperando un reintento se cierra como cancelado.
         lock (Sync)
@@ -595,11 +583,11 @@ public sealed partial class CopyEngine : ICopyEngine
                 {
                     await WaitForDeletesAsync(request.Job.Targets, ct).ConfigureAwait(false);
                     Plan(request);
-                    ReportClear("planificador");
+                    _health.Clear("planificador");
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    ReportFault("planificador", e);
+                    _health.Fault("planificador", e);
                     PlanDropped(request.Job);
                 }
             }
@@ -1011,7 +999,7 @@ public sealed partial class CopyEngine : ICopyEngine
             else
             {
                 t.State = TransferState.Pending;   // fuera de la cola mientras se comprueba el dispositivo
-                Track(ProbeThenRetryAsync(t, error));
+                _background.Track(ProbeThenRetryAsync(t, error));
                 return;
             }
         }
@@ -1065,7 +1053,7 @@ public sealed partial class CopyEngine : ICopyEngine
                     _hub.Publish(new FileRetrying(t.Info, t.Attempts, error.Message));
                     // La espera del reintento cuenta desde aquí: la comprobación del dispositivo va antes.
                     if (delay <= TimeSpan.Zero) Enqueue(t);
-                    else Track(RequeueAfterAsync(t, delay));
+                    else _background.Track(RequeueAfterAsync(t, delay));
                 }
                 else
                 {
@@ -1131,7 +1119,7 @@ public sealed partial class CopyEngine : ICopyEngine
         // Se corta la E/S que aún espera al dispositivo: sus ficheros se cierran y no quedan bloqueados.
         // Fuera del candado (ver la regla en PauseGate).
         var offline = target.Offline;
-        Track(Task.Run(offline.Cancel));
+        _background.Track(Task.Run(offline.Cancel));
         // Lo que falló antes de notar la desconexión seguramente falló por ella: espera a que vuelva.
         RetryFailed(target);
     }
@@ -1199,103 +1187,8 @@ public sealed partial class CopyEngine : ICopyEngine
         }
     }
 
-    /// <summary>Sigue una tarea de fondo: el cierre del engine la espera y su fallo se registra.</summary>
-    private void Track(Task task)
-    {
-        lock (_markerTasks)
-        {
-            _markerTasks.RemoveAll(x => x.IsCompleted);
-            _markerTasks.Add(task);
-        }
-        ObserveFault(task, "fondo");
-    }
-
-    /// <summary>Observa una tarea sin añadirla al cierre: si falla, queda registrado y no se pierde.</summary>
-    private void ObserveFault(Task task, string component)
-    {
-        _ = task.ContinueWith(
-            t =>
-            {
-                var error = t.Exception?.GetBaseException();
-                if (error is not null) ReportFault(component, error);
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-    }
-
-    // ───────── salud y supervisión ─────────
-
     /// <summary>Salud actual. Nunca lanza.</summary>
-    internal EngineHealthInfo Health
-    {
-        get
-        {
-            lock (_healthSync)
-            {
-                if (_shutdown.IsCancellationRequested)
-                    return new EngineHealthInfo(EngineHealth.Stopped, null, null, _faultCount, _healthSinceUtc);
-                if (_faults.Count == 0)
-                    return new EngineHealthInfo(EngineHealth.Healthy, null, null, _faultCount, _healthSinceUtc);
-                string? component = null, reason = null;
-                foreach (var fault in _faults) { component = fault.Key; reason = fault.Value; break; }
-                var state = Clock.UtcNow - _healthSinceUtc < TimeSpan.FromSeconds(5)
-                    ? EngineHealth.Recovering
-                    : EngineHealth.Degraded;
-                return new EngineHealthInfo(state, component, reason, _faultCount, _healthSinceUtc);
-            }
-        }
-    }
-
-    /// <summary>Apunta un fallo de un servicio. No lanza y no toca la E/S.</summary>
-    private void ReportFault(string component, Exception error)
-    {
-        lock (_healthSync)
-        {
-            if (_faults.Count == 0) _healthSinceUtc = Clock.UtcNow;
-            _faults[component] = error.GetBaseException().Message;
-            _faultCount++;
-        }
-    }
-
-    /// <summary>El servicio volvió a responder: se borra su fallo.</summary>
-    private void ReportClear(string component)
-    {
-        lock (_healthSync)
-        {
-            if (_faults.Remove(component) && _faults.Count == 0) _healthSinceUtc = Clock.UtcNow;
-        }
-    }
-
-    /// <summary>
-    /// Envuelve un bucle de fondo: captura cualquier fallo, lo registra, espera con backoff y lo
-    /// reinicia. Solo termina cuando el engine se cierra. Un bucle no puede morir en silencio.
-    /// </summary>
-    private async Task SuperviseAsync(string component, Func<CancellationToken, Task> body, CancellationToken ct)
-    {
-        var backoff = TimeSpan.FromMilliseconds(200);
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                await body(ct).ConfigureAwait(false);
-                if (ct.IsCancellationRequested) break;
-                ReportFault(component, new InvalidOperationException($"{component} terminó sin que el engine se cerrara."));
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception e)
-            {
-                ReportFault(component, e);
-            }
-
-            try { await Task.Delay(backoff, ct).ConfigureAwait(false); }
-            catch (OperationCanceledException) { break; }
-            backoff = TimeSpan.FromMilliseconds(Math.Min(backoff.TotalMilliseconds * 2, 5000));
-        }
-    }
+    internal EngineHealthInfo Health => _health.Current;
 
     // ───────── sondas con plazo ─────────
 
@@ -1317,7 +1210,7 @@ public sealed partial class CopyEngine : ICopyEngine
         }
         catch (TimeoutException)
         {
-            ObserveFault(task, "sonda de dispositivo");
+            _health.Observe(task, "sonda de dispositivo");
             return ProbeResult.Unknown;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1340,7 +1233,7 @@ public sealed partial class CopyEngine : ICopyEngine
         }
         catch (TimeoutException)
         {
-            ObserveFault(task, "sonda de dispositivo");
+            _health.Observe(task, "sonda de dispositivo");
             return (false, default);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1440,11 +1333,11 @@ public sealed partial class CopyEngine : ICopyEngine
                 try
                 {
                     await ReconnectTickAsync(ct).ConfigureAwait(false);
-                    ReportClear("reconexión");
+                    _health.Clear("reconexión");
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    ReportFault("reconexión", e);
+                    _health.Fault("reconexión", e);
                 }
             }
         }
@@ -1495,7 +1388,7 @@ public sealed partial class CopyEngine : ICopyEngine
         }
 
         try { WatchDevices(alive); }
-        catch (Exception e) when (e is not OperationCanceledException) { ReportFault("watcher", e); }
+        catch (Exception e) when (e is not OperationCanceledException) { _health.Fault("watcher", e); }
 
         foreach (var target in reconnected)
         {
@@ -1590,14 +1483,9 @@ public sealed partial class CopyEngine : ICopyEngine
     /// El cierre del engine las espera: después de <see cref="DisposeAsync"/> no se toca el disco.</summary>
     private void SyncMarkerLater(Target target)
     {
-        lock (_markerTasks)
-        {
-            _markerTasks.RemoveAll(t => t.IsCompleted);
-            _markerTasks.Add(Task.Run(() => SyncMarker(target)));
-        }
+        _background.Add(Task.Run(() => SyncMarker(target)));
     }
 
-    private readonly List<Task> _markerTasks = [];
 
     internal void CancelJob(CopyJob job)
     {
@@ -1923,11 +1811,11 @@ public sealed partial class CopyEngine : ICopyEngine
                 {
                     Io.OnTelemetryTick();
                     TickTelemetry(ref idleSince);
-                    ReportClear("telemetría");
+                    _health.Clear("telemetría");
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    ReportFault("telemetría", e);
+                    _health.Fault("telemetría", e);
                 }
             }
         }
@@ -1973,7 +1861,7 @@ public sealed partial class CopyEngine : ICopyEngine
                     && Clock.UtcNow - target.LastProgressUtc > Timings.StallProbeAfter)
                 {
                     target.Probing = true;
-                    Track(ProbeStalledAsync(target));
+                    _background.Track(ProbeStalledAsync(target));
                 }
             }
         }
