@@ -87,8 +87,9 @@ public sealed class ReaderControlTests
         Assert.True(rd.Cancelled > 0);
         Assert.Equal(new JobResult(4, 0, 0, 0), await fromE.Completion.WaitAsync(Timeout, Ct));
         Assertions.SameTree(Path.Combine(e.Path, "B"), Path.Combine(dst.Path, "B"));
-        // Lo que llegó a copiarse de D está completo.
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(dst.Path, "A")))
+        // Lo que llegó a copiarse de D está completo. Si se canceló antes de copiar nada, ni hay carpeta.
+        var copiedA = Path.Combine(dst.Path, "A");
+        foreach (var file in Directory.Exists(copiedA) ? Directory.EnumerateFiles(copiedA) : [])
             Assert.Equal(File.ReadAllBytes(Path.Combine(d.Path, "A", Path.GetFileName(file))), File.ReadAllBytes(file));
         Assert.Empty(Directory.EnumerateFiles(dst.Path, "*.xpart", SearchOption.AllDirectories));
     }

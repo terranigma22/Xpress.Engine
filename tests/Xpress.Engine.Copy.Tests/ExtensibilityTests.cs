@@ -138,6 +138,10 @@ public sealed class ExtensibilityTests
         src.File("Show/E01.mkv", 1000, seed: 1);
         src.File("Show/.DS_Store", 100, seed: 2);
         src.File("Show/.cache/x.bin", 100, seed: 3);
+        // En macOS y Linux lo que empieza por «.» ya es oculto; en Windows hay que marcarlo.
+        File.SetAttributes(Path.Combine(src.Path, "Show", ".DS_Store"), FileAttributes.Hidden);
+        var cache = new DirectoryInfo(Path.Combine(src.Path, "Show", ".cache"));
+        cache.Attributes |= FileAttributes.Hidden;
 
         await using var engine = CopyEngine.Create();
         var result = await engine.Copy(Path.Combine(src.Path, "Show"), [dst.Path]).Completion.WaitAsync(Timeout, Ct);
