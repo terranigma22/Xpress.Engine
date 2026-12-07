@@ -165,7 +165,7 @@ public sealed class DisconnectTests
         var show = MakeShow(src, files: 3);
 
         await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-        engine.DeviceProbeWindow = TimeSpan.FromMilliseconds(100);
+        engine.Timings.DeviceProbeWindow = TimeSpan.FromMilliseconds(100);
         await using var log = await EventLog.StartAsync(engine);
         var tb = engine.AddTarget(b.Path);
         var unplugged = new bool[1];
@@ -221,7 +221,7 @@ public sealed class DisconnectTests
         b.Sub("Show/e1.bin");                                // un directorio con su nombre final: no se puede terminar
 
         await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-        engine.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
+        engine.Timings.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
         var tb = engine.AddTarget(b.Path);
         Assert.Equal(new JobResult(2, 0, 1, 0), await engine.Copy([show], [tb], new CopyOptions { Retries = 0 }).Completion.WaitAsync(Timeout, Ct));
         Assert.Equal(1, engine.GetSnapshot().Targets.Single().FilesFailed);

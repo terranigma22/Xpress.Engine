@@ -144,7 +144,7 @@ public sealed class MemoryModeTests
         var writes = 0;
 
         await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8L * Chunk, SharedChunk = Chunk });
-        engine.MaintainMinRetained = 0;   // en el test los búferes son pequeños; no esperamos a 64 MB
+        engine.Timings.MaintainMinRetained = 0;   // en el test los búferes son pequeños; no esperamos a 64 MB
         var target = engine.AddTarget(dst.Path);
         engine.TestBeforeRead = async (_, _) =>
         {

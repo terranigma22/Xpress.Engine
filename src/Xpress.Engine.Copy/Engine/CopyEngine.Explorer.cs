@@ -201,7 +201,7 @@ public sealed partial class CopyEngine
     /// <summary>Bajo <see cref="Sync"/>: crea la memoria del explorador y la engancha a sus eventos.</summary>
     private DeviceIndex BuildIndex(Target target, string root, IndexDepth depth)
     {
-        var index = new DeviceIndex(root, depth, Options.ExplorerCacheMaxFolders,
+        var index = new DeviceIndex(Clock, root, depth, Options.ExplorerCacheMaxFolders,
             connected: () => target.IsConnected && target.RootExists,
             busy: () => { lock (Sync) return _transfers.Values.Any(t => t.Target == target && t.Writing); },
             ownLive: full =>

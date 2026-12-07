@@ -67,7 +67,7 @@ public sealed class ResilienceTests
     {
         using var root = new TempDir("hung");
         await using var engine = CopyEngine.Create();
-        engine.ProbeTimeout = TimeSpan.FromMilliseconds(100);
+        engine.Timings.ProbeTimeout = TimeSpan.FromMilliseconds(100);
         var target = engine.AddTarget(root.Path);
         target.TestUnplugged = () =>
         {
@@ -84,8 +84,8 @@ public sealed class ResilienceTests
     {
         using var root = new TempDir("slow");
         await using var engine = CopyEngine.Create();
-        engine.ProbeTimeout = TimeSpan.FromMilliseconds(100);
-        engine.ProbeBackoff = TimeSpan.FromMilliseconds(100);
+        engine.Timings.ProbeTimeout = TimeSpan.FromMilliseconds(100);
+        engine.Timings.ProbeBackoff = TimeSpan.FromMilliseconds(100);
         var target = engine.AddTarget(root.Path);
         // Un USB saturado: comprobar la raíz tarda más que el plazo, pero el dispositivo está.
         target.TestUnplugged = () =>

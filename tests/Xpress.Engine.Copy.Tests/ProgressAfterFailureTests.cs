@@ -112,7 +112,7 @@ public sealed class ProgressAfterFailureTests
         var show = Path.Combine(src.Path, "Show");
 
         await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-        engine.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
+        engine.Timings.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
         var tb = engine.AddTarget(b.Path, isolated ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) } : null);
         var failing = new bool[] { true };
         var writes = 0;
@@ -156,7 +156,7 @@ public sealed class ProgressAfterFailureTests
         var show = Path.Combine(src.Path, "Show");
 
         await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-        engine.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
+        engine.Timings.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
         var tb = engine.AddTarget(b.Path, isolated ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) } : null);
         await engine.Copy([show], [tb]).Completion.WaitAsync(Timeout, Ct);
 

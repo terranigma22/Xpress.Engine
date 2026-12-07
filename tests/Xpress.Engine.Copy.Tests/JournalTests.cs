@@ -35,7 +35,7 @@ public sealed class JournalTests
     private static async Task<JournalSession> CutAfterAsync(string show, string dst, string journal, int completed)
     {
         await using var engine = CopyEngine.Create(new EngineOptions { JournalPath = journal });
-        engine.JournalDelay = TimeSpan.Zero;
+        engine.Timings.JournalDelay = TimeSpan.Zero;
         engine.TestBeforeWrite = (_, _) => Task.Delay(120);
         await using var log = await EventLog.StartAsync(engine);
         engine.Copy([show], [engine.AddTarget(dst)]);
@@ -200,7 +200,7 @@ public sealed class JournalTests
         var journal = Path.Combine(data.Path, "session.json");
 
         await using var engine = CopyEngine.Create(new EngineOptions { JournalPath = journal });
-        engine.JournalDelay = TimeSpan.Zero;
+        engine.Timings.JournalDelay = TimeSpan.Zero;
         await engine.Copy([show], [engine.AddTarget(dst.Path)]).Completion.WaitAsync(Timeout, Ct);
         await WaitUntilAsync(() => !File.Exists(journal), "sin diario al terminar");
         await engine.DisposeAsync();

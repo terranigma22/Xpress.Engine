@@ -25,6 +25,7 @@ public sealed class Target
         IndexDepth = config.IndexDepth;
         Identity = identity;
         IsolatedBudget = config.Read is IsolatedRead read ? new RamBudget(read.MaxRam, read.Chunk) : null;
+        LastProgressUtc = engine.Clock.UtcNow;
         // Llega con el engine en pausa general: espera como los demás.
         if (engine.IsPaused) Gate.Pause();
     }
@@ -231,7 +232,7 @@ public sealed class Target
     internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Última vez que se escribió algo en él, para notar una escritura colgada. Bajo Sync.</summary>
-    internal DateTime LastProgressUtc { get; set; } = DateTime.UtcNow;
+    internal DateTime LastProgressUtc { get; set; }
 
     /// <summary>Hay una comprobación del dispositivo en marcha (para no lanzar otra). Bajo Sync.</summary>
     internal bool Probing { get; set; }
@@ -388,7 +389,7 @@ public sealed class Target
         var delta = written - _lastWritten;
         _lastWritten = written;
 
-        if (delta > 0) LastProgressUtc = DateTime.UtcNow;
+        if (delta > 0) LastProgressUtc = _engine.Clock.UtcNow;
         // Sin nada escribiéndose es 0 al momento, y al volver no arrastra lo de antes.
         if (!writing) { _currentWindow.Reset(); CurrentSpeed = 0; }
         else CurrentSpeed = _currentWindow.Add(interval, delta, window);

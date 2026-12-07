@@ -36,14 +36,18 @@ public sealed partial class CopyEngine : IAsyncDisposable
     private readonly Lock _healthSync = new();
     private readonly Dictionary<string, string> _faults = new(StringComparer.Ordinal);
     private int _faultCount;
-    private DateTime _healthSinceUtc = DateTime.UtcNow;
+    private DateTime _healthSinceUtc;
     // Destinos cuya sonda se colgó: no se vuelven a sondear hasta que pase este tiempo.
     private readonly Dictionary<Target, DateTime> _probeBackoff = [];
     // Última devolución de RAM mientras había trabajo (cada 5 s como máximo).
-    private DateTime _lastMaintenanceUtc = DateTime.UtcNow;
+    private DateTime _lastMaintenanceUtc;
 
-    private CopyEngine(EngineOptions options)
+    private CopyEngine(EngineOptions options, ResolvedServices services)
     {
+        Clock = services.Clock;
+        Timings = services.Timings;
+        _healthSinceUtc = Clock.UtcNow;
+        _lastMaintenanceUtc = Clock.UtcNow;
         // Un preset manda: se resuelve para la RAM del equipo y sustituye a los valores sueltos.
         var profile = MemoryPresets.For(options.Preset, MachineRam(), options.SharedChunk)
             ?? new MemoryProfile(
@@ -101,7 +105,20 @@ public sealed partial class CopyEngine : IAsyncDisposable
     }
 
     /// <summary>Crea un engine. Sin argumentos, usa los valores por defecto.</summary>
-    public static CopyEngine Create(EngineOptions? options = null) => new(options ?? new EngineOptions());
+    public static CopyEngine Create(EngineOptions? options = null) => Create(options, services: null);
+
+    /// <summary>
+    /// Crea un engine con piezas propias (<see cref="EngineServices"/>). Lo que no se indique usa
+    /// la pieza de serie.
+    /// </summary>
+    public static CopyEngine Create(EngineOptions? options, EngineServices? services) =>
+        new(options ?? new EngineOptions(), (services ?? new EngineServices()).Resolve());
+
+    /// <summary>La hora del engine.</summary>
+    internal IClock Clock { get; }
+
+    /// <summary>Tiempos internos (sondas, mantenimiento, diario).</summary>
+    internal EngineTimings Timings { get; }
 
     public EngineOptions Options { get; }
 
@@ -411,7 +428,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     private void LogHistory(Transfer t, HistoryEvent what, string? reason = null)
     {
         if (_history is null) return;
-        var now = DateTime.UtcNow;
+        var now = Clock.UtcNow;
         var ms = t.StartedUtc is { } started ? Math.Max(0, (long)(now - started).TotalMilliseconds) : 0;
         _history.Add(new HistoryEntry(now, what, t.Target.SessionId, t.Target.Root, t.Target.Identity.Values, t.Target.Labels,
             Path.GetRelativePath(t.Target.Root, t.DestinationPath), t.File.FullPath, t.File.Length,
@@ -780,7 +797,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     }
 
     private void LogSync(Target target, HistoryEvent what, string path, string source, long size, string? reason = null) =>
-        _history?.Add(new HistoryEntry(DateTime.UtcNow, what, target.SessionId, target.Root, target.Identity.Values, target.Labels,
+        _history?.Add(new HistoryEntry(Clock.UtcNow, what, target.SessionId, target.Root, target.Identity.Values, target.Labels,
             path, source, size, false, 0, reason));
 
     /// <summary>
@@ -842,8 +859,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
     internal void OnStarted(Transfer t)
     {
         t.Writing = true;
-        t.StartedUtc = DateTime.UtcNow;
-        t.Target.LastProgressUtc = DateTime.UtcNow;
+        t.StartedUtc = Clock.UtcNow;
+        t.Target.LastProgressUtc = Clock.UtcNow;
         TestOnStarted?.Invoke(t.Info);
         _hub.Publish(new FileStarted(t.Info));
     }
@@ -995,11 +1012,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
         _hub.Publish(new FileRequeued(t.Info, "Dispositivo desconectado: se copiará entero al volver."));
     }
 
-    /// <summary>Cuánto se vigila el dispositivo tras un error antes de contarlo como intento.</summary>
-    internal TimeSpan DeviceProbeWindow { get; set; } = TimeSpan.FromSeconds(2);
 
     /// <summary>
-    /// Tras un error de escritura: vigila el dispositivo durante <see cref="DeviceProbeWindow"/>.
+    /// Tras un error de escritura: vigila el dispositivo durante <see cref="EngineTimings.DeviceProbeWindow"/>.
     /// Si deja de responder, es una desconexión; si sigue bien, cuenta el intento y reintenta
     /// (tras su espera) o falla. Nunca lanza.
     /// </summary>
@@ -1009,7 +1024,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             var delays = t.Job.Options.RetryDelays;
             var delay = delays.Count == 0 ? TimeSpan.Zero : delays[Math.Min(t.Attempts + 1, delays.Count) - 1];
-            var until = DateTime.UtcNow + DeviceProbeWindow;
+            var until = Clock.UtcNow + Timings.DeviceProbeWindow;
             while (true)
             {
                 if (!await RespondsAsync(t.Target).ConfigureAwait(false))
@@ -1022,7 +1037,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     Kick();
                     return;
                 }
-                if (DateTime.UtcNow >= until) break;
+                if (Clock.UtcNow >= until) break;
                 await Task.Delay(200, _shutdown.Token).ConfigureAwait(false);
             }
 
@@ -1209,7 +1224,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     return new EngineHealthInfo(EngineHealth.Healthy, null, null, _faultCount, _healthSinceUtc);
                 string? component = null, reason = null;
                 foreach (var fault in _faults) { component = fault.Key; reason = fault.Value; break; }
-                var state = DateTime.UtcNow - _healthSinceUtc < TimeSpan.FromSeconds(5)
+                var state = Clock.UtcNow - _healthSinceUtc < TimeSpan.FromSeconds(5)
                     ? EngineHealth.Recovering
                     : EngineHealth.Degraded;
                 return new EngineHealthInfo(state, component, reason, _faultCount, _healthSinceUtc);
@@ -1222,7 +1237,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     {
         lock (_healthSync)
         {
-            if (_faults.Count == 0) _healthSinceUtc = DateTime.UtcNow;
+            if (_faults.Count == 0) _healthSinceUtc = Clock.UtcNow;
             _faults[component] = error.GetBaseException().Message;
             _faultCount++;
         }
@@ -1233,7 +1248,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     {
         lock (_healthSync)
         {
-            if (_faults.Remove(component) && _faults.Count == 0) _healthSinceUtc = DateTime.UtcNow;
+            if (_faults.Remove(component) && _faults.Count == 0) _healthSinceUtc = Clock.UtcNow;
         }
     }
 
@@ -1271,11 +1286,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     private enum ProbeResult { Alive, Dead, Unknown }
 
-    /// <summary>Cuánto puede tardar una sonda de dispositivo antes de darla por colgada.</summary>
-    internal TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(2);
 
-    /// <summary>Cuánto se espera antes de volver a sondear un dispositivo que se colgó.</summary>
-    internal TimeSpan ProbeBackoff { get; set; } = TimeSpan.FromSeconds(10);
 
     /// <summary>Solo para tests: ticks de reconexión completados (para probar que una sonda no lo para).</summary>
     internal int ReconnectTicks { get; private set; }
@@ -1289,7 +1300,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         var task = Task.Run(probe, CancellationToken.None);
         try
         {
-            return await task.WaitAsync(ProbeTimeout, ct).ConfigureAwait(false) ? ProbeResult.Alive : ProbeResult.Dead;
+            return await task.WaitAsync(Timings.ProbeTimeout, ct).ConfigureAwait(false) ? ProbeResult.Alive : ProbeResult.Dead;
         }
         catch (TimeoutException)
         {
@@ -1312,7 +1323,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         var task = Task.Run(probe, CancellationToken.None);
         try
         {
-            return (true, await task.WaitAsync(ProbeTimeout, ct).ConfigureAwait(false));
+            return (true, await task.WaitAsync(Timings.ProbeTimeout, ct).ConfigureAwait(false));
         }
         catch (TimeoutException)
         {
@@ -1434,7 +1445,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     private async Task ReconnectTickAsync(CancellationToken ct)
     {
         List<Target> all;
-        var now = DateTime.UtcNow;
+        var now = Clock.UtcNow;
         lock (Sync) all = [.. _targets];
 
         var probes = new List<Task<(Target Target, ProbeResult Result)>>(all.Count);
@@ -1506,7 +1517,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         var result = await ProbeAsync(() => target.RootExists, ct).ConfigureAwait(false);
         lock (Sync)
         {
-            if (result == ProbeResult.Unknown) _probeBackoff[target] = DateTime.UtcNow + ProbeBackoff;
+            if (result == ProbeResult.Unknown) _probeBackoff[target] = Clock.UtcNow + Timings.ProbeBackoff;
             else _probeBackoff.Remove(target);
         }
         return (target, result);
@@ -1642,7 +1653,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     private void MaintainMemory(long inUse)
     {
         var retained = RetainedRam();
-        if (retained <= MaintainMinRetained || retained <= inUse) return;
+        if (retained <= Timings.MaintainMinRetained || retained <= inUse) return;
         ReleaseIdleRam();
         BlockPool.ReleaseToSystem();
     }
@@ -1811,7 +1822,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// contadores dicen lo que hay en el disco aunque el borrado y la copia lleguen en cualquier
     /// orden. Bajo <see cref="Sync"/>.
     /// </summary>
-    private static void Deliver(Transfer t)
+    private void Deliver(Transfer t)
     {
         var deliveries = t.Target.Deliveries;
         if (t.Repeat)
@@ -1821,12 +1832,12 @@ public sealed partial class CopyEngine : IAsyncDisposable
             t.Target.RecopiedBytes += t.File.Length;
             // Vuelve a estar en el dispositivo: si ya se contaba como pendiente (Returning), Count lo
             // acaba de quitar y aquí se cuenta como presente; si se borró a mitad, entra ahora.
-            if (deliveries.Record(RelativeOf(t), t.File, DateTime.UtcNow)) deliveries.Arrive(t.File.Length);
+            if (deliveries.Record(RelativeOf(t), t.File, Clock.UtcNow)) deliveries.Arrive(t.File.Length);
         }
         else
         {
             deliveries.Complete(t.File.Length);
-            deliveries.Record(RelativeOf(t), t.File, DateTime.UtcNow);
+            deliveries.Record(RelativeOf(t), t.File, Clock.UtcNow);
         }
         // La memoria del explorador lo ve sin leer el disco.
         t.Target.Index?.FileWritten(t.DestinationPath, t.File.Length);
@@ -1880,16 +1891,12 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Solo para tests: se ejecuta en cada tick; si lanza, el tick se salta sin matar el bucle.</summary>
     internal Action? TestTelemetryTick { get; set; }
 
-    /// <summary>Solo para tests: cada cuánto se devuelve RAM mientras hay trabajo.</summary>
-    internal TimeSpan MaintenanceInterval { get; set; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Solo para tests: retenido mínimo para vaciar el pool en plena copia.</summary>
-    internal long MaintainMinRetained { get; set; } = 64.MB();
 
     private async Task RunTelemetryAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(Options.TelemetryInterval);
-        var idleSince = DateTime.UtcNow;
+        var idleSince = Clock.UtcNow;
         try
         {
             while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
@@ -1915,22 +1922,22 @@ public sealed partial class CopyEngine : IAsyncDisposable
         var inUse = EngineRamInUse();
         if (inUse > 0)
         {
-            idleSince = DateTime.UtcNow;
+            idleSince = Clock.UtcNow;
             // Mientras hay trabajo: si el pool guarda más de lo que se usa (porque un destino ya
             // terminó), se devuelve al sistema aunque otro siga copiando. No se espera a que el
             // engine entero quede ocioso: con un disco aún copiando, eso no llega nunca.
-            if (DateTime.UtcNow - _lastMaintenanceUtc >= MaintenanceInterval)
+            if (Clock.UtcNow - _lastMaintenanceUtc >= Timings.MaintenanceInterval)
             {
-                _lastMaintenanceUtc = DateTime.UtcNow;
+                _lastMaintenanceUtc = Clock.UtcNow;
                 MaintainMemory(inUse);
             }
         }
-        else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam())
+        else if (Clock.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam())
         {
             BlockPool.ReleaseToSystem();
         }
 
-        if (_journalDirty && DateTime.UtcNow - _journalWritten >= JournalDelay) SaveJournal();
+        if (_journalDirty && Clock.UtcNow - _journalWritten >= Timings.JournalDelay) SaveJournal();
 
         List<ReaderStats> readerStats;
         lock (Sync) readerStats = [.. _readerStats.Values];
@@ -1946,7 +1953,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     window: Options.SpeedWindow);
                 // Una escritura que no avanza: ¿sigue ahí el dispositivo? Si no, se corta.
                 if (target.CanWork && !target.Probing && target.Running.Any(r => r.Writing)
-                    && DateTime.UtcNow - target.LastProgressUtc > StallProbeAfter)
+                    && Clock.UtcNow - target.LastProgressUtc > Timings.StallProbeAfter)
                 {
                     target.Probing = true;
                     Track(ProbeStalledAsync(target));
@@ -1955,8 +1962,6 @@ public sealed partial class CopyEngine : IAsyncDisposable
         }
     }
 
-    /// <summary>Tiempo sin escribir nada tras el que se comprueba si el dispositivo sigue ahí.</summary>
-    internal TimeSpan StallProbeAfter { get; set; } = TimeSpan.FromSeconds(8);
 
     /// <summary>Un destino lleva rato sin escribir: si su dispositivo no responde, se da por desconectado. Nunca lanza.</summary>
     private async Task ProbeStalledAsync(Target target)
@@ -1966,7 +1971,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
             var responds = await RespondsAsync(target).ConfigureAwait(false);
             lock (Sync)
             {
-                target.LastProgressUtc = DateTime.UtcNow;
+                target.LastProgressUtc = Clock.UtcNow;
                 if (!responds) MarkDisconnected(target);
             }
         }
@@ -1983,8 +1988,6 @@ public sealed partial class CopyEngine : IAsyncDisposable
     private volatile bool _journalClosed;
     private DateTime _journalWritten = DateTime.MinValue;
 
-    /// <summary>Margen entre escrituras del diario: con muchos ficheros pequeños no se escribe en cada uno.</summary>
-    internal TimeSpan JournalDelay { get; set; } = TimeSpan.FromSeconds(1);
 
     /// <summary>Lo que le queda a cada destino, para el diario. Null si no queda nada.</summary>
     public JournalSession? GetJournal()
@@ -2001,7 +2004,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 targets.Add(new JournalTarget(target.SessionId, target.Root, target.Identity.Values, JournalConfig.Of(target.Config),
                     target.MarkerFailed, [.. target.Deliveries.All], open, failed, target.Labels));
             }
-            return targets.Count == 0 ? null : new JournalSession(DateTime.UtcNow, targets);
+            return targets.Count == 0 ? null : new JournalSession(Clock.UtcNow, targets);
         }
 
         static JournalFile FileOf(Transfer t) =>
@@ -2017,7 +2020,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
             if (_journalClosed) return;
             if (closing) _journalClosed = true;
             _journalDirty = false;
-            _journalWritten = DateTime.UtcNow;
+            _journalWritten = Clock.UtcNow;
             try
             {
                 var journal = GetJournal();

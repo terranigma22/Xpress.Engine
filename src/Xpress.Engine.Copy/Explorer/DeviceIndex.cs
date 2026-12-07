@@ -79,6 +79,8 @@ internal sealed class DeviceIndex
     /// </summary>
     public event Action<IReadOnlyList<(string Rel, long Length)>>? DeletedOutside;
 
+    private readonly IClock _clock;
+
     /// <summary>
     /// Ficheros nuevos que no escribió el engine (copiados desde el Finder, el teléfono…), cuando ya
     /// dejaron de crecer: ruta dentro del destino y tamaño. Fuera del candado. Si no se avisa, no hay evento.
@@ -87,13 +89,15 @@ internal sealed class DeviceIndex
 
     /// <param name="root">Raíz del destino.</param>
     /// <param name="depth">Hasta dónde se recorre de fondo. Off no llega aquí: sin índice.</param>
+    /// <param name="clock">La hora del engine.</param>
     /// <param name="maxFolders">Tope de carpetas recordadas; al pasarse se olvidan las más viejas.</param>
     /// <param name="connected">¿El dispositivo está conectado?</param>
     /// <param name="busy">¿El destino está escribiendo? (entonces el lector de fondo va despacio)</param>
     /// <param name="ownLive">¿Esa ruta completa (o algo dentro) la está escribiendo ahora el engine?</param>
     /// <param name="ct">Cierre del engine.</param>
-    public DeviceIndex(string root, IndexDepth depth, int maxFolders, Func<bool> connected, Func<bool> busy, Func<string, bool> ownLive, CancellationToken ct)
+    public DeviceIndex(IClock clock, string root, IndexDepth depth, int maxFolders, Func<bool> connected, Func<bool> busy, Func<string, bool> ownLive, CancellationToken ct)
     {
+        _clock = clock;
         _ownLive = ownLive;
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         _depth = depth;
@@ -150,7 +154,7 @@ internal sealed class DeviceIndex
             if (_folders.TryGetValue(rel, out var f) && !f.Stale)
             {
                 cached = f.Entries;
-                revalidate = DateTime.UtcNow - f.ReadUtc > Fresh;
+                revalidate = _clock.UtcNow - f.ReadUtc > Fresh;
             }
         }
         fromCache = cached is not null;
@@ -226,7 +230,7 @@ internal sealed class DeviceIndex
             // Una carpeta que llegó desde fuera: todo lo suyo es nuevo.
             var before = old?.Entries ?? (_fresh.Remove(rel) ? [] : null);
             if (before is not null && changed && Present()) Compare(rel, before, entries, gone);
-            _folders[rel] = new Folder { Entries = entries, ReadUtc = DateTime.UtcNow };
+            _folders[rel] = new Folder { Entries = entries, ReadUtc = _clock.UtcNow };
             TrimLocked();
         }
         Report(gone);
@@ -345,7 +349,7 @@ internal sealed class DeviceIndex
 
         // Lo nuevo que no viene del engine: ficheros a la espera de que terminen de copiarse, y carpetas
         // que se leen enseguida (si a la vez se fue otra carpeta, es un renombrado: no hay nada nuevo).
-        var now0 = DateTime.UtcNow;
+        var now0 = _clock.UtcNow;
         foreach (var e in appeared)
         {
             var path = Path.Combine(rel, e.Name);
@@ -369,7 +373,7 @@ internal sealed class DeviceIndex
     /// <summary>Bajo el candado. ¿Lo escribió (o lo está escribiendo) el engine?</summary>
     private bool IsOwn(string rel)
     {
-        if (_ownWrites.TryGetValue(rel, out var at) && DateTime.UtcNow - at < OwnWriteWindow) return true;
+        if (_ownWrites.TryGetValue(rel, out var at) && _clock.UtcNow - at < OwnWriteWindow) return true;
         return _ownLive(Full(rel));
     }
 
@@ -400,8 +404,8 @@ internal sealed class DeviceIndex
                     lock (_sync)
                     {
                         if (!_arriving.ContainsKey(rel)) continue;
-                        if (now != length) { _arriving[rel] = (now, DateTime.UtcNow); continue; }
-                        if (DateTime.UtcNow - since < SettleTime) continue;
+                        if (now != length) { _arriving[rel] = (now, _clock.UtcNow); continue; }
+                        if (_clock.UtcNow - since < SettleTime) continue;
                         _arriving.Remove(rel);
                         if (IsOwn(rel) || Expected(rel) || now < MinOutsideCopy) continue;
                         UpdateEntry(rel, now);
@@ -507,7 +511,7 @@ internal sealed class DeviceIndex
             {
                 f.Entries = [.. f.Entries.Where(e => !Planner.PathComparer.Equals(e.Name, name)
                     && !(e.Name.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(FileWriter.PartialExtension, StringComparison.OrdinalIgnoreCase))),
-                    new DiskEntry(name, false, length, DateTime.UtcNow)];
+                    new DiskEntry(name, false, length, _clock.UtcNow)];
             }
             // Las carpetas que la copia creó por el camino aparecen en las que ya se conocen.
             for (var child = parent; child.Length > 0; child = ParentOf(child))
@@ -516,7 +520,7 @@ internal sealed class DeviceIndex
                 var childName = Path.GetFileName(child);
                 Own(child);
                 if (_folders.TryGetValue(up, out var u) && !u.Entries.Any(e => e.IsFolder && Planner.PathComparer.Equals(e.Name, childName)))
-                    u.Entries = [.. u.Entries, new DiskEntry(childName, true, 0, DateTime.UtcNow)];
+                    u.Entries = [.. u.Entries, new DiskEntry(childName, true, 0, _clock.UtcNow)];
             }
         }
         Changed(parent);
@@ -529,8 +533,8 @@ internal sealed class DeviceIndex
         lock (_sync)
         {
             if (_folders.TryGetValue(parent, out var f))
-                f.Entries = [.. f.Entries, new DiskEntry(Path.GetFileName(rel), true, 0, DateTime.UtcNow)];
-            _folders[rel] = new Folder { Entries = [], ReadUtc = DateTime.UtcNow };
+                f.Entries = [.. f.Entries, new DiskEntry(Path.GetFileName(rel), true, 0, _clock.UtcNow)];
+            _folders[rel] = new Folder { Entries = [], ReadUtc = _clock.UtcNow };
             TrimLocked();
         }
         Changed(parent);
@@ -582,7 +586,7 @@ internal sealed class DeviceIndex
         var path = Path.Combine(rel, name);
         lock (_sync)
         {
-            if (_ownWrites.TryGetValue(path, out var at) && DateTime.UtcNow - at < OwnWriteWindow) return;
+            if (_ownWrites.TryGetValue(path, out var at) && _clock.UtcNow - at < OwnWriteWindow) return;
         }
         if (_ownLive(Full(path))) return;   // se está copiando: llegará como entrega
         MarkStale(rel);
@@ -593,7 +597,7 @@ internal sealed class DeviceIndex
     private void Own(string rel)
     {
         _arriving.Remove(rel);
-        var now = DateTime.UtcNow;
+        var now = _clock.UtcNow;
         if (_ownWrites.Count > 512)
             foreach (var old in _ownWrites.Where(w => now - w.Value > OwnWriteWindow).Select(w => w.Key).ToList()) _ownWrites.Remove(old);
         _ownWrites[rel] = now;
