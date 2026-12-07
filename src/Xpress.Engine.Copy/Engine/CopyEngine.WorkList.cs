@@ -8,9 +8,6 @@ namespace Xpress.Engine.Copy;
 /// </summary>
 public sealed partial class CopyEngine
 {
-    /// <summary>Lo cancelado que se recuerda por destino para la lista de trabajo.</summary>
-    internal const int CancelledKept = 2000;
-
     internal IReadOnlyList<WorkItem> GetWork(Target target)
     {
         lock (Sync)
@@ -23,14 +20,18 @@ public sealed partial class CopyEngine
                 .ThenBy(t => t.First ? t.FirstOrder : 0)
                 .ThenBy(t => QueuePosition(t))
                 .ThenBy(t => t.Id);
+            var live = new HashSet<string>(Planner.PathComparer);
             foreach (var t in open)
+            {
+                live.Add(t.DestinationPath);
                 items.Add(new WorkItem(t.Id, RelativeOf(t), t.File.Length,
                     t.State == TransferState.Running ? WorkState.Copying : WorkState.Queued,
                     t.State == TransferState.Running ? t.BytesWritten : 0, t.First));
-            foreach (var t in target.Failed.Where(f => !_transfers.ContainsKey(f.Id)))
+            }
+            // Un fallo cuya ruta vuelve a estar en marcha sale solo como lo que es ahora. Lo cancelado
+            // no sale: cancelar lo saca de la lista (los contadores de la sesión sí lo cuentan).
+            foreach (var t in FailedShown(target, live))
                 items.Add(new WorkItem(t.Id, RelativeOf(t), t.File.Length, WorkState.Failed, Reason: t.FailReason));
-            foreach (var (id, path, length) in target.CancelledLog)
-                items.Add(new WorkItem(id, path, length, WorkState.Cancelled));
             foreach (var d in target.Deliveries.All.OrderBy(d => d.LastCopiedUtc))
                 items.Add(new WorkItem(0, d.RelativePath, d.Length, WorkState.Done));
             return items;
@@ -41,11 +42,18 @@ public sealed partial class CopyEngine
     internal int WorkCount(Target target)
     {
         lock (Sync)
-            return _transfers.Values.Count(t => t.Target == target && !t.IsTerminal && !t.IsCancelled)
-                + target.Failed.Count(f => !_transfers.ContainsKey(f.Id))
-                + target.CancelledLog.Count
+        {
+            var live = _transfers.Values.Where(t => t.Target == target && !t.IsTerminal && !t.IsCancelled)
+                .Select(t => t.DestinationPath).ToList();
+            return live.Count
+                + FailedShown(target, new HashSet<string>(live, Planner.PathComparer)).Count()
                 + target.Deliveries.Count;
+        }
     }
+
+    /// <summary>Los fallos que salen en la lista: los que no se están reintentando ni vuelven a estar en marcha.</summary>
+    private IEnumerable<Transfer> FailedShown(Target target, HashSet<string> live) =>
+        target.Failed.Where(f => !_transfers.ContainsKey(f.Id) && !live.Contains(f.DestinationPath));
 
     /// <summary>Su sitio en la cola de su lector (los aislados copian en ese orden).</summary>
     private int QueuePosition(Transfer t)
@@ -87,7 +95,6 @@ public sealed partial class CopyEngine
                     _journalDirty = true;
                     removed++;
                 }
-                else removed += target.CancelledLog.RemoveAll(c => c.Id == id);
             }
         }
         if (live.Count > 0) CancelAll(live);

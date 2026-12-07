@@ -11,7 +11,10 @@ public enum WorkState
     Done,
     /// <summary>No se pudo copiar.</summary>
     Failed,
-    /// <summary>Se canceló.</summary>
+    /// <summary>
+    /// Se canceló. La lista de trabajo ya no lo muestra: cancelar saca el fichero de la lista. Se
+    /// conserva por compatibilidad.
+    /// </summary>
     Cancelled,
 }
 

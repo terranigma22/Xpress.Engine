@@ -906,6 +906,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
             t.State = TransferState.Completed;
             var deliveries = t.Target.Deliveries;
             Deliver(t);
+            ForgetFailed(t);   // ya está en el dispositivo: un fallo anterior de esa ruta deja de contar
             t.Job.Open--;
             deliveries.Sample.Add((RelativeOf(t), t.File.Length));
             deliveries.TrimSample();
@@ -940,13 +941,6 @@ public sealed partial class CopyEngine : IAsyncDisposable
             {
                 t.Target.CancelledRecentFiles++;
                 t.Target.CancelledRecentBytes += t.File.Length;
-            }
-            // Quitado de la lista de trabajo: no se recuerda como cancelado (los contadores sí lo cuentan).
-            if (!t.RemovedFromWork)
-            {
-                var log = t.Target.CancelledLog;
-                log.Add((t.Id, RelativeOf(t), t.File.Length));
-                if (log.Count > CancelledKept) log.RemoveAt(0);
             }
             t.Job.Open--;
             Forget(t);
@@ -1844,6 +1838,13 @@ public sealed partial class CopyEngine : IAsyncDisposable
         t.Target.Index?.FileWritten(t.DestinationPath, t.File.Length);
     }
 
+    /// <summary>
+    /// Olvida los fallos anteriores hacia la misma ruta que <paramref name="t"/>: en la lista de trabajo
+    /// cada ruta sale una vez por estado. Bajo <see cref="Sync"/>.
+    /// </summary>
+    private static void ForgetFailed(Transfer t) =>
+        t.Target.Failed.RemoveAll(f => f != t && Planner.PathComparer.Equals(f.DestinationPath, t.DestinationPath));
+
     private void Skip(Transfer t, string reason)
     {
         t.State = TransferState.Skipped;
@@ -1856,6 +1857,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         t.State = TransferState.Failed;
         t.FailReason = reason;
         t.Target.FilesFailed++;
+        ForgetFailed(t);   // un fallo anterior de la misma ruta no sale dos veces
         t.Target.Failed.Add(t);
         if (countAsOpen) t.Job.Open--;
         Forget(t);

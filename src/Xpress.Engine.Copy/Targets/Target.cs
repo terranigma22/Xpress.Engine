@@ -265,8 +265,6 @@ public sealed class Target
     /// </summary>
     internal int CancelledRecentFiles { get; set; }
 
-    /// <summary>Lo cancelado en la sesión (ruta y tamaño), lo último, para la lista de trabajo. Bajo Sync.</summary>
-    internal List<(long Id, string Path, long Length)> CancelledLog { get; } = [];
     internal long CancelledRecentBytes { get; set; }
 
     /// <summary>

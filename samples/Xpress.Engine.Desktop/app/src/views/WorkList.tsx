@@ -8,13 +8,12 @@ import { FilterMenu } from '../FilterMenu';
 import { Marquee } from '../Marquee';
 import { useMarquee } from '../useMarquee';
 
-const filters: { key: WorkState | 'all'; label: string; icon: 'files' | 'clock' | 'copying' | 'check' | 'alert' | 'x' }[] = [
+const filters: { key: WorkState | 'all'; label: string; icon: 'files' | 'clock' | 'copying' | 'check' | 'alert' }[] = [
   { key: 'all', label: 'Todo', icon: 'files' },
   { key: 'queued', label: 'Por copiar', icon: 'clock' },
   { key: 'copying', label: 'Copiando', icon: 'copying' },
   { key: 'done', label: 'Copiado', icon: 'check' },
   { key: 'failed', label: 'Con error', icon: 'alert' },
-  { key: 'cancelled', label: 'Cancelado', icon: 'x' },
 ];
 
 /** Una fila de la lista con su clave fija. */
@@ -28,8 +27,11 @@ interface Row { w: WorkItem; key: string }
 function keepOrder(prev: Row[] | undefined, next: WorkItem[]): Row[] {
   const seen = new Set<string>();
   const rows = next.map(w => {
-    // La misma ruta dos veces (copiado y otra vez en cola): la segunda, aparte.
-    const key = seen.has(w.path) ? `${w.path}|${w.state}` : w.path;
+    // La misma ruta dos veces (copiado y otra vez en cola): la segunda, aparte. La clave nunca se
+    // repite: si hay dos filas iguales, se seleccionarían las dos a la vez.
+    let key = seen.has(w.path) ? `${w.path}|${w.state}` : w.path;
+    for (let n = 2; seen.has(key); n++) key = `${w.path}|${w.state}|${n}`;
+    seen.add(w.path);
     seen.add(key);
     return { w, key };
   });
