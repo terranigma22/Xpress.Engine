@@ -12,6 +12,12 @@ internal sealed class TargetDeliveries
 {
     private readonly Dictionary<string, DeliveredFile> _byPath = new(Planner.PathComparer);
 
+    /// <summary>
+    /// Lo entregado en la sesión que ya no está en el dispositivo. No cuenta en el dispositivo, pero
+    /// si vuelve a copiarse es una recopia: una ruta nunca se cobra dos veces en la sesión.
+    /// </summary>
+    private readonly Dictionary<string, DeliveredFile> _forgotten = new(Planner.PathComparer);
+
     /// <summary>Lo entregado que sigue en el dispositivo, cada ruta una sola vez.</summary>
     public IReadOnlyCollection<DeliveredFile> All => _byPath.Values;
 
@@ -22,6 +28,9 @@ internal sealed class TargetDeliveries
 
     /// <summary>¿Esa ruta del destino ya se entregó en la sesión? Una ruta cuenta como una sola entrega.</summary>
     public bool Contains(string relative) => _byPath.ContainsKey(relative);
+
+    /// <summary>¿Esa ruta se entregó en la sesión, siga o no en el dispositivo? Volver a copiarla es una recopia.</summary>
+    public bool WasDelivered(string relative) => _byPath.ContainsKey(relative) || _forgotten.ContainsKey(relative);
 
     /// <summary>Lo que hay en el dispositivo más lo que falta por copiar.</summary>
     public long TotalBytes { get; private set; }
@@ -54,26 +63,40 @@ internal sealed class TargetDeliveries
 
     /// <summary>
     /// Anota una entrega: nueva, o una copia más de una ruta ya entregada. Un reemplazo no suma un
-    /// fichero, pero ajusta los bytes a lo que hay ahora en el dispositivo.
+    /// fichero, pero ajusta los bytes a lo que hay ahora en el dispositivo. Devuelve si la ruta
+    /// entra ahora en el dispositivo (no estaba contada): quien llama decide cómo se cuenta.
     /// </summary>
-    public void Record(string relative, SourceFile file, DateTime now)
+    public bool Record(string relative, SourceFile file, DateTime now)
     {
         if (_byPath.TryGetValue(relative, out var previous))
         {
             var delta = file.Length - previous.Length;
             CompletedBytes += delta;
             TotalBytes += delta;
-            _byPath[relative] = previous with
-            {
-                SourcePath = file.FullPath,
-                Length = file.Length,
-                SourceLastWriteUtc = file.LastWriteUtc,
-                LastCopiedUtc = now,
-                Copies = previous.Copies + 1,
-            };
-            return;
+            _byPath[relative] = Again(previous, file, now);
+            return false;
         }
-        _byPath[relative] = new DeliveredFile(relative, file.FullPath, file.Length, file.LastWriteUtc, now, now, 1);
+        // Se entregó, se borró y vuelve: conserva su historia (una copia más), pero vuelve a estar.
+        _byPath[relative] = _forgotten.Remove(relative, out var gone)
+            ? Again(gone, file, now)
+            : new DeliveredFile(relative, file.FullPath, file.Length, file.LastWriteUtc, now, now, 1);
+        return true;
+    }
+
+    private static DeliveredFile Again(DeliveredFile previous, SourceFile file, DateTime now) => previous with
+    {
+        SourcePath = file.FullPath,
+        Length = file.Length,
+        SourceLastWriteUtc = file.LastWriteUtc,
+        LastCopiedUtc = now,
+        Copies = previous.Copies + 1,
+    };
+
+    /// <summary>Una ruta que entra en el dispositivo sin haberse planificado como nueva (recopia de algo olvidado).</summary>
+    public void Arrive(long length)
+    {
+        Plan(+1, length);
+        Complete(length);
     }
 
     /// <summary>
@@ -83,6 +106,7 @@ internal sealed class TargetDeliveries
     public bool Forget(string relative)
     {
         if (!_byPath.Remove(relative, out var gone)) return false;
+        _forgotten[relative] = gone;
         FilesDone = Math.Max(0, FilesDone - 1);
         FilesTotal = Math.Max(0, FilesTotal - 1);
         CompletedBytes = Math.Max(0, CompletedBytes - gone.Length);
@@ -94,14 +118,14 @@ internal sealed class TargetDeliveries
     /// <summary>Una entrega movida conserva su registro, con la ruta nueva.</summary>
     public void Move(string from, string to)
     {
-        if (!_byPath.Remove(from, out var moved)) return;
-        _byPath[to] = moved with { RelativePath = to };
+        if (_byPath.Remove(from, out var moved)) _byPath[to] = moved with { RelativePath = to };
+        else if (_forgotten.Remove(from, out var gone)) _forgotten[to] = gone with { RelativePath = to };
     }
 
     /// <summary>Una carpeta renombrada: todo lo entregado dentro sigue contando, en su ruta nueva.</summary>
     public void RenamePrefix(string from, string to, StringComparison pathCase)
     {
-        foreach (var key in _byPath.Keys.ToList())
+        foreach (var key in _byPath.Keys.Concat(_forgotten.Keys).ToList())
         {
             if (!(Planner.PathComparer.Equals(key, from) || key.StartsWith(from + Path.DirectorySeparatorChar, pathCase))) continue;
             Move(key, to + key[from.Length..]);
@@ -112,6 +136,7 @@ internal sealed class TargetDeliveries
     public void Restore(DeliveredFile delivered)
     {
         if (!_byPath.TryAdd(delivered.RelativePath, delivered)) return;
+        _forgotten.Remove(delivered.RelativePath);
         FilesDone++;
         FilesTotal++;
         CompletedBytes += delivered.Length;

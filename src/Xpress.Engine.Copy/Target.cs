@@ -249,6 +249,12 @@ public sealed class Target
     /// <summary>Le queda trabajo pendiente o en curso. Bajo Sync.</summary>
     internal bool HasOpenWork => Deliveries.FilesDone < Deliveries.FilesTotal || RepeatsOpen > 0 || Running.Count > 0;
 
+    /// <summary>Borrados desde el explorador en curso en este destino. Bajo Sync.</summary>
+    internal int DeletesRunning { get; set; }
+
+    /// <summary>Se completa cuando no queda ningún borrado en curso: el planificador lo espera. Bajo Sync.</summary>
+    internal TaskCompletionSource? DeletesDone { get; set; }
+
     /// <summary>Recopias (ficheros ya entregados que se vuelven a copiar) pendientes o en curso. Bajo Sync.</summary>
     internal int RepeatsOpen { get; set; }
     /// <summary>Bytes de las recopias pendientes o en curso (solo para la ETA). Bajo Sync.</summary>

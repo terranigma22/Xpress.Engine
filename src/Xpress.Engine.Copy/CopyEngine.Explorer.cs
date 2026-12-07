@@ -222,9 +222,14 @@ public sealed partial class CopyEngine
         if (Options.RecordOutsideDeletes)
             index.DeletedOutside += gone =>
             {
+                // Un aviso tardío puede referirse a una ruta que el engine ya volvió a copiar: lo que
+                // vuelve a estar en el disco no se olvida. Se mira fuera del candado (es disco).
+                var root = target.Root;
+                var back = gone.Where(g => File.Exists(Path.Combine(root, g.Rel))).Select(g => g.Rel).ToHashSet(Planner.PathComparer);
                 lock (Sync)
                     foreach (var (rel, length) in gone)
                     {
+                        if (back.Contains(rel) || _activeDestinations.ContainsKey(Path.GetFullPath(Path.Combine(root, rel)))) continue;
                         // Ya no está: una tirada nueva lo vuelve a copiar y deja de contar en el dispositivo.
                         target.Deliveries.Forget(rel);
                         LogSync(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
@@ -311,7 +316,35 @@ public sealed partial class CopyEngine
         EnsureConnected(target);
         var root = Path.GetFullPath(target.Root);
         var items = paths.Select(p => ExplorerPath(target, p, allowRoot: false)).Distinct(Planner.PathComparer).ToList();
-        lock (Sync) foreach (var full in items) ThrowIfBusy(target, full);
+        lock (Sync)
+        {
+            foreach (var full in items) ThrowIfBusy(target, full);
+            // Mientras se borra, el planificador no decide nada para este destino: si no, podría omitir
+            // un fichero «idéntico» que se borra justo después, o el borrado quitaría una copia nueva.
+            target.DeletesRunning++;
+            target.DeletesDone ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        try
+        {
+            return DeleteCore(target, root, items, progress);
+        }
+        finally
+        {
+            TaskCompletionSource? done = null;
+            lock (Sync)
+            {
+                if (--target.DeletesRunning == 0)
+                {
+                    done = target.DeletesDone;
+                    target.DeletesDone = null;
+                }
+            }
+            done?.TrySetResult();   // fuera del candado
+        }
+    }
+
+    private DeleteResult DeleteCore(Target target, string root, List<string> items, IProgress<DeleteProgress>? progress)
+    {
         // Lo que se va a borrar no es «borrado fuera de la app» aunque se note antes de terminar.
         var expecting = IndexFor(target);
         foreach (var full in items) expecting?.Expect(Path.GetRelativePath(root, full));

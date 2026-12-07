@@ -83,9 +83,9 @@ public sealed class RecopyTests
         var t = engine.GetSnapshot().Targets.Single();
         Assert.Equal((3, 6_000_000L), (t.FilesDone, t.BytesDone));
         Assert.Equal((3, 6_000_000L), (t.FilesTotal, t.BytesTotal));
-        Assert.Equal(0, t.FilesRecopied);                       // no es una recopia: se borró y volvió
+        Assert.Equal(1, t.FilesRecopied);                       // es una recopia: se borró y volvió, no se cobra otra vez
         Assert.Equal(100, t.Percent);
-        Assert.All(target.GetDelivered(), d => Assert.Equal(1, d.Copies));
+        Assert.Equal(2, target.GetDelivered().Single(d => d.RelativePath.EndsWith("E02.mkv")).Copies);
 
         // Y así todas las veces: nunca se cuentan 6 ficheros.
         target.Delete([Path.Combine("Show", "E02.mkv")]);
@@ -285,5 +285,100 @@ public sealed class RecopyTests
         Assert.Equal(0, after.FilesCancelledRecent);
         Assert.Equal(2, after.FilesCancelled);                 // el histórico de la sesión se mantiene
         Assert.Equal(3, after.FilesDone);
+    }
+
+    [Fact]
+    public async Task Copying_while_a_delete_is_still_running_never_loses_a_file()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        for (var i = 0; i < 20; i++) src.File($"Lote/f{i:00}.bin", 10_000 + i, seed: i);
+        var lote = Path.Combine(src.Path, "Lote");
+
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        await engine.Copy([lote], [target], new CopyOptions { SkipIdentical = true }).Completion.WaitAsync(Timeout, Ct);
+
+        // El borrado se queda parado en su primer fichero, como en un dispositivo lento.
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        engine.TestOnDelete = _ => { started.Set(); release.Wait(Timeout); };
+        var victims = Enumerable.Range(0, 5).Select(i => Path.Combine("Lote", $"f{i:00}.bin")).ToList();
+        var deleting = Task.Run(() => target.Delete(victims), Ct);
+        Assert.True(started.Wait(Timeout, Ct));
+
+        // Se vuelve a tirar el lote mientras se borra: el plan espera al borrado.
+        var job = engine.Copy([lote], [target], new CopyOptions { SkipIdentical = true });
+        await Task.Delay(200, Ct);
+        engine.TestOnDelete = null;
+        release.Set();
+        Assert.Equal(5, (await deleting.WaitAsync(Timeout, Ct)).Files);
+        var result = await job.Completion.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(5, result.Completed);                     // lo borrado vuelve; lo demás es idéntico
+        Assertions.SameTree(lote, Path.Combine(dst.Path, "Lote"));
+        var t = engine.GetSnapshot().Targets.Single();
+        var bytes = Directory.EnumerateFiles(lote).Sum(f => new FileInfo(f).Length);
+        Assert.Equal((20, 20), (t.FilesDone, t.FilesTotal));
+        Assert.Equal((bytes, bytes), (t.BytesDone, t.BytesTotal));
+    }
+
+    [Fact]
+    public async Task Thrown_again_after_deleting_some_outside_the_totals_match_the_disk()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        for (var i = 0; i < 30; i++) src.File($"Lote/f{i:00}.bin", 5_000 + i, seed: i);
+        var lote = Path.Combine(src.Path, "Lote");
+        var bytes = Directory.EnumerateFiles(lote).Sum(f => new FileInfo(f).Length);
+
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        var options = new CopyOptions { SkipIdentical = true };
+        await engine.Copy([lote], [target], options).Completion.WaitAsync(Timeout, Ct);
+
+        // Se borran 10 desde fuera (Finder, Explorador) y se vuelve a tirar enseguida.
+        for (var i = 0; i < 10; i++) File.Delete(Path.Combine(dst.Path, "Lote", $"f{i:00}.bin"));
+        var again = await engine.Copy([lote], [target], options).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(10, again.Completed);
+        Assertions.SameTree(lote, Path.Combine(dst.Path, "Lote"));
+        var t = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((30, 30), (t.FilesDone, t.FilesTotal));
+        Assert.Equal((bytes, bytes), (t.BytesDone, t.BytesTotal));
+        Assert.Equal(10, t.FilesRecopied);                     // ya se entregaron: no se cobran otra vez
+    }
+
+    [Fact]
+    public async Task A_delete_noticed_during_a_recopy_does_not_lose_the_counters()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var file = src.File("Show/E01.mkv", 3 * 1024 * 1024, seed: 1);
+        src.File("Show/E02.mkv", 1_000_000, seed: 2);
+        var show = Path.Combine(src.Path, "Show");
+
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct);
+        var first = engine.GetSnapshot().Targets.Single();
+
+        // Se borra fuera y se vuelve a tirar. A mitad de la recopia llega el aviso del borrado.
+        File.Delete(Path.Combine(dst.Path, "Show", "E01.mkv"));
+        var noticed = 0;
+        engine.TestBeforeWrite = (_, _) =>
+        {
+            if (Interlocked.Exchange(ref noticed, 1) == 0)
+                lock (engine.Sync) target.Deliveries.Forget(Path.Combine("Show", "E01.mkv"));
+            return Task.CompletedTask;
+        };
+        await engine.Copy([file], [target], new CopyOptions { Structure = Structure.KeepFolder }).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(1, noticed);
+        var t = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((first.FilesDone, first.BytesDone), (t.FilesDone, t.BytesDone));
+        Assert.Equal((first.FilesTotal, first.BytesTotal), (t.FilesTotal, t.BytesTotal));
+        Assert.Equal(1, t.FilesRecopied);
+        Assert.Equal(2, target.GetDelivered().Count);
     }
 }

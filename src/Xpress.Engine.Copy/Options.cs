@@ -72,13 +72,6 @@ public sealed record EngineOptions
     /// </summary>
     public long KeepFreeRam { get; init; } = 1.GB();
 
-    /// <summary>
-    /// Opcional: en Windows, al quedar el engine ocioso, devolver al sistema el working set del
-    /// proceso (como el <c>FullFlushMemory</c> del Copier). Apagado por defecto: el reposo ya vacía
-    /// el pool y hace un GC completo. En macOS y Linux no hace nada.
-    /// </summary>
-    public bool TrimWorkingSetOnIdle { get; init; }
-
     /// <summary>Cómo saber la RAM libre del sistema. <c>null</c> desactiva la reserva.</summary>
     public IMemoryProbe? MemoryProbe { get; init; } = Xpress.Engine.Copy.MemoryProbe.Default;
 
@@ -311,19 +304,25 @@ public sealed record Structure
 {
     public Structure(StructureMode mode, string? folder = null)
     {
-        if (mode is StructureMode.CustomFolder or StructureMode.Inside)
-        {
-            if (string.IsNullOrWhiteSpace(folder))
-                throw new ArgumentException("La carpeta personalizada necesita un nombre.", nameof(folder));
-            folder = folder.Trim();
-            if (Path.IsPathRooted(folder)
-                || folder.Split('/', '\\').Any(p => p is ".." or "." || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
-                throw new ArgumentException($"Nombre de carpeta no válido: '{folder}'.", nameof(folder));
-        }
+        if (mode == StructureMode.CustomFolder && string.IsNullOrWhiteSpace(folder))
+            throw new ArgumentException("La carpeta personalizada necesita un nombre.", nameof(folder));
         Mode = mode;
-        Folder = mode is StructureMode.CustomFolder or StructureMode.Inside
-            ? folder!.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar)
-            : null;
+        // Inside admite la raíz del destino (carpeta vacía): soltar en la raíz, como en un explorador.
+        Folder = mode is StructureMode.CustomFolder or StructureMode.Inside ? CheckFolder(folder ?? "", nameof(folder)) : null;
+    }
+
+    /// <summary>Una carpeta dentro del destino: relativa, sin «..» ni nombres inválidos. Vacía es la raíz.</summary>
+    private static string CheckFolder(string folder, string param)
+    {
+        folder = folder.Trim();
+        if (folder.Length > 0 && Path.IsPathRooted(folder))
+            throw new ArgumentException($"Nombre de carpeta no válido: '{folder}'.", param);
+        folder = folder.TrimEnd('/', '\\');
+        if (folder.Length == 0) return "";
+        if (Path.IsPathRooted(folder)
+            || folder.Split('/', '\\').Any(p => p is ".." or "." or "" || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
+            throw new ArgumentException($"Nombre de carpeta no válido: '{folder}'.", param);
+        return folder.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
     }
 
     public StructureMode Mode { get; }
@@ -331,16 +330,34 @@ public sealed record Structure
     /// <summary>Solo con <see cref="StructureMode.CustomFolder"/> e <see cref="StructureMode.Inside"/>: la carpeta (puede tener subcarpetas).</summary>
     public string? Folder { get; }
 
+    /// <summary>
+    /// Carpeta del destino dentro de la que se aplica la estructura (vacía: la raíz). Para soltar en
+    /// una carpeta del explorador manteniendo la estructura configurada: ver <see cref="Within"/>.
+    /// </summary>
+    public string Base { get; private init; } = "";
+
+    /// <summary>
+    /// La misma estructura, aplicada dentro de una carpeta del destino. Con <c>""</c>, en la raíz.
+    /// </summary>
+    public Structure Within(string folder) => this with { Base = CheckFolder(folder, nameof(folder)) };
+
     public static Structure Preserve { get; } = new(StructureMode.Preserve);
     public static Structure KeepFolder { get; } = new(StructureMode.KeepFolder);
     public static Structure OnlyFiles { get; } = new(StructureMode.OnlyFiles);
     public static Structure NoStructure { get; } = new(StructureMode.NoStructure);
     public static Structure TopFolder { get; } = new(StructureMode.TopFolder);
     public static Structure Custom(string folder) => new(StructureMode.CustomFolder, folder);
-    /// <summary>Soltar dentro de una carpeta del destino (ruta dentro de él), como en un explorador.</summary>
+    /// <summary>
+    /// Soltar dentro de una carpeta del destino (ruta dentro de él), como en un explorador: un fichero
+    /// queda suelto y una carpeta, con lo suyo. Con <c>""</c>, en la raíz.
+    /// </summary>
     public static Structure Inside(string folder) => new(StructureMode.Inside, folder);
 
-    public override string ToString() => Folder is null ? Mode.ToString() : $"{Mode}({Folder})";
+    public override string ToString()
+    {
+        var text = Folder is null ? Mode.ToString() : $"{Mode}({Folder})";
+        return Base.Length == 0 ? text : $"{text} en {Base}";
+    }
 }
 
 /// <summary>Opciones de un trabajo de copia.</summary>

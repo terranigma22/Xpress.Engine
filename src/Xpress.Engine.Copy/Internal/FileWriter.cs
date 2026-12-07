@@ -143,6 +143,18 @@ internal sealed class FileWriter
     /// <summary>Cierra y borra el parcial. Devuelve si se pudo borrar. Nunca lanza.</summary>
     public bool Abort()
     {
+        // Antes de cerrar, el parcial se deja vacío. En Windows se abrió con su tamaño final
+        // (SetsLengthFirst): cerrarlo a medias obliga al sistema a rellenar con ceros todo lo que falta
+        // (FAT/exFAT) y a volcar la caché, y en una memoria lenta cancelar tardaba minutos. Vacío, no
+        // hay nada que rellenar ni que volcar. Es el mismo .xpart que se borra a continuación.
+        if (!_closed)
+        {
+            try { RandomAccess.SetLength(_handle, 0); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ObjectDisposedException)
+            {
+                // El dispositivo pudo desaparecer: se cierra y se borra igual (o cuando vuelva).
+            }
+        }
         Close();
         try
         {

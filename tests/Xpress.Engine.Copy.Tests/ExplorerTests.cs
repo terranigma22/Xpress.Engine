@@ -179,7 +179,7 @@ public sealed class ExplorerTests
         var t = engine.GetSnapshot().Targets.Single();
         Assert.Equal((3, 150_000L), (t.FilesDone, t.BytesDone));
         Assert.Equal((3, 150_000L), (t.FilesTotal, t.BytesTotal));
-        Assert.Equal(0, t.FilesRecopied);
+        Assert.Equal(1, t.FilesRecopied);                       // ya se entregó en la sesión: no se cobra otra vez
 
         var folder = target.Delete(["Show"]);
         Assert.Equal(3, folder.Files);
@@ -223,6 +223,39 @@ public sealed class ExplorerTests
         Assert.True(File.Exists(Path.Combine(dst.Path, "Serie", "T2", "e1.bin")));
         Assert.True(File.Exists(Path.Combine(dst.Path, "Serie", "T2", "Show", "e10.bin")));
         Assert.False(Directory.Exists(Path.Combine(dst.Path, "Serie", "T2", "Show", "Show")));
+    }
+
+    [Fact]
+    public async Task Dropping_on_the_root_works_like_an_explorer()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = Show(src);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        var root = new CopyOptions { Structure = Structure.Inside("") };
+
+        await engine.Copy([Path.Combine(show, "e1.bin"), show], [target], root).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.True(File.Exists(Path.Combine(dst.Path, "e1.bin")));              // fichero: suelto
+        Assert.True(File.Exists(Path.Combine(dst.Path, "Show", "e10.bin")));     // carpeta: con lo suyo
+    }
+
+    [Fact]
+    public async Task A_configured_structure_can_be_applied_inside_a_folder()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = Show(src);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        var within = new CopyOptions { Structure = Structure.Custom("Xpress").Within(Path.Combine("Serie", "T2")) };
+
+        await engine.Copy([show], [target], within).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.True(File.Exists(Path.Combine(dst.Path, "Serie", "T2", "Xpress", "Show", "e1.bin")));
+        Assert.Throws<ArgumentException>(() => Structure.KeepFolder.Within(".."));
+        Assert.Equal(Structure.KeepFolder, Structure.KeepFolder.Within(""));
     }
 
     [Fact]

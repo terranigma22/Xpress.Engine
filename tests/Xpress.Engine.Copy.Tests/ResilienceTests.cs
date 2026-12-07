@@ -78,4 +78,23 @@ public sealed class ResilienceTests
         // Con la sonda bloqueada, el bucle debe seguir latiendo cada segundo.
         await WaitUntilAsync(() => engine.ReconnectTicks >= 3, "la reconexión sigue latiendo");
     }
+
+    [Fact]
+    public async Task A_slow_device_probe_never_disconnects_a_device_that_is_there()
+    {
+        using var root = new TempDir("slow");
+        await using var engine = CopyEngine.Create();
+        engine.ProbeTimeout = TimeSpan.FromMilliseconds(100);
+        engine.ProbeBackoff = TimeSpan.FromMilliseconds(100);
+        var target = engine.AddTarget(root.Path);
+        // Un USB saturado: comprobar la raíz tarda más que el plazo, pero el dispositivo está.
+        target.TestUnplugged = () =>
+        {
+            Thread.Sleep(400);
+            return false;
+        };
+
+        await WaitUntilAsync(() => engine.ReconnectTicks >= 3, "la reconexión late");
+        Assert.True(engine.GetSnapshot().Targets.Single().IsConnected, "una sonda lenta no desconecta");
+    }
 }

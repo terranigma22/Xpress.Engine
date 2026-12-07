@@ -555,6 +555,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 // Un plan malo no puede llevarse por delante al planificador ni dejar el trabajo colgado.
                 try
                 {
+                    await WaitForDeletesAsync(request.Job.Targets, ct).ConfigureAwait(false);
                     Plan(request);
                     ReportClear("planificador");
                 }
@@ -566,6 +567,14 @@ public sealed partial class CopyEngine : IAsyncDisposable
             }
         }
         catch (OperationCanceledException) { /* cierre normal */ }
+    }
+
+    /// <summary>Espera a que terminen los borrados en curso de esos destinos: el plan ve el disco ya borrado.</summary>
+    private Task WaitForDeletesAsync(IReadOnlyList<Target> targets, CancellationToken ct)
+    {
+        List<Task> waits;
+        lock (Sync) waits = [.. targets.Select(t => t.DeletesDone?.Task).OfType<Task>()];
+        return waits.Count == 0 ? Task.CompletedTask : Task.WhenAll(waits).WaitAsync(ct);
     }
 
     /// <summary>Recorre las rutas, crea las transferencias y las reparte a lectores y escritores.</summary>
@@ -869,13 +878,6 @@ public sealed partial class CopyEngine : IAsyncDisposable
             LeaveRunning(t);
             t.State = TransferState.Completed;
             var deliveries = t.Target.Deliveries;
-            if (t.Repeat)
-            {
-                Count(t, -1);   // una recopia no es una entrega nueva: sale de lo abierto y no suma
-                t.Target.FilesRecopied++;
-                t.Target.RecopiedBytes += t.File.Length;
-            }
-            else deliveries.Complete(t.File.Length);
             Deliver(t);
             t.Job.Open--;
             deliveries.Sample.Add((RelativeOf(t), t.File.Length));
@@ -1453,11 +1455,13 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     alive.Add(target);
                     if (!target.IsConnected) reconnected.Add(target);
                 }
-                else if (target.IsConnected)
+                else if (result == ProbeResult.Dead && target.IsConnected)
                 {
-                    // Ya no responde (o no se sabe): se cuarentena y su E/S se corta. El resto sigue.
+                    // La raíz ya no está: se da por desconectado y su E/S se corta. El resto sigue.
                     MarkDisconnected(target);
                 }
+                // Unknown (la sonda tardó): un dispositivo lento o saturado no es uno desconectado.
+                // Se deja como está; si su escritura de verdad se colgó, lo corta la sonda de atasco.
             }
         }
 
@@ -1794,12 +1798,29 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// vuelve a copiar (desde otro origen, o con otra fecha u otro tamaño) se reemplaza, pero nunca
     /// se cuenta ni se cobra dos veces. Bajo <see cref="Sync"/>.
     /// </summary>
-    private static bool IsDelivered(Target target, string relative) => target.Deliveries.Contains(relative);
+    private static bool IsDelivered(Target target, string relative) => target.Deliveries.WasDelivered(relative);
 
-    /// <summary>Anota la entrega: nueva, o una copia más de una ya entregada. Bajo <see cref="Sync"/>.</summary>
+    /// <summary>
+    /// Anota la entrega y la cuenta en el dispositivo. Una recopia de algo que se borró mientras
+    /// tanto (o antes de planificar) vuelve a contar como presente, sin cobrarse otra vez: así los
+    /// contadores dicen lo que hay en el disco aunque el borrado y la copia lleguen en cualquier
+    /// orden. Bajo <see cref="Sync"/>.
+    /// </summary>
     private static void Deliver(Transfer t)
     {
-        t.Target.Deliveries.Record(RelativeOf(t), t.File, DateTime.UtcNow);
+        var deliveries = t.Target.Deliveries;
+        if (t.Repeat)
+        {
+            Count(t, -1);   // una recopia no es una entrega nueva: sale de lo abierto
+            t.Target.FilesRecopied++;
+            t.Target.RecopiedBytes += t.File.Length;
+            if (deliveries.Record(RelativeOf(t), t.File, DateTime.UtcNow)) deliveries.Arrive(t.File.Length);
+        }
+        else
+        {
+            deliveries.Complete(t.File.Length);
+            deliveries.Record(RelativeOf(t), t.File, DateTime.UtcNow);
+        }
         // La memoria del explorador lo ve sin leer el disco.
         t.Target.Index?.FileWritten(t.DestinationPath, t.File.Length);
     }
@@ -1900,7 +1921,6 @@ public sealed partial class CopyEngine : IAsyncDisposable
         else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam())
         {
             BlockPool.ReleaseToSystem();
-            if (Options.TrimWorkingSetOnIdle) MemoryTrim.TrimWorkingSet();
         }
 
         if (_journalDirty && DateTime.UtcNow - _journalWritten >= JournalDelay) SaveJournal();
@@ -2181,16 +2201,6 @@ public sealed partial class CopyEngine : IAsyncDisposable
     private void CompleteAlreadyThere(Transfer t, bool finish = true)
     {
         t.State = TransferState.Completed;
-        if (t.Repeat)
-        {
-            Count(t, -1);
-            t.Target.FilesRecopied++;
-            t.Target.RecopiedBytes += t.File.Length;
-        }
-        else
-        {
-            t.Target.Deliveries.Complete(t.File.Length);
-        }
         Deliver(t);
         t.Job.Open--;
         Forget(t);

@@ -12,6 +12,12 @@ internal static class StructureResolver
 {
     public static string Relative(SourceFile file, Structure structure, bool onlyFiles)
     {
+        var relative = Resolve(file, structure, onlyFiles);
+        return structure.Base.Length == 0 ? relative : Path.Combine(structure.Base, relative);
+    }
+
+    private static string Resolve(SourceFile file, Structure structure, bool onlyFiles)
+    {
         // El clic derecho fuerza «Ficheros», salvo con Carpeta personalizada (que se respeta).
         if (onlyFiles && structure.Mode is not (StructureMode.CustomFolder or StructureMode.Inside)) return file.Name;
 
