@@ -1,8 +1,11 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
+
+using Xpress.Engine.Copy.Internal;
 
 namespace Xpress.Engine.Copy;
 
@@ -26,23 +29,72 @@ public sealed class FileHistorySink : IHistorySink, IAsyncDisposable
 
     public void Write(HistoryEntry entry) => _queue.Writer.TryWrite(entry);
 
+    /// <summary>
+    /// Cada lote va al sistema en cuanto llega, pero se manda al dispositivo como mucho una vez cada
+    /// <see cref="SyncEvery"/>. Volcar el historial en cada lote (en macOS, <c>F_FULLFSYNC</c>, que
+    /// vacía la caché del disco entero) frenaba trece veces la copia de ficheros pequeños en el mismo
+    /// disco. Un apagón puede perder, como mucho, el último segundo del historial; nunca la copia.
+    /// </summary>
+    public static readonly TimeSpan SyncEvery = TimeSpan.FromSeconds(1);
+
     private async Task RunAsync()
     {
-        while (await _queue.Reader.WaitToReadAsync().ConfigureAwait(false))
+        var reader = _queue.Reader;
+        var unsynced = false;
+        var lastSync = 0L;
+        while (true)
         {
+            bool more;
+            if (unsynced)
+            {
+                var wait = SyncEvery - Stopwatch.GetElapsedTime(lastSync);
+                if (wait <= TimeSpan.Zero)
+                {
+                    SyncToDevice();
+                    unsynced = false;
+                    lastSync = Stopwatch.GetTimestamp();
+                    continue;
+                }
+                // Espera a más líneas o a que toque volcar, lo que llegue antes.
+                using var due = new CancellationTokenSource(wait);
+                try { more = await reader.WaitToReadAsync(due.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { continue; }
+            }
+            else more = await reader.WaitToReadAsync().ConfigureAwait(false);
+            if (!more) break;
             try
             {
-                while (_queue.Reader.TryRead(out var e)) Append(e);
-                _file?.Flush(flushToDisk: true);
+                while (reader.TryRead(out var e)) Append(e);
+                _file?.Flush(flushToDisk: false);
+                unsynced = _file is not null;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // Sin disco para el historial no se para la copia: se vuelve a abrir en la próxima línea.
-                _file?.Dispose();
-                _file = null;
+                Close();
             }
         }
+        if (unsynced) SyncToDevice();
         _file?.Dispose();
+    }
+
+    /// <summary>Manda al dispositivo lo escrito, como el engine con sus ficheros (<c>fsync</c>).</summary>
+    private void SyncToDevice()
+    {
+        try
+        {
+            if (_file is not null) Sync.Flush(_file.SafeFileHandle);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Close();
+        }
+    }
+
+    private void Close()
+    {
+        _file?.Dispose();
+        _file = null;
     }
 
     private void Append(HistoryEntry entry)
@@ -50,8 +102,12 @@ public sealed class FileHistorySink : IHistorySink, IAsyncDisposable
         var day = DateOnly.FromDateTime(entry.At.ToLocalTime());
         if (_file is null || day != _day)
         {
-            _file?.Flush(flushToDisk: true);
-            _file?.Dispose();
+            if (_file is not null)
+            {
+                _file.Flush(flushToDisk: false);
+                Sync.Flush(_file.SafeFileHandle);
+                _file.Dispose();
+            }
             Directory.CreateDirectory(_dir);
             var path = DayHistory.PathOf(_dir, day);
             _file = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);

@@ -45,7 +45,8 @@ public static class ServiceRegistration
         services.AddSingleton(sessions);
         services.AddSingleton(_ => Settings.Load());
         services.AddSingleton(sp => CreateEngine(sp.GetRequiredService<Settings>(), sessions, options.EngineServices));
-        services.AddSingleton(new EventFeed { LogDir = ServerPaths.LogDir });
+        // Con fábrica: así el contenedor lo cierra al parar y escribe lo que quede en cola.
+        services.AddSingleton(_ => new EventFeed { LogDir = ServerPaths.LogDir });
 
         services.AddSingleton(new DeviceScanner(options.Devices));
         services.AddSingleton<AutoAttach>();

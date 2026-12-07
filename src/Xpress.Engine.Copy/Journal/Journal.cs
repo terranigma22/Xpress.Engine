@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Xpress.Engine.Copy.Internal;
 using System.Text.Json.Serialization;
 
 namespace Xpress.Engine.Copy;
@@ -57,7 +58,10 @@ public sealed record JournalSession(DateTime SavedUtc, IReadOnlyList<JournalTarg
         using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             JsonSerializer.Serialize(stream, this, Json);
-            stream.Flush(flushToDisk: true);
+            // Al dispositivo como los ficheros copiados (fsync; en macOS, sin F_FULLFSYNC, que vacía
+            // la caché del disco entero y frena la copia que corre en él).
+            stream.Flush(flushToDisk: false);
+            Sync.Flush(stream.SafeFileHandle);
         }
         File.Move(temp, path, overwrite: true);
     }

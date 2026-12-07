@@ -18,10 +18,11 @@ public static class SnapshotEndpoints
         app.MapGet("/api/events", (long? after) => feed.Since(after ?? 0));
 
         // Exportar el registro para enviarlo si hay problemas; se muestra en el Finder / Explorador.
-        app.MapPost("/api/log/export", () =>
+        app.MapPost("/api/log/export", async () =>
         {
             try
             {
+                await feed.FlushAsync();   // lo último anotado, también en el fichero
                 var path = exporter.Export();
                 shell.Reveal(path);
                 return Results.Ok(new { path });

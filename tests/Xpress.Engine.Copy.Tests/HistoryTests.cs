@@ -105,6 +105,56 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public async Task A_burst_of_lines_is_all_on_disk_while_open_and_after_closing()
+    {
+        using var data = new TempDir("data");
+        var dir = Path.Combine(data.Path, "historial");
+        var sink = new FileHistorySink(dir);
+        var empty = new Dictionary<string, string>();
+        HistoryEntry Entry(int i) => new(DateTime.UtcNow, HistoryEvent.Copied, Guid.Empty, "/x", empty, empty, $"f{i}.bin", $"/s/f{i}.bin", i, false, 0, null);
+
+        for (var i = 0; i < 3000; i++) sink.Write(Entry(i));
+        // Abierto: todo llega al fichero (el volcado al dispositivo va aparte, como mucho cada segundo).
+        Assert.Equal(3000, (await WaitForAsync(dir, 3000)).Count);
+
+        sink.Write(Entry(3000));
+        await sink.DisposeAsync();
+        var all = DayHistory.Read(dir, Today);
+        Assert.Equal(3001, all.Count);
+        Assert.Equal(Enumerable.Range(0, 3001).Select(i => $"f{i}.bin"), all.Select(e => e.Path));
+    }
+
+    /// <summary>
+    /// Volcar el historial en cada lote (en macOS, F_FULLFSYNC: la caché del disco entero) frenaba
+    /// trece veces la copia de ficheros pequeños en el mismo disco. Con historial, la copia va casi igual.
+    /// </summary>
+    [Fact]
+    public async Task The_history_does_not_slow_down_copying_many_small_files()
+    {
+        using var src = new TempDir("src");
+        using var data = new TempDir("data");
+        var folder = src.Sub("Muchos");
+        for (var i = 0; i < 2000; i++) File.WriteAllBytes(Path.Combine(folder, $"f{i:0000}.bin"), new byte[2048 + i]);
+
+        async Task<TimeSpan> CopyAsync(string? historyDir)
+        {
+            using var dst = new TempDir("dst");
+            await using var engine = CopyEngine.Create(new EngineOptions { HistoryDir = historyDir });
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            await engine.Copy([folder], [engine.AddTarget(dst.Path)]).Completion.WaitAsync(TimeSpan.FromMinutes(5), Ct);
+            return clock.Elapsed;
+        }
+
+        await CopyAsync(null);   // calentar: JIT y caché del origen
+        var without = await CopyAsync(null);
+        var with = await CopyAsync(Path.Combine(data.Path, "historial"));
+        // Antes, en un Mac: ×13. Margen holgado para máquinas lentas o con el disco ocupado.
+        Assert.True(with < without * 3 + TimeSpan.FromSeconds(2),
+            $"Con historial {with.TotalSeconds:0.00} s, sin historial {without.TotalSeconds:0.00} s");
+        Assert.Equal(2000, DayHistory.Read(Path.Combine(data.Path, "historial"), Today).Count);
+    }
+
+    [Fact]
     public void Without_history_there_is_nothing_to_read()
     {
         using var data = new TempDir("data");

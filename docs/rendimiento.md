@@ -78,3 +78,37 @@ Ficheros pequeños a 2 destinos compartidos y 1 aislado, en un Mac:
 \* Medido con el lector compitiendo por el candado.
 
 `ListScaleTests` comprueba estos límites (holgados para la CI) en cada batería.
+
+## El historial frenaba la copia en la app
+
+Con lo anterior arreglado, el engine solo (TUI `--bench`) copiaba 10 020 ficheros pequeños a 3
+destinos en 6,5 s, pero la app tardaba 36 s. La UI ya iba fluida (120 fps, sin tareas largas):
+la lentitud estaba en el host.
+
+**Dónde estaba** (`dotnet-trace` del servidor durante la copia)
+- Abrir el `.xpart` sumaba 43 s, y cerrar y renombrar, 35 s: operaciones que solas cuestan 0,2 ms.
+- Mientras, `FileHistorySink` volcaba el historial con `Flush(flushToDisk: true)` en cada lote. En
+  macOS eso es `F_FULLFSYNC`, que vacía la caché del disco entero: toda la E/S del disco esperaba.
+- El registro del día (`EventFeed`) escribía línea a línea con `AutoFlush`, con el candado cogido.
+- El volcado de cada fichero copiado no era el problema: el engine ya usa `fsync` en macOS
+  (`Writing/Sync.cs`) y cuesta 0,03 ms por fichero.
+
+Medido aparte (10 000 ficheros pequeños con `.xpart`, `fsync` y renombrado):
+
+| Caso | Ficheros/s |
+|---|---|
+| Solo la copia | 4 719 |
+| Con el historial volcando con `F_FULLFSYNC` a la vez | 369 |
+| Con el historial escribiendo sin volcar | 4 582 |
+
+**Qué se cambió**
+- El historial escribe cada lote en cuanto llega, pero lo manda al dispositivo como mucho una vez
+  por segundo (`FileHistorySink.SyncEvery`), con `fsync` como los ficheros copiados. Un apagón
+  pierde, como mucho, el último segundo del historial; nunca la copia.
+- El diario de sesión también vuelca con `fsync` (ya se escribía como mucho cada `JournalDelay`).
+- El registro del día se escribe en segundo plano, por lotes y en el mismo orden que en memoria.
+  Exportar espera a que esté todo escrito (`EventFeed.FlushAsync`).
+
+**Cifras en la app** (10 020 ficheros, 262 MB, 3 destinos en el mismo disco): de 36 s a 8 s.
+`HistoryTests.The_history_does_not_slow_down_copying_many_small_files` lo vigila: con el código
+anterior, 4,7 s con historial frente a 0,6 s sin él.

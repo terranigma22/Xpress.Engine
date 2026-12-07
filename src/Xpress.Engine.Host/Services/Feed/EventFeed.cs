@@ -1,14 +1,23 @@
+using System.Threading.Channels;
+
 namespace Xpress.Engine.Host.Services;
 
 /// <summary>
 /// Guarda los últimos eventos del engine redactados en español, para que la interfaz los pida
-/// desde el último que ya tiene (<c>/api/events?after=N</c>).
+/// desde el último que ya tiene (<c>/api/events?after=N</c>). El fichero del día se escribe en
+/// segundo plano y por lotes: con miles de ficheros copiados por minuto, una escritura por línea
+/// esperaba al disco en el que también se copiaba.
 /// </summary>
-public sealed class EventFeed
+public sealed class EventFeed : IAsyncDisposable
 {
     private readonly Lock _sync = new();
     private readonly LinkedList<FeedItem> _items = new();
     private long _seq;
+    /// <summary>Una línea para el fichero, o una espera de <see cref="FlushAsync"/> (sin línea).</summary>
+    private readonly record struct Line(FeedItem? Item, TaskCompletionSource? Written);
+
+    private readonly Channel<Line> _lines = Channel.CreateUnbounded<Line>(new UnboundedChannelOptions { SingleReader = true });
+    private Task? _writer;
     private StreamWriter? _file;
     private DateOnly _fileDay;
 
@@ -50,8 +59,62 @@ public sealed class EventFeed
             var item = new FeedItem(++_seq, DateTime.Now, level, text);
             _items.AddLast(item);
             while (_items.Count > 300) _items.RemoveFirst();
-            Append(item);
+            if (LogDir is null) return;
+            _writer ??= Task.Run(WriteAsync);
+            // Bajo el candado, para que el fichero tenga el mismo orden que la memoria. No bloquea ni
+            // continúa al escritor en este hilo (canal sin continuaciones síncronas).
+            _lines.Writer.TryWrite(new Line(item, null));
         }
+    }
+
+    /// <summary>
+    /// Espera a que todo lo anotado hasta ahora esté en el fichero del día (para exportarlo).
+    /// </summary>
+    public Task FlushAsync()
+    {
+        lock (_sync)
+        {
+            if (_writer is null) return Task.CompletedTask;
+        }
+        var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Va detrás de todo lo anotado: cuando el escritor llega a ella, lo anterior ya está escrito.
+        if (!_lines.Writer.TryWrite(new Line(null, written))) return Task.CompletedTask;
+        return written.Task;
+    }
+
+    /// <summary>El escritor del fichero: todo lo que haya en cola, una sola escritura al disco.</summary>
+    private async Task WriteAsync()
+    {
+        var reader = _lines.Reader;
+        var waiting = new List<TaskCompletionSource>();
+        while (await reader.WaitToReadAsync().ConfigureAwait(false))
+        {
+            while (reader.TryRead(out var line))
+            {
+                if (line.Item is { } item) Append(item);
+                if (line.Written is { } written) waiting.Add(written);
+            }
+            try { _file?.Flush(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { CloseFile(); }
+            foreach (var w in waiting) w.TrySetResult();
+            waiting.Clear();
+        }
+        CloseFile();
+    }
+
+    private void CloseFile()
+    {
+        try { _file?.Dispose(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* lo que no se pudo escribir se queda en memoria */ }
+        _file = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _lines.Writer.TryComplete();
+        Task? writer;
+        lock (_sync) writer = _writer;
+        if (writer is not null) await writer.ConfigureAwait(false);
     }
 
     public IReadOnlyList<FeedItem> Since(long after)
@@ -59,26 +122,24 @@ public sealed class EventFeed
         lock (_sync) return [.. _items.Where(i => i.Seq > after)];
     }
 
-    /// <summary>Una línea en el fichero del día. Si no se puede escribir, el registro sigue en memoria. Bajo _sync.</summary>
+    /// <summary>Una línea en el fichero del día. Si no se puede escribir, el registro sigue en memoria. Solo el escritor.</summary>
     private void Append(FeedItem item)
     {
-        if (LogDir is null) return;
         try
         {
             var day = DateOnly.FromDateTime(item.At);
             if (_file is null || day != _fileDay)
             {
-                _file?.Dispose();
-                Directory.CreateDirectory(LogDir);
-                _file = new StreamWriter(FileOf(day)!, append: true) { AutoFlush = true };
+                CloseFile();
+                Directory.CreateDirectory(LogDir!);
+                _file = new StreamWriter(FileOf(day)!, append: true);
                 _fileDay = day;
             }
             _file.WriteLine($"{item.At.ToString("hh:mm:ss tt", System.Globalization.CultureInfo.InvariantCulture)} {LevelName(item.Level),-7} {item.Text}");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            _file?.Dispose();
-            _file = null;
+            CloseFile();
         }
     }
 

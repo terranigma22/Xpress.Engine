@@ -155,6 +155,33 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
     }
 
     [Fact]
+    public async Task The_log_file_is_written_in_batches_in_order_and_complete_on_flush_and_close()
+    {
+        var dir = Path.Combine(host.DataDir, "registro-lotes");
+        var feed = new Services.EventFeed { LogDir = dir };
+        // Desde varios hilos a la vez, como los eventos del engine y las notas del servidor.
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(t => Task.Run(() =>
+        {
+            for (var i = 0; i < 1000; i++) feed.Note($"hilo {t} línea {i}", "ok");
+        }, TestContext.Current.CancellationToken)));
+        await feed.FlushAsync();
+        var file = feed.FileOf(DateOnly.FromDateTime(DateTime.Now))!;
+        string[] Lines() { using var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)); return r.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries); }
+
+        var lines = Lines();
+        Assert.Equal(4000, lines.Length);
+        // El mismo orden que en memoria: cada hilo, en el suyo.
+        for (var t = 0; t < 4; t++)
+            Assert.Equal(Enumerable.Range(0, 1000).Select(i => $"hilo {t} línea {i}"),
+                lines.Where(l => l.Contains($"hilo {t} ")).Select(l => l[l.IndexOf("hilo", StringComparison.Ordinal)..]));
+
+        feed.Note("última", "warn");
+        await feed.DisposeAsync();
+        Assert.EndsWith("última", Lines()[^1]);
+        Assert.Equal(4001, Lines().Length);
+    }
+
+    [Fact]
     public async Task Deletes_on_the_same_target_queue_up_instead_of_being_refused()
     {
         // Como el Copier: un borrado no espera a que acabe el anterior para pedirse; se encola.
