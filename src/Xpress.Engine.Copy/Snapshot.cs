@@ -149,7 +149,7 @@ public sealed record TargetSnapshot(
 {
     // RamInUse/RamLimit: lo leído que espera en RAM a escribirse en este destino, y su tope.
     // FilesDeleted/FilesMoved: borrados y movidos en la sesión por Diferencias, Espejo o Sincronización.
-    // BytesPerSecond: velocidad media real (la que conviene mostrar; la ETA sale de ella).
+    // BytesPerSecond: velocidad media de la sesión (estadísticas; la ETA sale de ella).
     // Elapsed: tiempo trabajando en la sesión, sin pausas ni ratos ociosos (como el Copier).
     // FilesRecopied: ficheros ya entregados que se volvieron a copiar; no suman en Files*/Bytes*.
     // FilesRecopying: recopias pendientes o en curso.
@@ -157,7 +157,7 @@ public sealed record TargetSnapshot(
     // (mientras haya, el destino está «cancelado» y su % no llega a 100).
     // BytesDone/BytesTotal: lo entregado (estadísticas y cobros). ProgressDone/ProgressTotal: lo que
     // se ve avanzar: una recopia pendiente vuelve a contar como por copiar. El % sale del progreso.
-    // CurrentBytesPerSecond: velocidad instantánea; salta mucho con la caché del sistema.
+    // CurrentBytesPerSecond: la del momento, lo escrito en los últimos segundos (EngineOptions.SpeedWindow).
     // Con algo aún por terminar nunca llega a 100: el último fichero puede estar escrito entero y
     // aún volcándose al disco y renombrándose.
     public double Percent

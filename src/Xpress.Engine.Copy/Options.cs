@@ -124,6 +124,13 @@ public sealed record EngineOptions
     public TimeSpan TelemetryInterval { get; init; } = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
+    /// Ventana de la velocidad del momento (<see cref="TargetSnapshot.CurrentBytesPerSecond"/> y la
+    /// de los lectores): lo movido en estos últimos segundos. Por defecto 3 s. La media de la sesión
+    /// (<see cref="TargetSnapshot.BytesPerSecond"/>) no cambia: es la de las estadísticas y la ETA.
+    /// </summary>
+    public TimeSpan SpeedWindow { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>
     /// Copiar ficheros vacíos (0 bytes). Por defecto no, como el Copier: suelen ser restos o
     /// marcadores. No se descartan en silencio: cada uno se omite con el motivo «fichero vacío».
     /// </summary>

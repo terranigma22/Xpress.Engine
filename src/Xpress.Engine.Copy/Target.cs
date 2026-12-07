@@ -365,22 +365,25 @@ public sealed class Target
     /// </summary>
     internal double AverageSpeed { get; private set; }
 
-    /// <summary>Velocidad instantánea (media móvil exponencial de cada intervalo). Salta mucho.</summary>
+    /// <summary>Velocidad del momento: lo escrito en la ventana (<see cref="EngineOptions.SpeedWindow"/>).</summary>
     internal double CurrentSpeed { get; private set; }
+    private readonly Internal.SpeedWindow _currentWindow = new();
 
     /// <param name="interval">Tiempo desde la última llamada.</param>
     /// <param name="writing">Hay al menos un fichero en curso hacia este destino.</param>
     /// <param name="paused">El destino está pausado: ese tiempo no cuenta para la media.</param>
     /// <param name="idle">No le queda nada por copiar: ese tiempo tampoco cuenta (no baja la media).</param>
-    internal void UpdateSpeed(TimeSpan interval, bool writing, bool paused, bool idle)
+    /// <param name="window">Ventana de la velocidad del momento.</param>
+    internal void UpdateSpeed(TimeSpan interval, bool writing, bool paused, bool idle, TimeSpan window)
     {
         var written = Interlocked.Read(ref _written);
         var delta = written - _lastWritten;
         _lastWritten = written;
 
         if (delta > 0) LastProgressUtc = DateTime.UtcNow;
-        var instant = delta / interval.TotalSeconds;
-        CurrentSpeed = !writing ? 0 : CurrentSpeed == 0 ? instant : 0.3 * instant + 0.7 * CurrentSpeed;
+        // Sin nada escribiéndose es 0 al momento, y al volver no arrastra lo de antes.
+        if (!writing) { _currentWindow.Reset(); CurrentSpeed = 0; }
+        else CurrentSpeed = _currentWindow.Add(interval, delta, window);
 
         // Solo cuenta el tiempo con trabajo y sin pausa: ni pausar ni estar ocioso bajan la media.
         // El tiempo esperando al lector compartido sí cuenta: así la ETA es realista.

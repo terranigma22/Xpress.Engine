@@ -40,6 +40,16 @@ internal sealed class Transfer
 
     /// <summary>Ya se entregó a este destino en la sesión: se copia, pero no cuenta. Bajo <see cref="CopyEngine.Sync"/>.</summary>
     public bool Repeat { get; set; }
+
+    /// <summary>
+    /// Recopia de algo entregado que ya no está en el dispositivo (se borró). Sigue siendo recopia (no
+    /// se cobra otra vez), pero cuenta en los totales desde que se planifica, como un fichero nuevo:
+    /// el usuario ve desde el principio cuánto va a haber. Bajo <see cref="CopyEngine.Sync"/>.
+    /// </summary>
+    public bool Returning { get; set; }
+
+    /// <summary>Cuenta en los totales del dispositivo mientras se copia: nuevo o recopia de algo borrado.</summary>
+    public bool CountsAsNew => !Repeat || Returning;
     public int Attempts { get; set; }
 
     /// <summary>Se pidió copiarlo primero, y en qué orden se pidió. Bajo <see cref="CopyEngine.Sync"/>.</summary>

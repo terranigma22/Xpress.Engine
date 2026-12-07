@@ -556,6 +556,9 @@ internal sealed class SharedReader
             EngineToken = engineToken;
             // Si el dispositivo se da por desconectado, se corta también la escritura que espera.
             _cts = CancellationTokenSource.CreateLinkedTokenSource(transfer.Cts.Token, engineToken, offline);
+            // El lector puede seguir mirando el carril (en la lista que copió) cuando su escritor ya lo
+            // cerró: el token se guarda, así leerlo nunca choca con el CTS ya liberado.
+            Token = _cts.Token;
             // Bounded: cola acotada al fichero (el lector espera al lento). Throughput: sin tope.
             Bounded = boundedCapacity > 0;
             Channel = Bounded
@@ -588,21 +591,30 @@ internal sealed class SharedReader
         public FileWriter? Writer { get; set; }
         public Task Task { get; set; } = Task.CompletedTask;
         public Exception? Failure { get; private set; }
-        public CancellationToken Token => _cts.Token;
+        public CancellationToken Token { get; }
 
         public bool IsAlive => Volatile.Read(ref _state) == Alive && !_cts.IsCancellationRequested;
         public bool IsDetached => Volatile.Read(ref _state) == Detached;
 
         public void Detach()
         {
-            if (Interlocked.CompareExchange(ref _state, Detached, Alive) == Alive) _cts.Cancel();
+            if (Interlocked.CompareExchange(ref _state, Detached, Alive) == Alive) CancelLane();
         }
 
         public void Fail(Exception e)
         {
             if (Interlocked.CompareExchange(ref _state, Failed, Alive) != Alive) return;
             Failure = e;
-            _cts.Cancel();
+            CancelLane();
+        }
+
+        private void CancelLane()
+        {
+            try { _cts.Cancel(); }
+            catch (ObjectDisposedException)
+            {
+                // El carril ya terminó y su escritor lo cerró: no queda nada que cortar.
+            }
         }
 
         public void MarkFailedIfAlive(Exception e)

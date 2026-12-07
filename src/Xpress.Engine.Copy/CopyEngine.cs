@@ -301,7 +301,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 // Una recopia reemplaza al fichero ya entregado: no suma a lo entregado (no es una entrega
                 // nueva), pero en lo que se ve vuelve a estar por copiar. Copiar 6, borrarlos y volver a
                 // tirarlos se ve como una copia normal: de 0 a 6, no de 6 a 12.
-                var repeatWritten = t.Running.Where(r => r.Repeat).Sum(r => r.BytesWritten);
+                var repeatWritten = t.Running.Where(r => !r.CountsAsNew).Sum(r => r.BytesWritten);
                 // Lo cancelado desde la última tirada sigue en el total: cancelar no se ve como «100 %».
                 var progressTotal = deliveries.TotalBytes + t.CancelledRecentBytes;
                 var progressDone = Math.Clamp(done - t.RepeatBytesOpen + repeatWritten, 0, progressTotal);
@@ -668,6 +668,11 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     {
                         reserved += file.Length;
                         t.Repeat = IsDelivered(target, relative);
+                        // Entregado pero ya no está (borrado fuera y aún sin aviso): deja de contar ya,
+                        // y el total vuelve a sumarlo desde ahora como pendiente, no al terminar.
+                        if (t.Repeat && target.Deliveries.Contains(relative) && !File.Exists(destination))
+                            target.Deliveries.Forget(relative);
+                        t.Returning = t.Repeat && !target.Deliveries.Contains(relative);
                         // Una tirada nueva: lo cancelado antes deja de pesar en el progreso.
                         target.CancelledRecentFiles = 0;
                         target.CancelledRecentBytes = 0;
@@ -866,7 +871,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     internal void OnProgress(Transfer t, int bytes)
     {
         t.AddBytes(bytes);
-        if (!t.Repeat) t.Target.AddRunningBytes(bytes);
+        if (t.CountsAsNew) t.Target.AddRunningBytes(bytes);
         t.Target.AddWritten(bytes);
     }
 
@@ -1766,7 +1771,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         t.Writing = false;
         t.Target.Running.Remove(t);
         var written = t.ResetBytes();
-        if (!t.Repeat) t.Target.AddRunningBytes(-written);
+        if (t.CountsAsNew) t.Target.AddRunningBytes(-written);
     }
 
     /// <summary>
@@ -1775,7 +1780,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// </summary>
     private static void Count(Transfer t, int sign)
     {
-        if (t.Repeat)
+        if (!t.CountsAsNew)
         {
             t.Target.RepeatsOpen += sign;
             t.Target.RepeatBytesOpen += sign * t.File.Length;
@@ -1814,6 +1819,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
             Count(t, -1);   // una recopia no es una entrega nueva: sale de lo abierto
             t.Target.FilesRecopied++;
             t.Target.RecopiedBytes += t.File.Length;
+            // Vuelve a estar en el dispositivo: si ya se contaba como pendiente (Returning), Count lo
+            // acaba de quitar y aquí se cuenta como presente; si se borró a mitad, entra ahora.
             if (deliveries.Record(RelativeOf(t), t.File, DateTime.UtcNow)) deliveries.Arrive(t.File.Length);
         }
         else
@@ -1927,7 +1934,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
         List<ReaderStats> readerStats;
         lock (Sync) readerStats = [.. _readerStats.Values];
-        foreach (var stats in readerStats) stats.UpdateSpeed(Options.TelemetryInterval);
+        foreach (var stats in readerStats) stats.UpdateSpeed(Options.TelemetryInterval, Options.SpeedWindow);
         lock (Sync)
         {
             foreach (var target in _targets)
@@ -1935,7 +1942,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 target.UpdateSpeed(Options.TelemetryInterval,
                     writing: target.Running.Count > 0,
                     paused: !target.CanWork,
-                    idle: target.Running.Count == 0 && target.Deliveries.FilesDone == target.Deliveries.FilesTotal);
+                    idle: target.Running.Count == 0 && target.Deliveries.FilesDone == target.Deliveries.FilesTotal,
+                    window: Options.SpeedWindow);
                 // Una escritura que no avanza: ¿sigue ahí el dispositivo? Si no, se corta.
                 if (target.CanWork && !target.Probing && target.Running.Any(r => r.Writing)
                     && DateTime.UtcNow - target.LastProgressUtc > StallProbeAfter)
@@ -2118,6 +2126,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                     if (_activeDestinations.ContainsKey(t.DestinationPath)) continue;   // ya va hacia ahí
                     job.Transfers.Add(t);
                     t.Repeat = IsDelivered(target, f.Destination);
+                    t.Returning = t.Repeat && !target.Deliveries.Contains(f.Destination);
                     t.Restored = true;
                     Count(t, +1);
                     job.Open++;

@@ -15,6 +15,7 @@ internal sealed class ReaderStats(string volume, int? targetId)
     private int _filesRead;
     private ReaderState _state = ReaderState.Idle;
     private double _speed;
+    private readonly SpeedWindow _window = new();
     private int _parallel = 1;
     private bool _paused;
     private List<ReaderHelper> _helpers = [];
@@ -166,18 +167,18 @@ internal sealed class ReaderStats(string volume, int? targetId)
         finally { State = ReaderState.Reading; }
     }
 
-    /// <summary>Velocidad de lectura (media móvil), desde la telemetría del engine.</summary>
-    public void UpdateSpeed(TimeSpan interval)
+    /// <summary>Velocidad de lectura del momento (lo leído en la ventana), desde la telemetría del engine.</summary>
+    public void UpdateSpeed(TimeSpan interval, TimeSpan window)
     {
         lock (_sync)
         {
             var delta = _bytesRead - _lastRead;
             _lastRead = _bytesRead;
-            var instant = delta / interval.TotalSeconds;
-            // Si no está leyendo, su velocidad es 0 (no se queda bajando poco a poco).
-            _speed = delta == 0 && _state != ReaderState.Reading ? 0 : _speed == 0 ? instant : 0.3 * instant + 0.7 * _speed;
+            // Si no está leyendo, su velocidad es 0 al momento (no se queda bajando poco a poco).
+            if (delta == 0 && _state != ReaderState.Reading) { _window.Reset(); _speed = 0; }
+            else _speed = _window.Add(interval, delta, window);
             if (_speed < 1) _speed = 0;
-            foreach (var h in _helpers) h.UpdateSpeed(interval);
+            foreach (var h in _helpers) h.UpdateSpeed(interval, window);
         }
     }
 
@@ -211,6 +212,7 @@ internal sealed class ReaderHelper(string fromFolder, string toFolder, string vo
     private long _bytesRead, _lastRead;
     private int _filesRead;
     private double _speed;
+    private readonly SpeedWindow _window = new();
 
     /// <summary>Carpeta del lector que corresponde a <see cref="ToFolder"/>.</summary>
     public string FromFolder { get; } = fromFolder;
@@ -233,12 +235,13 @@ internal sealed class ReaderHelper(string fromFolder, string toFolder, string vo
     public void AddRead(long bytes) => Interlocked.Add(ref _bytesRead, bytes);
     public void AddFile() => Interlocked.Increment(ref _filesRead);
 
-    public void UpdateSpeed(TimeSpan interval)
+    public void UpdateSpeed(TimeSpan interval, TimeSpan window)
     {
         var now = Interlocked.Read(ref _bytesRead);
-        var instant = (now - _lastRead) / interval.TotalSeconds;
+        var delta = now - _lastRead;
         _lastRead = now;
-        _speed = instant == 0 ? 0 : _speed == 0 ? instant : 0.3 * instant + 0.7 * _speed;
+        if (delta == 0) { _window.Reset(); _speed = 0; }
+        else _speed = _window.Add(interval, delta, window);
         if (_speed < 1) _speed = 0;
     }
 

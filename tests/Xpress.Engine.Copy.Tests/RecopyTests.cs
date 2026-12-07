@@ -232,11 +232,12 @@ public sealed class RecopyTests
         await job.WhenPlanned.WaitAsync(Timeout, Ct);
 
         var waiting = engine.GetSnapshot().Targets.Single();
-        // Borrados y tirados otra vez: se ve como una copia nueva de esos 2 (0 % y 0 de 2 MB).
+        // Borrados y tirados otra vez: se ve como una copia nueva de esos 2 (0 % y 0 de 2 MB). Los
+        // contadores dicen lo que hay en el dispositivo: 0 de 2, sabido antes de escribir nada.
         Assert.Equal(0, waiting.Percent, precision: 1);
         Assert.Equal((0L, 2L * 1024 * 1024), (waiting.ProgressDone, waiting.ProgressTotal));
-        Assert.Equal(2, waiting.FilesRecopying);
-        Assert.Equal(2, waiting.FilesDone);                    // lo entregado no cambia
+        Assert.Equal((0, 2), (waiting.FilesDone, waiting.FilesTotal));
+        Assert.Equal(0, waiting.FilesRecopying);               // no hay nada que reemplazar
         Assert.Equal(2 * 1024 * 1024, waiting.BytesTotal);
 
         target.Resume();
@@ -246,6 +247,7 @@ public sealed class RecopyTests
         Assert.Equal(0, done.FilesRecopying);
         Assert.Equal(2, done.FilesDone);
         Assert.Equal(2 * 1024 * 1024, done.BytesDone);
+        Assert.Equal(2, done.FilesRecopied);                   // ya se entregaron: no se cobran otra vez
     }
 
     [Fact]
@@ -337,9 +339,23 @@ public sealed class RecopyTests
         var options = new CopyOptions { SkipIdentical = true };
         await engine.Copy([lote], [target], options).Completion.WaitAsync(Timeout, Ct);
 
-        // Se borran 10 desde fuera (Finder, Explorador) y se vuelve a tirar enseguida.
+        // Se borran 10 desde fuera (Finder, Explorador) y se vuelve a tirar enseguida, quizá antes
+        // del aviso del sistema: el total se sabe al planificar, no crece según terminan.
         for (var i = 0; i < 10; i++) File.Delete(Path.Combine(dst.Path, "Lote", $"f{i:00}.bin"));
-        var again = await engine.Copy([lote], [target], options).Completion.WaitAsync(Timeout, Ct);
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.TestBeforeWrite = (_, _) => hold.Task;
+        var job = engine.Copy([lote], [target], options);
+        var until = DateTime.UtcNow.AddSeconds(20);
+        while (engine.GetSnapshot().Targets.Single().Running.Count == 0)
+        {
+            Assert.True(DateTime.UtcNow < until, "La copia no empezó.");
+            await Task.Delay(20, Ct);
+        }
+        var planned = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((20, 30), (planned.FilesDone, planned.FilesTotal));
+        Assert.Equal(bytes, planned.BytesTotal);
+        hold.SetResult();
+        var again = await job.Completion.WaitAsync(Timeout, Ct);
 
         Assert.Equal(10, again.Completed);
         Assertions.SameTree(lote, Path.Combine(dst.Path, "Lote"));
@@ -347,6 +363,57 @@ public sealed class RecopyTests
         Assert.Equal((30, 30), (t.FilesDone, t.FilesTotal));
         Assert.Equal((bytes, bytes), (t.BytesDone, t.BytesTotal));
         Assert.Equal(10, t.FilesRecopied);                     // ya se entregaron: no se cobran otra vez
+    }
+
+    [Fact]
+    public async Task Thrown_again_after_deleting_the_totals_are_known_before_copying()
+    {
+        // El usuario ve desde el principio cuánto va a haber: los borrados que vuelven no se suman
+        // uno a uno según terminan.
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        for (var i = 0; i < 20; i++) src.File($"Lote/f{i:00}.bin", 5_000 + i, seed: i);
+        var lote = Path.Combine(src.Path, "Lote");
+        var bytes = Directory.EnumerateFiles(lote).Sum(f => new FileInfo(f).Length);
+
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        var options = new CopyOptions { SkipIdentical = true };
+        await engine.Copy([lote], [target], options).Completion.WaitAsync(Timeout, Ct);
+
+        // Se borran 8 y el engine ya lo sabe (borrado desde la app, o el aviso del sistema).
+        for (var i = 0; i < 8; i++)
+        {
+            File.Delete(Path.Combine(dst.Path, "Lote", $"f{i:00}.bin"));
+            lock (engine.Sync) target.Deliveries.Forget(Path.Combine("Lote", $"f{i:00}.bin"));
+        }
+        var gone = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((12, 12), (gone.FilesDone, gone.FilesTotal));
+
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.TestBeforeWrite = (_, _) => hold.Task;
+        var again = engine.Copy([lote], [target], options);
+        var until = DateTime.UtcNow.AddSeconds(20);
+        while (engine.GetSnapshot().Targets.Single().Running.Count == 0)
+        {
+            Assert.True(DateTime.UtcNow < until, "La copia no empezó.");
+            await Task.Delay(20, Ct);
+        }
+
+        // Nada escrito aún: el total ya es el de todo el lote.
+        var planned = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((12, 20), (planned.FilesDone, planned.FilesTotal));
+        Assert.Equal(bytes, planned.BytesTotal);
+        Assert.Equal(0, planned.FilesRecopying);        // no hay nada que reemplazar: vuelven a estar
+
+        hold.SetResult();
+        var result = await again.Completion.WaitAsync(Timeout, Ct);
+        Assert.Equal(8, result.Completed);
+        var t = engine.GetSnapshot().Targets.Single();
+        Assert.Equal((20, 20), (t.FilesDone, t.FilesTotal));
+        Assert.Equal((bytes, bytes), (t.BytesDone, t.BytesTotal));
+        Assert.Equal(8, t.FilesRecopied);                // ya se entregaron: no se cobran otra vez
+        Assert.Equal(100, t.Percent);
     }
 
     [Fact]

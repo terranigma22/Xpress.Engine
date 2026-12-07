@@ -174,11 +174,13 @@ public sealed class ProgressAfterFailureTests
         await using var watcher = new Watcher(engine);
         var job = engine.Copy([show], [tb]);
         await job.WhenPlanned.WaitAsync(Timeout, Ct);
-        // Se ve como una copia nueva de los mismos 6: el total no crece y lo hecho vuelve a empezar.
+        // Se ve como una copia nueva de los mismos 6: el total se sabe desde el principio (no crece) y
+        // lo hecho vuelve a empezar. No están en el dispositivo: no hay nada que reemplazar.
         var start = engine.GetSnapshot().Targets.Single();
         Assert.Equal(6 * 1024 * 1024, start.ProgressTotal);
+        Assert.Equal(6, start.FilesTotal);
         Assert.True(start.ProgressDone < 2 * 1024 * 1024, $"empieza casi en 0: {start.ProgressDone}");
-        Assert.Equal(6, start.FilesRecopying + start.FilesRecopied);
+        Assert.Equal(0, start.FilesRecopying);
         if (unplug)
         {
             await WaitUntilAsync(() => !tb.IsConnected, "desconectado");
