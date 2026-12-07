@@ -483,7 +483,7 @@ internal sealed class SharedReader
             await WaitTurnAsync(lane).ConfigureAwait(false);
             lane.Stage = "escribiendo";
 
-            _engine.EnsureMarker(t.Target);   // marca de sesión antes de escribir nada
+            _engine.Markers.Ensure(t.Target);   // marca de sesión antes de escribir nada
             lane.Writer = FileWriter.Open(t, partial => _engine.NoteLeftover(t, partial));
             _engine.OnStarted(t);
 

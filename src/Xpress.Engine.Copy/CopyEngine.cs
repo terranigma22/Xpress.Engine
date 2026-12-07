@@ -8,7 +8,7 @@ namespace Xpress.Engine.Copy;
 /// reparte el trabajo. Crea un lector temporal por cada volumen de origen mientras haya algo que
 /// leer de él, y escritores temporales para los destinos. No sabe nada de dispositivos.
 /// </summary>
-public sealed partial class CopyEngine : ICopyEngine
+public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
 {
     private readonly CancellationTokenSource _shutdown = new();
     private readonly EventHub _hub = new();
@@ -36,8 +36,9 @@ public sealed partial class CopyEngine : ICopyEngine
     // Salud de los servicios de fondo y tareas sueltas que el cierre espera.
     private readonly HealthMonitor _health;
     private readonly BackgroundWork _background;
-    // Destinos cuya sonda se colgó: no se vuelven a sondear hasta que pase este tiempo.
-    private readonly Dictionary<Target, DateTime> _probeBackoff = [];
+    // Marca de sesión en los dispositivos y vigilancia de desconexiones.
+    private readonly SessionMarkerService _markers;
+    private readonly ReconnectMonitor _reconnect;
     // Última devolución de RAM mientras había trabajo (cada 5 s como máximo).
     private DateTime _lastMaintenanceUtc;
 
@@ -58,6 +59,8 @@ public sealed partial class CopyEngine : ICopyEngine
         Options = options;
         _health = new HealthMonitor(Clock, _shutdown.Token);
         _background = new BackgroundWork(_health);
+        _markers = new SessionMarkerService(Sync, _background, _shutdown.Token);
+        _reconnect = new ReconnectMonitor(this, _health, Clock, Timings);
         _journal = new SessionJournal(services.JournalStore, Clock, Timings, GetJournal);
         // El historial de serie se crea aquí, tras validar: si las opciones no valen, no queda un hilo abierto.
         _history = services.HistorySink is { } sink
@@ -68,7 +71,7 @@ public sealed partial class CopyEngine : ICopyEngine
         // uno falla, se registra y se reinicia. Un bucle nunca puede quedarse muerto en silencio.
         _telemetry = _health.SuperviseAsync("telemetría", RunTelemetryAsync, _shutdown.Token);
         _planner = _health.SuperviseAsync("planificador", RunPlannerAsync, _shutdown.Token);
-        _watch = _health.SuperviseAsync("reconexión", RunReconnectWatchAsync, _shutdown.Token);
+        _watch = _health.SuperviseAsync("reconexión", _reconnect.RunAsync, _shutdown.Token);
     }
 
     /// <summary>Crea un engine. Sin argumentos, usa los valores por defecto.</summary>
@@ -186,7 +189,7 @@ public sealed partial class CopyEngine : ICopyEngine
                 // 3. Sin marca: por identidad, solo con sesiones desconectadas, todas las claves
                 //    comunes iguales y algún fichero ya completado presente en la nueva ruta.
                 var candidates = owner is null && !identity.IsEmpty
-                    ? _targets.Where(t => !t.IsConnected && t.Identity.Matches(identity) && HasEvidence(t, full)).ToList()
+                    ? _targets.Where(t => !t.IsConnected && t.Identity.Matches(identity) && ReconnectMonitor.HasEvidence(t, full)).ToList()
                     : [];
                 if (candidates.Count == 1)
                 {
@@ -841,7 +844,7 @@ public sealed partial class CopyEngine : ICopyEngine
         // Era lo último de este dispositivo: se quita su marca ANTES de dar el trabajo por terminado,
         // así nunca queda en la memoria del cliente aunque la retire en cuanto termina.
         CleanLeftovers(t.Target);   // parciales viejos (dañados o sin borrar): se intenta otra vez
-        SyncMarker(t.Target);
+        _markers.ReleaseIfIdle(t.Target);
         lock (Sync) t.Job.TryFinish(_hub);
     }
 
@@ -867,7 +870,7 @@ public sealed partial class CopyEngine : ICopyEngine
             _journal.MarkDirty();
             _hub.Publish(new FileCancelled(t.Info));
             t.Job.TryFinish(_hub);
-            if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
+            if (!t.Target.HasOpenWork) _markers.ReleaseLater(t.Target);
         }
     }
 
@@ -946,7 +949,7 @@ public sealed partial class CopyEngine : ICopyEngine
             var until = Clock.UtcNow + Timings.DeviceProbeWindow;
             while (true)
             {
-                if (!await RespondsAsync(t.Target).ConfigureAwait(false))
+                if (!await ReconnectMonitor.RespondsAsync(t.Target).ConfigureAwait(false))
                 {
                     lock (Sync)
                     {
@@ -1008,13 +1011,6 @@ public sealed partial class CopyEngine : ICopyEngine
     }
 
     /// <summary>¿Responde el dispositivo? Con tope: un dispositivo medio desconectado puede no contestar.</summary>
-    private static async Task<bool> RespondsAsync(Target target)
-    {
-        var probe = Task.Run(target.Responds);
-        try { return await probe.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
-        catch (TimeoutException) { return false; }
-    }
-
     internal void CancelTransfer(long transferId) => CancelAll([transferId]);
 
     internal void CancelTarget(Target target)
@@ -1106,62 +1102,6 @@ public sealed partial class CopyEngine : ICopyEngine
     /// <summary>Salud actual. Nunca lanza.</summary>
     internal EngineHealthInfo Health => _health.Current;
 
-    // ───────── sondas con plazo ─────────
-
-    private enum ProbeResult { Alive, Dead, Unknown }
-
-
-
-
-    /// <summary>
-    /// Comprueba una condición del dispositivo fuera del bucle de fondo y con plazo. Una ruta muerta
-    /// no bloquea al engine: se abandona la sonda y se cuarentena.
-    /// </summary>
-    private async Task<ProbeResult> ProbeAsync(Func<bool> probe, CancellationToken ct)
-    {
-        var task = Task.Run(probe, CancellationToken.None);
-        try
-        {
-            return await task.WaitAsync(Timings.ProbeTimeout, ct).ConfigureAwait(false) ? ProbeResult.Alive : ProbeResult.Dead;
-        }
-        catch (TimeoutException)
-        {
-            _health.Observe(task, "sonda de dispositivo");
-            return ProbeResult.Unknown;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            return ProbeResult.Dead;
-        }
-    }
-
-    /// <summary>Sonda que devuelve un valor (por ejemplo, la marca de sesión) con plazo.</summary>
-    private async Task<(bool Ok, T? Value)> ProbeValueAsync<T>(Func<T> probe, CancellationToken ct)
-    {
-        var task = Task.Run(probe, CancellationToken.None);
-        try
-        {
-            return (true, await task.WaitAsync(Timings.ProbeTimeout, ct).ConfigureAwait(false));
-        }
-        catch (TimeoutException)
-        {
-            _health.Observe(task, "sonda de dispositivo");
-            return (false, default);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            return (false, default);
-        }
-    }
-
     /// <summary>
     /// Reengancha una sesión desconectada en una ruta (la misma u otra): reubica las rutas de destino
     /// de todo lo pendiente y la marca como conectada. Bajo <see cref="Sync"/>.
@@ -1222,185 +1162,17 @@ public sealed partial class CopyEngine : ICopyEngine
         AfterReattach(target);
     }
 
-    /// <summary>
-    /// Prueba sobre el propio dispositivo: algún fichero que esta sesión ya completó está en la
-    /// nueva ruta con el mismo tamaño. Sin ficheros completados no hay prueba (no se reengancha solo).
-    /// </summary>
-    private static bool HasEvidence(Target target, string root) =>
-        target.Deliveries.Sample.Any(c =>
-        {
-            var info = new FileInfo(Path.Combine(root, c.Relative));
-            return info.Exists && info.Length == c.Length;
-        });
+    // ───────── lo que la reconexión pide al núcleo ─────────
 
-    /// <summary>
-    /// Mientras haya destinos desconectados, mira cada segundo si su ruta volvió. Solo se reengancha
-    /// si tiene su marca (o, si nunca pudo tener marca, si están sus ficheros): otra memoria pudo
-    /// coger la misma letra.
-    /// </summary>
-    private async Task RunReconnectWatchAsync(CancellationToken ct)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-        try
-        {
-            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
-            {
-                // Un fallo (o una ruta muerta) no puede parar la reconexión de los demás.
-                try
-                {
-                    await ReconnectTickAsync(ct).ConfigureAwait(false);
-                    _health.Clear("reconexión");
-                }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    _health.Fault("reconexión", e);
-                }
-            }
-        }
-        catch (OperationCanceledException) { /* cierre normal */ }
-    }
+    /// <summary>La marca de sesión de los dispositivos.</summary>
+    internal SessionMarkerService Markers => _markers;
 
-    /// <summary>
-    /// Un tick de reconexión: sondea los dispositivos con plazo (una ruta muerta se abandona, no
-    /// bloquea), marca desconectados y reengancha los que volvieron con su marca.
-    /// </summary>
-    private async Task ReconnectTickAsync(CancellationToken ct)
-    {
-        List<Target> all;
-        var now = Clock.UtcNow;
-        lock (Sync) all = [.. _targets];
-
-        var probes = new List<Task<(Target Target, ProbeResult Result)>>(all.Count);
-        foreach (var target in all)
-        {
-            var blocked = false;
-            lock (Sync) blocked = _probeBackoff.TryGetValue(target, out var until) && until > now;
-            probes.Add(blocked
-                ? Task.FromResult((target, ProbeResult.Unknown))
-                : ProbeTargetAsync(target, ct));
-        }
-        var results = await Task.WhenAll(probes).ConfigureAwait(false);
-
-        var alive = new HashSet<Target>();
-        List<Target> reconnected = [];
-        foreach (var (target, result) in results)
-        {
-            lock (Sync)
-            {
-                if (!_targets.Contains(target)) continue;
-                if (result == ProbeResult.Alive)
-                {
-                    alive.Add(target);
-                    if (!target.IsConnected) reconnected.Add(target);
-                }
-                else if (result == ProbeResult.Dead && target.IsConnected)
-                {
-                    // La raíz ya no está: se da por desconectado y su E/S se corta. El resto sigue.
-                    MarkDisconnected(target);
-                }
-                // Unknown (la sonda tardó): un dispositivo lento o saturado no es uno desconectado.
-                // Se deja como está; si su escritura de verdad se colgó, lo corta la sonda de atasco.
-            }
-        }
-
-        try { WatchDevices(alive); }
-        catch (Exception e) when (e is not OperationCanceledException) { _health.Fault("watcher", e); }
-
-        foreach (var target in reconnected)
-        {
-            var root = target.Root;
-            var (markerOk, marker) = await ProbeValueAsync(() => SessionMarker.Read(root), ct).ConfigureAwait(false);
-            if (!markerOk) continue;
-
-            var hadMarker = target.Config.SessionMarker && !target.MarkerFailed;
-            var same = marker == target.SessionId;
-            if (!same)
-            {
-                if (marker is not null || hadMarker) continue;
-                var (evidenceOk, evidence) = await ProbeValueAsync(() => HasEvidence(target, root), ct).ConfigureAwait(false);
-                same = evidenceOk && evidence;
-            }
-            if (!same) continue;
-
-            lock (Sync)
-            {
-                if (target.IsConnected || !_targets.Contains(target)) continue;
-                Reattach(target, root, marker is null ? "ruta" : "marca");
-            }
-            AfterReattach(target);
-        }
-
-        ReconnectTicks++;
-    }
-
-    /// <summary>Sondea un destino con plazo y recuerda un tiempo de espera si quedó colgado.</summary>
-    private async Task<(Target Target, ProbeResult Result)> ProbeTargetAsync(Target target, CancellationToken ct)
-    {
-        var result = await ProbeAsync(() => target.RootExists, ct).ConfigureAwait(false);
-        lock (Sync)
-        {
-            if (result == ProbeResult.Unknown) _probeBackoff[target] = Clock.UtcNow + Timings.ProbeBackoff;
-            else _probeBackoff.Remove(target);
-        }
-        return (target, result);
-    }
-
-    // ───────── marca de sesión ─────────
-
-    /// <summary>Antes de escribir en un dispositivo: deja su marca si aún no la tiene. Nunca bloquea la copia.</summary>
-    internal void EnsureMarker(Target target)
-    {
-        if (!target.Config.SessionMarker) return;
-        lock (target.MarkerLock)
-        {
-            if (target.MarkerOnDisk) return;
-            try
-            {
-                SessionMarker.Write(target.Root, target.SessionId);
-                target.MarkerOnDisk = true;
-                target.MarkerFailed = false;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                // Si el dispositivo sigue ahí, no admite la marca (llena, solo lectura...): se
-                // reconocerá por identidad y ficheros completados. Si se acaba de desconectar, no
-                // cuenta: lo detectará la escritura del fichero.
-                if (target.RootExists) target.MarkerFailed = true;
-            }
-        }
-    }
-
-    /// <summary>Si el dispositivo ya no tiene trabajo, quita su marca. E/S fuera del candado del engine.</summary>
-    private void SyncMarker(Target target)
-    {
-        // Al cerrar el engine, lo que queda se cancela, pero sigue pendiente en el diario: la marca se
-        // queda para reconocer el dispositivo al continuar.
-        if (_shutdown.IsCancellationRequested) return;
-        lock (target.MarkerLock)
-        {
-            bool open;
-            lock (Sync) open = target.HasOpenWork;
-            // Con ficheros fallidos que se copiarán al volver, la marca se queda: es la que lo reconoce.
-            lock (Sync) open |= target.Failed.Any(f => f.Transient);
-            if (open || !target.MarkerOnDisk || !target.IsConnected) return;
-            try
-            {
-                SessionMarker.Delete(target.Root);
-                target.MarkerOnDisk = false;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                // Se reintentará la próxima vez que el destino quede sin trabajo.
-            }
-        }
-    }
-
-    /// <summary>Igual que <see cref="SyncMarker"/>, pero desde dentro del candado: se hace en otro hilo.
-    /// El cierre del engine las espera: después de <see cref="DisposeAsync"/> no se toca el disco.</summary>
-    private void SyncMarkerLater(Target target)
-    {
-        _background.Add(Task.Run(() => SyncMarker(target)));
-    }
+    Lock IReconnectHost.Sync => Sync;
+    IReadOnlyCollection<Target> IReconnectHost.RegisteredTargets => _targets;
+    void IReconnectHost.MarkDisconnected(Target target) => MarkDisconnected(target);
+    void IReconnectHost.Reattach(Target target, string newRoot, string how) => Reattach(target, newRoot, how);
+    void IReconnectHost.AfterReattach(Target target) => AfterReattach(target);
+    void IReconnectHost.WatchDevices(ISet<Target> alive) => WatchDevices(alive);
 
 
     internal void CancelJob(CopyJob job)
@@ -1626,7 +1398,7 @@ public sealed partial class CopyEngine : ICopyEngine
         _history.File(t, HistoryEvent.Failed, reason);
         _hub.Publish(new FileFailed(t.Info, reason));
         t.Job.TryFinish(_hub);
-        if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
+        if (!t.Target.HasOpenWork) _markers.ReleaseLater(t.Target);
     }
 
     private void Validate(TargetConfig config)
@@ -1730,7 +1502,7 @@ public sealed partial class CopyEngine : ICopyEngine
     {
         try
         {
-            var responds = await RespondsAsync(target).ConfigureAwait(false);
+            var responds = await ReconnectMonitor.RespondsAsync(target).ConfigureAwait(false);
             lock (Sync)
             {
                 target.LastProgressUtc = Clock.UtcNow;
@@ -1883,7 +1655,7 @@ public sealed partial class CopyEngine : ICopyEngine
             }
             _journal.MarkDirty();
             job.TryFinish(_hub);
-            foreach (var target in job.Targets.Where(t => !t.HasOpenWork)) SyncMarkerLater(target);
+            foreach (var target in job.Targets.Where(t => !t.HasOpenWork)) _markers.ReleaseLater(target);
         }
         Kick();
         return job;
@@ -1931,7 +1703,7 @@ public sealed partial class CopyEngine : ICopyEngine
             }
             idle = !target.HasOpenWork;
         }
-        if (idle) SyncMarker(target);
+        if (idle) _markers.ReleaseIfIdle(target);
     }
 
     /// <summary>¿Está ese fichero completo en el destino? Su nombre final, su tamaño y su fecha. Nunca lanza.</summary>
@@ -1954,6 +1726,6 @@ public sealed partial class CopyEngine : ICopyEngine
         _hub.Publish(new FileCompleted(t.Info, t.Repeat));
         if (!finish) return;
         t.Job.TryFinish(_hub);
-        if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
+        if (!t.Target.HasOpenWork) _markers.ReleaseLater(t.Target);
     }
 }

@@ -101,7 +101,7 @@ internal sealed class IsolatedWorker
             var file = _engine.RefreshSource(t);
             source = File.OpenHandle(file.FullPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            _engine.EnsureMarker(t.Target);   // marca de sesión antes de escribir nada
+            _engine.Markers.Ensure(t.Target);   // marca de sesión antes de escribir nada
             writer = FileWriter.Open(t, partial => _engine.NoteLeftover(t, partial));
             _engine.OnStarted(t);
 

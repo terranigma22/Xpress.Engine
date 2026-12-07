@@ -9,7 +9,7 @@ namespace Xpress.Engine.Copy;
 public sealed partial class CopyEngine
 {
     /// <summary>Ticks de reconexión completados (prueba que una sonda colgada no para el bucle).</summary>
-    internal int ReconnectTicks { get; private set; }
+    internal int ReconnectTicks => _reconnect.Ticks;
 
     /// <summary>Transferencias sin terminar.</summary>
     internal int ActiveTransferCount { get { lock (Sync) return _transfers.Count; } }
