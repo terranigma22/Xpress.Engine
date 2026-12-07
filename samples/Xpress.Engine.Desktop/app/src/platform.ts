@@ -4,9 +4,9 @@ export const isMac = navigator.userAgent.includes('Mac');
 export const systemExplorer = isWindows ? 'el Explorador' : 'el Finder';
 export const revealTip = `Abrir en ${systemExplorer}`;
 
-/** Las teclas modificadoras pulsadas ahora. */
-export interface Keys { ctrl: boolean; alt: boolean; shift: boolean; meta: boolean }
-const noKeys: Keys = { ctrl: false, alt: false, shift: false, meta: false };
+/** Las teclas modificadoras pulsadas ahora, y el botón derecho del ratón (arrastrar con él). */
+export interface Keys { ctrl: boolean; alt: boolean; shift: boolean; meta: boolean; right: boolean }
+const noKeys: Keys = { ctrl: false, alt: false, shift: false, meta: false, right: false };
 
 /**
  * Las teclas pulsadas ahora mismo, preguntadas al sistema (comando `modifiers` de la app). Al soltar

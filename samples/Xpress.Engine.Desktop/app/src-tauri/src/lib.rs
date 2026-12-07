@@ -162,7 +162,7 @@ fn remember_window(window: &WebviewWindow) {
 
 // ───────── teclas pulsadas al soltar ─────────
 
-/// Las teclas modificadoras pulsadas ahora mismo, en todo el sistema. Al arrastrar desde el Finder o el
+/// Las teclas modificadoras (y el botón derecho) pulsadas ahora mismo, en todo el sistema. Al arrastrar desde el Finder o el
 /// Explorador la ventana no tiene el foco y la página no recibe las teclas: hay que preguntar al sistema.
 #[derive(Serialize, Clone, Copy, Default)]
 struct Modifiers {
@@ -170,6 +170,8 @@ struct Modifiers {
     alt: bool,
     shift: bool,
     meta: bool,
+    /// Botón derecho del ratón: arrastrar con él (en el Explorador) fuerza «Ficheros», como en el Copier.
+    right: bool,
 }
 
 #[cfg(target_os = "macos")]
@@ -177,15 +179,19 @@ fn read_modifiers() -> Modifiers {
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         fn CGEventSourceFlagsState(state_id: i32) -> u64;
+        fn CGEventSourceButtonState(state_id: i32, button: u32) -> bool;
     }
     const COMBINED_SESSION_STATE: i32 = 0;
-    // SAFETY: función de CoreGraphics sin punteros: solo lee el estado del teclado.
+    const RIGHT_BUTTON: u32 = 1;
+    // SAFETY: funciones de CoreGraphics sin punteros: solo leen el estado del teclado y del ratón.
     let flags = unsafe { CGEventSourceFlagsState(COMBINED_SESSION_STATE) };
+    let right = unsafe { CGEventSourceButtonState(COMBINED_SESSION_STATE, RIGHT_BUTTON) };
     Modifiers {
         shift: flags & 0x0002_0000 != 0,
         ctrl: flags & 0x0004_0000 != 0,
         alt: flags & 0x0008_0000 != 0,
         meta: flags & 0x0010_0000 != 0,
+        right,
     }
 }
 
@@ -202,6 +208,8 @@ fn read_modifiers() -> Modifiers {
         ctrl: down(0x11),
         alt: down(0x12),
         meta: down(0x5B) || down(0x5C),
+        // VK_RBUTTON: el botón derecho lógico (respeta los botones cambiados para zurdos).
+        right: down(0x02),
     }
 }
 

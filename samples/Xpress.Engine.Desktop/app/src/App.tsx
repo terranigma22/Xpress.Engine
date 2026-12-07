@@ -329,12 +329,18 @@ export default function App() {
       elementAt(x, y)?.closest('[data-folder]')?.getAttribute('data-folder') ?? undefined;
     // Las teclas pulsadas, preguntadas al sistema: al arrastrar desde fuera la página no las recibe.
     // Durante el arrastre se pregunta como mucho cada 150 ms (para pintar «quitar» en rojo).
+    // El botón derecho se anota mientras se arrastra: al soltar ya está suelto y no se puede preguntar.
     let lastAsk = 0;
     let removing = false;
+    let rightDrag = false;
     const askKeys = (now: boolean) => {
       if (!now && performance.now() - lastAsk < 150) return;
       lastAsk = performance.now();
-      void modifiersNow().then(k => { removing = removeKey(k); setDrag(d => (d && !!d.remove !== removing ? { ...d, remove: removing } : d)); });
+      void modifiersNow().then(k => {
+        removing = removeKey(k);
+        if (k.right) rightDrag = true;
+        setDrag(d => (d && !!d.remove !== removing ? { ...d, remove: removing } : d));
+      });
     };
     import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
       const off = await getCurrentWebview().onDragDropEvent(async event => {
@@ -345,12 +351,14 @@ export default function App() {
           setDrag(d => (d && d.over === over && d.folder === folder ? d : { over, folder, remove: removing }));
           askKeys(p.type === 'enter');
         }
-        else if (p.type === 'leave') { setDrag(null); removing = false; }
+        else if (p.type === 'leave') { setDrag(null); removing = false; rightDrag = false; }
         else if (p.type === 'drop') {
           setDrag(null);
           removing = false;
           const keys = await modifiersNow();
-          const alt = keys.alt || altRef.current;
+          // Arrastrar con el botón derecho fuerza «Ficheros» en esta tirada (el clic derecho del Copier), como Alt.
+          const alt = keys.alt || altRef.current || keys.right || rightDrag;
+          rightDrag = false;
           // ⌘/Ctrl al soltar: quitar del dispositivo lo que se tira (solo lo que es el mismo fichero), siempre confirmado.
           if (removeKey(keys)) {
             const into = exploreRef.current;
