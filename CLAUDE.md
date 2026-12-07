@@ -127,6 +127,10 @@ bueno.
 - **Identidad:** una transferencia se identifica por su `Id`, nunca por un hash de la ruta.
 - **API pública:** cualquier cambio a la API pública actualiza el "Ejemplo mínimo" de
   `docs/diseno-engine.html` si le afecta.
+- **Escala:** nada bajo `CopyEngine.Sync` crece con el cuadrado de lo que hay en cola. Elegir
+  un fichero, la lista de trabajo y la foto se piden cada poco con decenas de miles en cola: un
+  recorrido por cada fichero dentro de otro recorrido congela la copia y la UI. Las colas van
+  agrupadas por origen (`TransferQueue`); `ListScaleTests` lo vigila (ver `docs/rendimiento.md`).
 - **Rendimiento:** antes de declarar una mejora de rendimiento, se mide con la TUI
   (`--bench`) o con un test. No se acepta "debería ser más rápido".
 

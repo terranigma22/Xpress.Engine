@@ -32,7 +32,8 @@ otra carpeta: es lo que usan los tests del Host y las pruebas con un servidor ap
 | Colas, cancelar y despertar | `Core/CopyEngine.Queue.cs` |
 | Empezar, completar, reintentar o fallar un fichero | `Core/CopyEngine.Lifecycle.cs` |
 | Una tirada completa | `Jobs/CopyJob.cs` |
-| Cómo se lee el origen | `Reading/SharedReader*.cs` (compartido), `Reading/IsolatedWorker.cs` (aislado), `Reading/ReaderRegistry.cs` |
+| Cómo se lee el origen | `Reading/SharedReader*.cs` (compartido), `Reading/IsolatedWorker.cs` (aislado), `Reading/ReaderRegistry.cs`; sus colas, agrupadas por fichero de origen, en `Reading/TransferQueue.cs` |
+| Rendimiento con miles de ficheros | `docs/rendimiento.md`, `ListScaleTests` |
 | Cómo se reparte y se devuelve la RAM | `docs/memoria.md`, `Memory/MemoryManager.cs`, `Memory/RamBudget.cs`, `Memory/BlockPool.cs` |
 | Cómo se escribe sin dejar basura | `Writing/FileWriter.cs` |
 | Desconexión, reconexión y marca de sesión | `Devices/ReconnectMonitor.cs`, `Devices/SessionMarkerService.cs`, `Devices/CopyEngine.Devices.cs` |
