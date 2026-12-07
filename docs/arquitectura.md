@@ -3,6 +3,21 @@
 Este documento explica las piezas del motor (`src/Xpress.Engine.Copy`) y las reglas que no se
 pueden romper. Si vas a tocar contadores, borrados o el explorador, empieza por aquí.
 
+## Proyectos alrededor del motor
+
+El engine no sabe qué es un dispositivo ni tiene interfaz. Lo que todo copiador necesita además
+va en proyectos aparte, para no reescribirlo en cada cliente:
+
+| Proyecto | Para quién | Qué lleva |
+|---|---|---|
+| `src/Xpress.Engine.Devices` | Cualquier app .NET (WPF, Avalonia, la TUI) | `IDeviceProvider` con un proveedor por sistema (`Platforms/`: Windows, macOS, Linux; lo de una sola plataforma vive ahí), `DeviceInfo` (tipo por bus, nunca por tamaño; identidad), `DeviceWatcher` (conexiones y desconexiones), `DeviceAttacher<TDevice>` (auto-enganche: activa lo que aparece, reintenta al volver a enchufar, recrea la carpeta de trabajo borrada) con su `IAttachPolicy<TDevice>` y una `DefaultAttachPolicy`, y `DevicePaths` |
+| `src/Xpress.Engine.Host` | UIs no .NET (Tauri, Electron, web) | `services.AddXpressEngine(o => …)` (opciones: proveedor de dispositivos, `EngineServices`) y `app.MapXpressEngine()`; `Endpoints/` (`/api/…`), `Models/` (DTO), `Services/` (ajustes, dispositivos de la app con nombres y tipo a mano, «Hoy», sesiones guardadas, registro, foto, explorador), `Hosting/` (arranque y cierre del engine, pipe de la shell) |
+| `src/Xpress.Engine.Server` | La app de escritorio | El ejecutable `xpress-engine-server [--port 5199] [--parent pid] [--pipe [nombre]]`: proceso, vigilancia del padre y modo demo (`XPRESS_DEMO_MBPS`) |
+| `samples/Xpress.Engine.Desktop` | — | Solo la UI de Tauri; en desarrollo compila y arranca `src/Xpress.Engine.Server` |
+
+`XPRESS_ENGINE_SETTINGS` apunta los ajustes (y con ellos el diario, el historial y el registro) a
+otra carpeta: es lo que usan los tests del Host y las pruebas con un servidor aparte.
+
 ## Por dónde empezar a leer
 
 | Quiero entender… | Leo |
@@ -166,7 +181,10 @@ historia de la sesión.
 
 - **Verificado con tests automáticos:** el motor (`tests/Xpress.Engine.Copy.Tests`). Cubre las
   reglas de conteo, borrados, recopias, movimientos, diario, explorador, desconexión y rendimiento.
-- **No hay tests automáticos del servidor ni de la interfaz.** El cableado de
-  `samples/Xpress.Engine.Desktop/server` se comprueba compilando y en vivo por HTTP.
+- **Dispositivos y host:** `tests/Xpress.Engine.Devices.Tests` (auto-enganche y vigilancia con un
+  proveedor falso) y `tests/Xpress.Engine.Host.Tests` (el host en Kestrel con ajustes temporales:
+  salud, foto, ajustes y un dispositivo falso que se engancha). La detección real de discos de cada
+  sistema (`Platforms/`) no tiene tests automáticos: necesita discos de verdad.
+- **No hay tests automáticos de la interfaz.**
 - **No verificado en hardware real lento** dentro de la suite: la lentitud se simula con
   `XPRESS_DEMO_MBPS` y `XPRESS_DEMO_READ_MBPS`.

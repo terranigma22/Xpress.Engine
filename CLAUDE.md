@@ -1,9 +1,11 @@
 # Xpress Engine: reglas para agentes
 
 Solución `Xpress.Engine`: los motores de Xpress Suite, limpios y multiplataforma. Hoy tiene el de
-copia (`src/Xpress.Engine.Copy`); después vendrá el del Converter (`Xpress.Engine.Convert`). Las
-muestras (`samples/Xpress.Engine.Desktop`, con su servidor `Xpress.Engine.Server`) son una interfaz
-que podrá servir a los dos motores.
+copia (`src/Xpress.Engine.Copy`); después vendrá el del Converter (`Xpress.Engine.Convert`).
+Alrededor, lo que todo cliente necesita y el engine no hace por principio: dispositivos
+(`Xpress.Engine.Devices`) y el puente HTTP/pipe para interfaces no .NET (`Xpress.Engine.Host`,
+con su ejecutable `xpress-engine-server`). Las muestras (`samples/Xpress.Engine.Desktop`) son una
+interfaz que podrá servir a los dos motores.
 
 ## Motor de copia (`Xpress.Engine.Copy`)
 
@@ -26,8 +28,14 @@ español.
 | Carpeta | Qué es |
 |---|---|
 | `src/Xpress.Engine.Copy` | El engine (`net11.0`), sin dependencias externas: solo BCL |
+| `src/Xpress.Engine.Devices` | Dispositivos para cualquier app .NET: detección (tipo, bus, identidad) por sistema detrás de `IDeviceProvider`, `DeviceWatcher` y el auto-enganche `DeviceAttacher` |
+| `src/Xpress.Engine.Host` | Librería ASP.NET para UIs no .NET: endpoints (`app.MapXpressEngine()`), DTO, ajustes, «Hoy», sesiones guardadas y pipe (`services.AddXpressEngine()`) |
+| `src/Xpress.Engine.Server` | Ejecutable fino `xpress-engine-server` sobre el Host: puerto, proceso padre, pipe y modo demo |
 | `tests/Xpress.Engine.Copy.Tests` | Tests de integración, xunit v3, con carpetas temporales reales |
+| `tests/Xpress.Engine.Devices.Tests` | Auto-enganche y vigilancia con un proveedor falso (sin discos reales) |
+| `tests/Xpress.Engine.Host.Tests` | El host en Kestrel con ajustes temporales y dispositivos falsos |
 | `samples/Xpress.Engine.Copy.Tui` | Copiador de terminal (Spectre.Console) para probar el engine a mano |
+| `samples/Xpress.Engine.Desktop` | Solo la UI de Tauri; arranca `xpress-engine-server` |
 | `docs/` | Diseño y estudio |
 
 Dentro del engine, una carpeta por área (mapa completo en `docs/arquitectura.md`):
@@ -136,6 +144,10 @@ dotnet build Xpress.Engine.slnx
 
 ```bash
 dotnet test tests/Xpress.Engine.Copy.Tests
+```
+
+```bash
+dotnet test tests/Xpress.Engine.Devices.Tests && dotnet test tests/Xpress.Engine.Host.Tests
 ```
 
 ```bash
