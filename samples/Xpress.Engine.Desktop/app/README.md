@@ -1,6 +1,6 @@
 # Xpress Copy — app de escritorio (prueba de concepto)
 
-Tauri v2 + React. La interfaz habla con `xpress-engine-server` (`../server`), un proceso .NET local
+Tauri v2 + React. La interfaz habla con `xpress-engine-server` (`src/Xpress.Engine.Server`, sobre la librería `src/Xpress.Engine.Host`), un proceso .NET local
 (127.0.0.1:5199) que aloja el engine. Tauri lo arranca al abrir la app y lo cierra al salir.
 
 ```bash

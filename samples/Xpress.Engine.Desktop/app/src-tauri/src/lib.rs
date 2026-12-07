@@ -26,7 +26,7 @@ fn server_path() -> PathBuf {
             return next_to_app;
         }
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../server/bin/Debug/net11.0").join(file)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../src/Xpress.Engine.Server/bin/Debug/net11.0").join(file)
 }
 
 fn start_server() -> Option<Child> {

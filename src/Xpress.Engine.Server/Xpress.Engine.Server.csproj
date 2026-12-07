@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>xpress-engine-server</AssemblyName>
+    <RootNamespace>Xpress.Engine.Server</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Con la globalización invariante solo existe la cultura invariante; esto deja crear «es»
+         para pedirle al engine sus textos en español (sus recursos se buscan por nombre). -->
+    <PredefinedCulturesOnly>false</PredefinedCulturesOnly>
+    <!-- GC de estación: el de servidor (el de ASP.NET por defecto) retiene mucha más memoria. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />
+    <ProjectReference Include="../Xpress.Engine.Host/Xpress.Engine.Host.csproj" />
+  </ItemGroup>
+</Project>
