@@ -44,7 +44,7 @@ public sealed class CopyRequestResolver(CopyEngine engine, Settings settings, De
                     ? settings.ExplorerStructureFor(devices.DeviceOf(targets[0].Root)?.Kind, request.Folder)
                     : Structure.Inside(request.Folder!);
             }
-            catch (ArgumentException e) { return e.Message; }
+            catch (ArgumentException e) { return engine.Describe(e); }   // en el idioma del engine, por su código
         }
         var options = new CopyOptions
         {
