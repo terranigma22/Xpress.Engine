@@ -15,7 +15,7 @@ public sealed partial class CopyEngine
         lock (Sync)
         {
             if (job.IsFinished)
-                throw new InvalidOperationException("El trabajo ya terminó: crea uno nuevo.");
+                throw new InvalidOperationException(Texts.Get("JobFinished"));
             if (_shutdown.IsCancellationRequested)
                 throw new ObjectDisposedException(nameof(CopyEngine));
             job.BeginPlan();
@@ -61,16 +61,16 @@ public sealed partial class CopyEngine
     {
         var job = request.Job;
         var files = new List<SourceFile>();
-        var failures = new List<(string Path, string Reason)>();
+        var failures = new List<(string Path, Reason Reason)>();
         var volumes = VolumeResolver.Snapshot();
         string VolumeFor(string path) => volumes.VolumeOf(path);
         foreach (var path in request.Paths)
         {
-            try { files.AddRange(Planner.Expand([path], VolumeFor, FileFilter)); }
+            try { files.AddRange(Planner.Expand([path], VolumeFor, FileFilter, Texts)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 failures.Add((path, e is FileNotFoundException or DirectoryNotFoundException
-                    ? "No existe el origen." : e.Message));
+                    ? Texts.Reason(ReasonCode.SourceMissing) : new Reason(ReasonCode.Other, e.Message)));
             }
         }
         // Clonar lista: cada fichero ya trae su ruta en el destino; se lee solo del original.
@@ -78,7 +78,7 @@ public sealed partial class CopyEngine
         foreach (var (source, relative) in request.Fixed ?? [])
         {
             var info = new FileInfo(source);
-            if (!info.Exists) { failures.Add((source, "No existe el origen.")); continue; }
+            if (!info.Exists) { failures.Add((source, Texts.Reason(ReasonCode.SourceMissing))); continue; }
             var file = new SourceFile(info.FullName, info.Length, info.LastWriteTimeUtc, VolumeFor(info.FullName), null);
             files.Add(file);
             fixedRelative[file] = relative;
@@ -91,7 +91,7 @@ public sealed partial class CopyEngine
         var mode = job.Options.Mode;
         var synced = mode == CopyMode.Copy ? null
             : job.Targets.ToDictionary(t => t, t => failures.Count > 0
-                ? (Work: SyncRefused(t, "No se pudo recorrer todo el origen: no se borra nada."), Done: default)
+                ? (Work: SyncRefused(t, Texts.Reason(ReasonCode.SourceIncomplete)), Done: default)
                 : SyncTarget(t, request.Paths, files, job.Options, VolumeFor));
 
         lock (Sync)
@@ -99,7 +99,7 @@ public sealed partial class CopyEngine
             foreach (var (path, reason) in failures)
             {
                 job.PlanFailures++;
-                _hub.Publish(new ItemFailed(job.Id, path, reason));
+                _hub.Publish(new ItemFailed(job.Id, path, reason.Text) { Code = reason.Code });
             }
 
             foreach (var target in job.Targets)
@@ -111,7 +111,7 @@ public sealed partial class CopyEngine
                     if (work.Refused is { } refused)
                     {
                         job.PlanFailures++;
-                        _hub.Publish(new ItemFailed(job.Id, target.Root, refused));
+                        _hub.Publish(new ItemFailed(job.Id, target.Root, refused.Text) { Code = refused.Code });
                         continue;   // ese destino no se toca
                     }
                     moved = PublishSync(job, target, done);
@@ -132,17 +132,17 @@ public sealed partial class CopyEngine
                     job.Transfers.Add(t);
 
                     if (file.Length == 0 && !Options.CopyEmptyFiles)
-                        Skip(t, Errors.EmptyFile);
+                        Skip(t, ReasonCode.EmptyFile);
                     else if (Planner.PathComparer.Equals(destination, file.FullPath))
-                        Skip(t, "Origen y destino son el mismo fichero.");
+                        Skip(t, ReasonCode.SameFile);
                     else if (_state.ActiveDestinations.ContainsKey(destination))
-                        Skip(t, "Ya está en cola hacia este destino.");
+                        Skip(t, ReasonCode.AlreadyQueued);
                     else if (moved is not null && moved.Contains(destination))
-                        Skip(t, "Movido a su sitio en el destino.");
+                        Skip(t, ReasonCode.MovedInPlace);
                     else if ((job.Options.SkipIdentical || mode != CopyMode.Copy) && Planner.IsIdentical(file, destination, job.Options.IdenticalTolerance))
-                        Skip(t, "Ya está en el destino.");
+                        Skip(t, ReasonCode.AlreadyThere);
                     else if (free is long available && reserved + file.Length > available)
-                        FailForGood(t, "No hay espacio suficiente en el destino.", countAsOpen: false);
+                        FailForGood(t, Texts.Reason(ReasonCode.NotEnoughSpace), countAsOpen: false);
                     else
                     {
                         reserved += file.Length;

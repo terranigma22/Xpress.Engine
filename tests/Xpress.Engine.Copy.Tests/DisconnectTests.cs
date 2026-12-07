@@ -192,7 +192,7 @@ public sealed class DisconnectTests
         await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single() is { FilesDone: 3, FilesFailed: 0 }, "se copia lo que falló");
         Assertions.SameTree(show, Path.Combine(b.Path, "Show"));
         Assertions.NoPartials(b.Path);
-        Assert.Contains(log.Of<FileRequeued>(), r => r.Reason.Contains("vuelve a copiar"));
+        Assert.Contains(log.Of<FileRequeued>(), r => r.Code == ReasonCode.DeviceFailed);
     }
 
     /// <summary>

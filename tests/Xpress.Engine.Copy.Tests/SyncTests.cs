@@ -194,7 +194,7 @@ public sealed class SyncTests
                 .Completion.WaitAsync(Timeout, Ct);
 
             Assert.Equal(1, result.Failed);
-            await log.WaitForAsync(e => e is ItemFailed { Reason: var r } && r.StartsWith("No se pudo borrar"));
+            await log.WaitForAsync(e => e is ItemFailed { Code: ReasonCode.DeleteFailed, Reason: var r } && r.StartsWith("Could not delete"));
             Assert.True(File.Exists(Path.Combine(locked, "x.bin")));
             Assert.False(File.Exists(Path.Combine(dst.Path, "Show", "extra.bin")));   // lo demás sí se hizo
         }

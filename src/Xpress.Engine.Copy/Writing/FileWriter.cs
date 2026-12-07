@@ -52,7 +52,7 @@ internal sealed class FileWriter
         var destination = transfer.DestinationPath;
         // Nunca se crea la raíz del destino: si no existe, el dispositivo no está (desconexión).
         if (!transfer.Target.RootExists)
-            throw new DirectoryNotFoundException($"El destino '{transfer.Target.Root}' no está disponible.");
+            throw new ReasonIOException(ReasonCode.TargetUnavailable, transfer.Target.Root);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var partial = destination + PartialExtension;
         try
@@ -103,7 +103,7 @@ internal sealed class FileWriter
     {
         if (_aligned is null) return FlushEvery > 0 ? WriteAndFlushAsync(data, offset, ct) : RandomAccess.WriteAsync(_handle, data, offset, ct);
         if (offset % Unbuffered.Alignment != 0)
-            throw new InvalidOperationException($"Escritura sin caché en una posición no alineada ({offset}).");
+            throw new InvalidOperationException(Texts.Current.Format("UnalignedWrite", offset));
         return RandomAccess.WriteAsync(_handle, _aligned.Fill(data.Span), offset, ct);
     }
 
@@ -132,8 +132,7 @@ internal sealed class FileWriter
         {
             var length = new FileInfo(_partial).Length;
             if (length != transfer.File.Length)
-                throw new IOException(
-                    $"Tamaño incorrecto tras copiar: {length} bytes de {transfer.File.Length}.");
+                throw new ReasonIOException(ReasonCode.WrongSize, length, transfer.File.Length);
         }
 
         File.SetLastWriteTimeUtc(_partial, transfer.File.LastWriteUtc);

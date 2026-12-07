@@ -52,16 +52,32 @@ public sealed record DeliveredFile(
     DateTime FirstCopiedUtc,
     DateTime LastCopiedUtc,
     int Copies);
-public sealed record FileSkipped(TransferInfo Transfer, string Reason) : CopyEvent;
+public sealed record FileSkipped(TransferInfo Transfer, string Reason) : CopyEvent
+{
+    /// <summary>Código estable de <c>Reason</c> (el texto va en el idioma de <see cref="EngineOptions.Culture"/>).</summary>
+    public ReasonCode Code { get; init; }
+}
 
 /// <summary>Falló un intento y se volverá a copiar el fichero entero.</summary>
-public sealed record FileRetrying(TransferInfo Transfer, int Attempt, string Reason) : CopyEvent;
+public sealed record FileRetrying(TransferInfo Transfer, int Attempt, string Reason) : CopyEvent
+{
+    /// <summary>Código estable de <c>Reason</c> (el texto va en el idioma de <see cref="EngineOptions.Culture"/>).</summary>
+    public ReasonCode Code { get; init; }
+}
 
-public sealed record FileFailed(TransferInfo Transfer, string Reason) : CopyEvent;
+public sealed record FileFailed(TransferInfo Transfer, string Reason) : CopyEvent
+{
+    /// <summary>Código estable de <c>Reason</c> (el texto va en el idioma de <see cref="EngineOptions.Culture"/>).</summary>
+    public ReasonCode Code { get; init; }
+}
 public sealed record FileCancelled(TransferInfo Transfer) : CopyEvent;
 
 /// <summary>Un destino compartido pausado se soltó del fichero en curso; lo copiará entero al continuar.</summary>
-public sealed record FileRequeued(TransferInfo Transfer, string Reason) : CopyEvent;
+public sealed record FileRequeued(TransferInfo Transfer, string Reason) : CopyEvent
+{
+    /// <summary>Código estable de <c>Reason</c> (el texto va en el idioma de <see cref="EngineOptions.Culture"/>).</summary>
+    public ReasonCode Code { get; init; }
+}
 
 /// <summary>Un destino se desconectó. Su sesión sigue viva y espera a que vuelva o se cancele.</summary>
 public sealed record TargetDisconnected(int TargetId, string Root) : CopyEvent;
@@ -85,7 +101,11 @@ public sealed record ReconnectAmbiguous(int NewTargetId, IReadOnlyList<int> Cand
 public sealed record DuplicateIdentity(int NewTargetId, int ExistingTargetId) : CopyEvent;
 
 /// <summary>Una ruta que se tiró al engine no se pudo recorrer (no existe, sin permisos...).</summary>
-public sealed record ItemFailed(long JobId, string Path, string Reason) : CopyEvent;
+public sealed record ItemFailed(long JobId, string Path, string Reason) : CopyEvent
+{
+    /// <summary>Código estable de <c>Reason</c> (el texto va en el idioma de <see cref="EngineOptions.Culture"/>).</summary>
+    public ReasonCode Code { get; init; }
+}
 
 /// <summary>Se borró del destino un fichero que no estaba en lo tirado (Diferencias, Espejo, Sincronización).</summary>
 /// <param name="JobId">El trabajo.</param>

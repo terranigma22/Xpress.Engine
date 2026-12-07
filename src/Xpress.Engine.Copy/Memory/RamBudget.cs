@@ -22,7 +22,7 @@ internal sealed class RamBudget(long capacity, long chunk)
     public async ValueTask RentAsync(long bytes, CancellationToken ct)
     {
         if (bytes > Capacity)
-            throw new ArgumentOutOfRangeException(nameof(bytes), $"Se piden {bytes} bytes y el presupuesto es de {Capacity}.");
+            throw new ArgumentOutOfRangeException(nameof(bytes), Texts.Current.Format("RamBudgetExceeded", bytes, Capacity));
 
         Waiter waiter;
         LinkedListNode<Waiter> node;

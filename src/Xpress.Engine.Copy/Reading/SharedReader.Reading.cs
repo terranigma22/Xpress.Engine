@@ -30,7 +30,7 @@ internal sealed partial class SharedReader
                 // Del ayudante: su copia del fichero, que debe medir lo mismo. El disco del lector no se toca.
                 var original = batch[0].File;
                 file = Planner.Refresh(original with { FullPath = helper.Map(original.FullPath) ?? throw new FileNotFoundException(original.FullPath) });
-                if (file.Length != original.Length) throw new IOException(Errors.SourceChanged);
+                if (file.Length != original.Length) throw new ReasonIOException(ReasonCode.SourceChanged);
             }
             _engine.Io.OnRead(file.FullPath);
             source = File.OpenHandle(file.FullPath, FileMode.Open, FileAccess.Read,
@@ -42,7 +42,7 @@ internal sealed partial class SharedReader
             {
                 // El ayudante ya no lo tiene (o es distinto): lo lee el lector, sin gastar un intento.
                 lock (_engine.Sync) helper.Has[batch[0].File.FullPath] = null;
-                foreach (var t in batch) _engine.Requeue(t, "El ayudante no lo tiene igual: lo lee el lector.");
+                foreach (var t in batch) _engine.Requeue(t, ReasonCode.HelperMismatch);
                 return;
             }
             foreach (var t in batch) _engine.OnAttemptFailed(t, e);

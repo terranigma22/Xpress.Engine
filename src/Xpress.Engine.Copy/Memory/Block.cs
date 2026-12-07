@@ -37,7 +37,7 @@ internal sealed class Block
         {
             var read = await RandomAccess.ReadAsync(source, buffer.AsMemory(0, size), offset, ct).ConfigureAwait(false);
             if (read <= 0)
-                throw new IOException("El origen es más corto de lo esperado: ¿cambió durante la copia?");
+                throw new ReasonIOException(ReasonCode.SourceTruncated);
             return new Block(buffer, read, offset, budget, buffer.Length);
         }
         catch
@@ -65,7 +65,7 @@ internal sealed class Block
         }
         else if (left < 0)
         {
-            throw new InvalidOperationException("Un bloque se liberó más veces de las debidas.");
+            throw new InvalidOperationException(Texts.Current.Get("BlockOverReleased"));
         }
     }
 }

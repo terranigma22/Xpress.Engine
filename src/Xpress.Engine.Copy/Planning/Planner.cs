@@ -17,7 +17,7 @@ internal static class Planner
     /// Recorre lo tirado. Cada fichero guarda de dónde viene (volumen y carpeta tirada); la ruta en
     /// cada destino la decide después su estructura (<see cref="StructureResolver"/>).
     /// </summary>
-    public static List<SourceFile> Expand(IEnumerable<string> items, Func<string, string> volumeOf, IFileFilter filter)
+    public static List<SourceFile> Expand(IEnumerable<string> items, Func<string, string> volumeOf, IFileFilter filter, Texts texts)
     {
         var files = new List<SourceFile>();
         foreach (var item in items)
@@ -36,7 +36,7 @@ internal static class Planner
             }
             else
             {
-                throw new FileNotFoundException($"No existe el origen '{item}'.", item);
+                throw new FileNotFoundException(texts.Format("SourceNotFound", item), item);
             }
         }
         return files;
@@ -55,7 +55,7 @@ internal static class Planner
     public static SourceFile Refresh(SourceFile file)
     {
         var info = new FileInfo(file.FullPath);
-        if (!info.Exists) throw new FileNotFoundException($"El origen ya no existe: '{file.FullPath}'.", file.FullPath);
+        if (!info.Exists) throw new ReasonIOException(ReasonCode.SourceGone, file.FullPath);
         return file with { Length = info.Length, LastWriteUtc = info.LastWriteTimeUtc };
     }
 
@@ -64,7 +64,7 @@ internal static class Planner
     {
         var info = new FileInfo(file.FullPath);
         if (!info.Exists || info.Length != file.Length || info.LastWriteTimeUtc != file.LastWriteUtc)
-            throw new IOException(Errors.SourceChanged);
+            throw new ReasonIOException(ReasonCode.SourceChanged);
     }
 
     /// <summary>Rutas comparadas sin distinguir mayúsculas: FAT y exFAT tampoco las distinguen.</summary>

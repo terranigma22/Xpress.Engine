@@ -7,10 +7,10 @@ internal sealed partial class ExplorerService
 {
     public string CreateFolder(Target target, string folder, string name)
     {
-        EnsureConnected(target);
-        var dir = Resolve(target, folder, allowRoot: true);
-        var full = Path.Combine(dir, ValidName(name));
-        if (Directory.Exists(full) || File.Exists(full)) throw new IOException($"Ya existe «{name.Trim()}».");
+        EnsureConnected(target, texts);
+        var dir = Resolve(target, folder, allowRoot: true, texts);
+        var full = Path.Combine(dir, ValidName(name, texts));
+        if (Directory.Exists(full) || File.Exists(full)) throw new IOException(texts.Format("AlreadyExists", name.Trim()));
         Directory.CreateDirectory(full);
         var created = Path.GetRelativePath(Path.GetFullPath(target.Root), full);
         IndexFor(target)?.FolderCreated(created);
@@ -19,14 +19,14 @@ internal sealed partial class ExplorerService
 
     public string Rename(Target target, string path, string newName)
     {
-        EnsureConnected(target);
-        var full = Resolve(target, path, allowRoot: false);
-        var to = Path.Combine(Path.GetDirectoryName(full)!, ValidName(newName));
+        EnsureConnected(target, texts);
+        var full = Resolve(target, path, allowRoot: false, texts);
+        var to = Path.Combine(Path.GetDirectoryName(full)!, ValidName(newName, texts));
         ThrowIfBusy(target, full);
         var isFolder = Directory.Exists(full);
-        if (!isFolder && !File.Exists(full)) throw new FileNotFoundException("Ya no existe.");
+        if (!isFolder && !File.Exists(full)) throw new FileNotFoundException(texts.Reason(ReasonCode.NoLongerExists).Text);
         var onlyCase = Planner.PathComparer.Equals(full, to);
-        if (!onlyCase && (Directory.Exists(to) || File.Exists(to))) throw new IOException($"Ya existe «{newName.Trim()}».");
+        if (!onlyCase && (Directory.Exists(to) || File.Exists(to))) throw new IOException(texts.Format("AlreadyExists", newName.Trim()));
 
         var root = Path.GetFullPath(target.Root);
         var oldRel = Path.GetRelativePath(root, full);
@@ -49,9 +49,9 @@ internal sealed partial class ExplorerService
 
     public DeleteResult Delete(Target target, IEnumerable<string> paths, IProgress<DeleteProgress>? progress = null)
     {
-        EnsureConnected(target);
+        EnsureConnected(target, texts);
         var root = Path.GetFullPath(target.Root);
-        var items = paths.Select(p => Resolve(target, p, allowRoot: false)).Distinct(Planner.PathComparer).ToList();
+        var items = paths.Select(p => Resolve(target, p, allowRoot: false, texts)).Distinct(Planner.PathComparer).ToList();
         return host.WhileDeleting(target, items, () => DeleteCore(target, root, items, progress));
     }
 
@@ -92,7 +92,7 @@ internal sealed partial class ExplorerService
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                failed.Add((Path.GetRelativePath(root, file), $"No se pudo borrar: {e.Message}"));
+                failed.Add((Path.GetRelativePath(root, file), texts.Reason(ReasonCode.DeleteFailed, e.Message).Text));
             }
             progress?.Report(new DeleteProgress(++done, total, freed));
         }
@@ -107,13 +107,13 @@ internal sealed partial class ExplorerService
                 try { Directory.Delete(full, recursive: true); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    failed.Add((Path.GetRelativePath(root, full), $"No se pudo borrar: {e.Message}"));
+                    failed.Add((Path.GetRelativePath(root, full), texts.Reason(ReasonCode.DeleteFailed, e.Message).Text));
                 }
             }
             else if (File.Exists(full)) DeleteFile(full);
             else
             {
-                failed.Add((Path.GetRelativePath(root, full), "Ya no existe."));
+                failed.Add((Path.GetRelativePath(root, full), texts.Reason(ReasonCode.NoLongerExists).Text));
                 progress?.Report(new DeleteProgress(++done, total, freed));
             }
         }
@@ -137,11 +137,11 @@ internal sealed partial class ExplorerService
     {
         ArgumentNullException.ThrowIfNull(plan);
         if (plan.TargetId != target.Id || !Planner.PathComparer.Equals(Path.GetFullPath(plan.Root), Path.GetFullPath(target.Root)))
-            throw new ArgumentException("El plan es de otro destino.", nameof(plan));
+            throw new ArgumentException(texts.Get("PlanOtherTarget"), nameof(plan));
         if (plan.Refused is not null) throw new InvalidOperationException(plan.Refused);
-        EnsureConnected(target);
+        EnsureConnected(target, texts);
         var root = Path.GetFullPath(target.Root);
-        var items = plan.Remove.Select(f => Resolve(target, f.Path, allowRoot: false)).Distinct(Planner.PathComparer).ToList();
+        var items = plan.Remove.Select(f => Resolve(target, f.Path, allowRoot: false, texts)).Distinct(Planner.PathComparer).ToList();
         return host.WhileDeleting(target, items, () =>
         {
             var result = DeleteCore(target, root, items, progress);
@@ -161,7 +161,7 @@ internal sealed partial class ExplorerService
         foreach (var relative in folders)
         {
             string full;
-            try { full = Resolve(target, relative, allowRoot: false); }
+            try { full = Resolve(target, relative, allowRoot: false, texts); }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException) { continue; }   // no es una carpeta que se pueda tocar
             if (!Directory.Exists(full)) continue;
             if (host.IsBusy(target, full)) continue;
@@ -192,6 +192,6 @@ internal sealed partial class ExplorerService
     /// <summary>Se niega si hay trabajo vivo en esa ruta (o dentro, si es carpeta).</summary>
     private void ThrowIfBusy(Target target, string full)
     {
-        if (host.IsBusy(target, full)) throw new InvalidOperationException($"Se está copiando «{Path.GetFileName(full)}»: cancélalo antes.");
+        if (host.IsBusy(target, full)) throw new InvalidOperationException(texts.Format("BeingCopied", Path.GetFileName(full)));
     }
 }

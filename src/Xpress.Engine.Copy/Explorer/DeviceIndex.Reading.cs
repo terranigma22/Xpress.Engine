@@ -82,7 +82,7 @@ internal sealed partial class DeviceIndex
             if (Present()) lock (_sync) if (!Expected(rel)) FilesUnder(rel, lost);
             Forget(rel);
             Report(lost);
-            throw new DirectoryNotFoundException("La carpeta ya no existe.");
+            throw new DirectoryNotFoundException(_texts.Get("FolderGone"));
         }
         var entries = ReadDisk(full);
         bool changed;

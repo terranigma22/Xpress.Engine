@@ -54,7 +54,7 @@ internal sealed partial class SharedReader
             while (lane.Channel.Reader.TryRead(out var block)) Release(lane, block);
             if (lane.Writer is { } writer) _engine.NoteLeftover(t, writer, writer.Abort());
 
-            if (lane.IsDetached) _engine.Requeue(t, "Destino pausado: se copiará entero al continuar.");
+            if (lane.IsDetached) _engine.Requeue(t, ReasonCode.TargetPaused);
             else if (t.IsCancelled || lane.EngineToken.IsCancellationRequested) _engine.OnCancelled(t);
             else _engine.OnAttemptFailed(t, lane.Failure ?? e);
         }

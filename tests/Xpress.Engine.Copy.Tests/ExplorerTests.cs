@@ -59,7 +59,7 @@ public sealed class ExplorerTests
 
         // Lo que espera turno no se borra ni se renombra.
         var refused = Assert.Throws<InvalidOperationException>(() => target.Delete(["Show"]));
-        Assert.Contains("cancélalo", refused.Message);
+        Assert.Contains("cancel it first", refused.Message);   // por defecto, en inglés
         Assert.Throws<InvalidOperationException>(() => target.Rename("Show", "Otro"));
 
         target.Resume();

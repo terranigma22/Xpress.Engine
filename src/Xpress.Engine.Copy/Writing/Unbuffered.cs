@@ -28,7 +28,7 @@ internal static partial class Unbuffered
         if (OperatingSystem.IsLinux())
         {
             var fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | ODirect, 0b110_100_100);   // 0644
-            if (fd < 0) throw new IOException($"No se pudo abrir sin caché '{path}' (errno {Marshal.GetLastPInvokeError()}).");
+            if (fd < 0) throw new ReasonIOException(ReasonCode.UnbufferedOpenFailed, path, Marshal.GetLastPInvokeError());
             return WithLength(new SafeFileHandle(fd, ownsHandle: true), RoundUp(length));
         }
 
@@ -38,7 +38,7 @@ internal static partial class Unbuffered
         if (OperatingSystem.IsMacOS() && fcntl((int)handle.DangerousGetHandle(), FNoCache, 1) < 0)
         {
             handle.Dispose();
-            throw new IOException($"No se pudo desactivar la caché en '{path}' (errno {Marshal.GetLastPInvokeError()}).");
+            throw new ReasonIOException(ReasonCode.UnbufferedSetupFailed, path, Marshal.GetLastPInvokeError());
         }
         return handle;
     }

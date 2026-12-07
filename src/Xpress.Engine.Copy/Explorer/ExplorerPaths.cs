@@ -17,26 +17,26 @@ internal static class ExplorerPaths
     };
 
     /// <summary>Lanza si el dispositivo no está.</summary>
-    public static void EnsureConnected(Target target)
+    public static void EnsureConnected(Target target, Texts texts)
     {
-        if (!target.IsConnected || !target.RootExists) throw new InvalidOperationException("El dispositivo no está conectado.");
+        if (!target.IsConnected || !target.RootExists) throw new InvalidOperationException(texts.Get("DeviceNotConnected"));
     }
 
     /// <summary>
     /// Ruta completa de una ruta dentro del destino. Rechaza rutas absolutas, «..» y todo lo que
     /// salga del dispositivo; sin <paramref name="allowRoot"/>, también la raíz.
     /// </summary>
-    public static string Resolve(Target target, string? relative, bool allowRoot)
+    public static string Resolve(Target target, string? relative, bool allowRoot, Texts texts)
     {
         relative ??= "";
-        if (Path.IsPathRooted(relative)) throw new ArgumentException("La ruta debe ser dentro del dispositivo.");
+        if (Path.IsPathRooted(relative)) throw new ArgumentException(texts.Get("PathOutsideDevice"));
         var parts = relative.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Any(p => p is "." or "..")) throw new ArgumentException("Ruta no válida.");
+        if (parts.Any(p => p is "." or "..")) throw new ArgumentException(texts.Get("InvalidPath"));
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(target.Root));
         var full = Path.GetFullPath(Path.Combine([root, .. parts]));
         if (Planner.PathComparer.Equals(Path.TrimEndingDirectorySeparator(full), root))
-            return allowRoot ? root : throw new InvalidOperationException("La raíz del dispositivo no se toca.");
-        if (!full.StartsWith(WithSeparator(root), PathCase)) throw new ArgumentException("La ruta debe ser dentro del dispositivo.");
+            return allowRoot ? root : throw new InvalidOperationException(texts.Get("RootUntouchable"));
+        if (!full.StartsWith(WithSeparator(root), PathCase)) throw new ArgumentException(texts.Get("PathOutsideDevice"));
         return full;
     }
 
@@ -49,12 +49,12 @@ internal static class ExplorerPaths
         Path.GetRelativePath(root, dir) is "." ? "" : Path.GetRelativePath(root, dir);
 
     /// <summary>Un nombre de fichero o carpeta válido, sin separadores ni «..».</summary>
-    public static string ValidName(string? name)
+    public static string ValidName(string? name, Texts texts)
     {
         name = name?.Trim() ?? "";
-        if (name.Length == 0) throw new ArgumentException("Falta el nombre.");
+        if (name.Length == 0) throw new ArgumentException(texts.Get("NameMissing"));
         if (name is "." or ".." || name.IndexOfAny(['/', '\\']) >= 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            throw new ArgumentException($"Nombre no válido: «{name}».");
+            throw new ArgumentException(texts.Format("InvalidName", name));
         return name;
     }
 }

@@ -41,7 +41,8 @@ public sealed partial class CopyEngine
             _state.ActiveDestinations[t.DestinationPath] = t;
             Enqueue(t);
             _journal.MarkDirty();
-            _hub.Publish(new FileRequeued(t.Info, all ? "Copiar ficheros con errores." : "Falló con el dispositivo: se vuelve a copiar."));
+            var why = Texts.Reason(all ? ReasonCode.RetryFailed : ReasonCode.DeviceFailed);
+            _hub.Publish(new FileRequeued(t.Info, why.Text) { Code = why.Code });
         }
     }
 
@@ -124,7 +125,7 @@ public sealed partial class CopyEngine
     internal void ReconnectManually(Target target, string? newRoot)
     {
         var full = newRoot is null ? target.Root : NormalizeRoot(newRoot);
-        if (!Directory.Exists(full)) throw new DirectoryNotFoundException($"No existe '{full}'.");
+        if (!Directory.Exists(full)) throw new DirectoryNotFoundException(Texts.Format("FolderNotFound", full));
         lock (Sync)
         {
             if (target.IsConnected) return;
@@ -133,7 +134,7 @@ public sealed partial class CopyEngine
             if (other is not null)
             {
                 if (other.Work.Deliveries.FilesTotal + other.Work.FilesSkipped + other.Work.FilesFailed > 0 || other.Work.Running.Count > 0)
-                    throw new InvalidOperationException($"En '{full}' ya hay otro destino con trabajo.");
+                    throw new InvalidOperationException(Texts.Format("OtherTargetBusy", full));
                 _state.Targets.Remove(other);
                 other.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene
             }

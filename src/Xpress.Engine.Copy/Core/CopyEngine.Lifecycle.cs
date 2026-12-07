@@ -105,7 +105,7 @@ public sealed partial class CopyEngine
     }
 
     /// <summary>Un destino compartido pausado se soltó: vuelve a la cola y se copiará entero.</summary>
-    internal void Requeue(Transfer t, string reason)
+    internal void Requeue(Transfer t, ReasonCode reason)
     {
         lock (Sync)
         {
@@ -114,7 +114,8 @@ public sealed partial class CopyEngine
             LeaveRunning(t);
             t.State = TransferState.Pending;
             Enqueue(t);
-            _hub.Publish(new FileRequeued(t.Info, reason));
+            var why = Texts.Reason(reason);
+            _hub.Publish(new FileRequeued(t.Info, why.Text) { Code = why.Code });
         }
         Kick();
     }
@@ -129,7 +130,7 @@ public sealed partial class CopyEngine
     internal void OnAttemptFailed(Transfer t, Exception error)
     {
         var gone = !t.Target.IsConnected || !t.Target.RootExists;
-        var permanent = Errors.Permanent(error);
+        var permanent = Errors.Permanent(error) is { } code ? Texts.Reason(code) : (Reason?)null;
         lock (Sync)
         {
             if (t.IsTerminal) return;
@@ -143,7 +144,7 @@ public sealed partial class CopyEngine
             else if (permanent is not null)
             {
                 Count(t, -1);
-                FailForGood(t, permanent, countAsOpen: true);
+                FailForGood(t, permanent.Value, countAsOpen: true);
             }
             else
             {
@@ -161,7 +162,8 @@ public sealed partial class CopyEngine
         MarkDisconnected(t.Target);
         t.State = TransferState.Pending;
         Enqueue(t);
-        _hub.Publish(new FileRequeued(t.Info, "Dispositivo desconectado: se copiará entero al volver."));
+        var why = Texts.Reason(ReasonCode.TargetDisconnected);
+        _hub.Publish(new FileRequeued(t.Info, why.Text) { Code = why.Code });
     }
 
 
@@ -199,7 +201,8 @@ public sealed partial class CopyEngine
                 if (!t.Target.IsConnected) { WaitForDevice(t); }
                 else if (++t.Attempts <= t.Job.Options.Retries)
                 {
-                    _hub.Publish(new FileRetrying(t.Info, t.Attempts, error.Message));
+                    var why = Texts.Reason(error);
+                    _hub.Publish(new FileRetrying(t.Info, t.Attempts, why.Text) { Code = why.Code });
                     // La espera del reintento cuenta desde aquí: la comprobación del dispositivo va antes.
                     if (delay <= TimeSpan.Zero) Enqueue(t);
                     else _background.Track(RequeueAfterAsync(t, delay));
@@ -208,7 +211,7 @@ public sealed partial class CopyEngine
                 {
                     Count(t, -1);
                     t.Transient = true;
-                    FailForGood(t, error.Message, countAsOpen: true);
+                    FailForGood(t, Texts.Reason(error), countAsOpen: true);
                 }
             }
             Kick();
@@ -301,15 +304,17 @@ public sealed partial class CopyEngine
     private static void ForgetFailed(Transfer t) =>
         t.Target.Work.Failed.RemoveAll(f => f != t && Planner.PathComparer.Equals(f.DestinationPath, t.DestinationPath));
 
-    private void Skip(Transfer t, string reason)
+    private void Skip(Transfer t, ReasonCode code)
     {
         t.State = TransferState.Skipped;
         t.Target.Work.FilesSkipped++;
-        _hub.Publish(new FileSkipped(t.Info, reason));
+        var why = Texts.Reason(code);
+        _hub.Publish(new FileSkipped(t.Info, why.Text) { Code = why.Code });
     }
 
-    private void FailForGood(Transfer t, string reason, bool countAsOpen)
+    private void FailForGood(Transfer t, Reason why, bool countAsOpen)
     {
+        var reason = why.Text;
         t.State = TransferState.Failed;
         t.FailReason = reason;
         t.Target.Work.FilesFailed++;
@@ -319,7 +324,7 @@ public sealed partial class CopyEngine
         Forget(t);
         _journal.MarkDirty();
         _history.File(t, HistoryEvent.Failed, reason);
-        _hub.Publish(new FileFailed(t.Info, reason));
+        _hub.Publish(new FileFailed(t.Info, reason) { Code = why.Code });
         t.Job.TryFinish(_hub);
         if (!t.Target.Work.HasOpenWork) _markers.ReleaseLater(t.Target);
     }

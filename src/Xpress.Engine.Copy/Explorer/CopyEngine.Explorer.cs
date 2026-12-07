@@ -73,7 +73,7 @@ public sealed partial class CopyEngine : IExplorerHost
         lock (Sync)
         {
             foreach (var full in items)
-                if (IsBusy(target, full)) throw new InvalidOperationException($"Se está copiando «{Path.GetFileName(full)}»: cancélalo antes.");
+                if (IsBusy(target, full)) throw new InvalidOperationException(Texts.Format("BeingCopied", Path.GetFileName(full)));
             target.Work.DeletesRunning++;
             target.Work.DeletesDone ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }

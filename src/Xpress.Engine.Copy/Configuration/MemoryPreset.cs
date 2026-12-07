@@ -117,13 +117,17 @@ public static class MemoryPresets
         _ => "advanced",
     };
 
-    /// <summary>Nombre legible del preset.</summary>
-    public static string Label(MemoryPreset preset) => preset switch
-    {
-        MemoryPreset.Basic => "Básico",
-        MemoryPreset.Balanced => "Intermedio",
-        _ => "Avanzado",
-    };
+    /// <summary>Nombre legible del preset, en <see cref="System.Globalization.CultureInfo.CurrentUICulture"/>.</summary>
+    public static string Label(MemoryPreset preset) => Label(preset, null);
+
+    /// <summary>Nombre legible del preset en un idioma (null: <see cref="System.Globalization.CultureInfo.CurrentUICulture"/>).</summary>
+    public static string Label(MemoryPreset preset, System.Globalization.CultureInfo? culture) =>
+        (culture is null ? Internal.Texts.Current : new Internal.Texts(culture)).Get(preset switch
+        {
+            MemoryPreset.Basic => "Preset_Basic",
+            MemoryPreset.Balanced => "Preset_Balanced",
+            _ => "Preset_Advanced",
+        });
 
     /// <summary>Lee un nombre de preset. Desconocido o vacío ⇒ Básico, el valor por defecto.</summary>
     public static MemoryPreset Parse(string? name) => TryParse(name, out var preset) ? preset : MemoryPreset.Basic;

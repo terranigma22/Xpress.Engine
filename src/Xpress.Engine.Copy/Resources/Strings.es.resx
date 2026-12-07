@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Textos del engine. Español. Generado una vez y mantenido a mano: cada clave existe en los dos ficheros
+     con los mismos marcadores {n} (lo comprueba LocalizationTests). -->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Reason_Other" xml:space="preserve"><value>{0}</value></data>
+  <data name="Reason_SourceMissing" xml:space="preserve"><value>No existe el origen.</value></data>
+  <data name="Reason_SourceChanged" xml:space="preserve"><value>El origen cambió durante la copia.</value></data>
+  <data name="Reason_SourceTruncated" xml:space="preserve"><value>El origen es más corto de lo esperado: ¿cambió durante la copia?</value></data>
+  <data name="Reason_SourceGone" xml:space="preserve"><value>El origen ya no existe: '{0}'.</value></data>
+  <data name="Reason_EmptyFile" xml:space="preserve"><value>Fichero vacío (0 bytes): no se copia.</value></data>
+  <data name="Reason_SameFile" xml:space="preserve"><value>Origen y destino son el mismo fichero.</value></data>
+  <data name="Reason_AlreadyQueued" xml:space="preserve"><value>Ya está en cola hacia este destino.</value></data>
+  <data name="Reason_MovedInPlace" xml:space="preserve"><value>Movido a su sitio en el destino.</value></data>
+  <data name="Reason_AlreadyThere" xml:space="preserve"><value>Ya está en el destino.</value></data>
+  <data name="Reason_NotEnoughSpace" xml:space="preserve"><value>No hay espacio suficiente en el destino.</value></data>
+  <data name="Reason_DiskFull" xml:space="preserve"><value>No hay espacio en el destino.</value></data>
+  <data name="Reason_FileTooLarge" xml:space="preserve"><value>El fichero es demasiado grande para el sistema de ficheros del destino.</value></data>
+  <data name="Reason_PathTooLong" xml:space="preserve"><value>La ruta es demasiado larga para el destino.</value></data>
+  <data name="Reason_InvalidName" xml:space="preserve"><value>El nombre del fichero no es válido en el destino.</value></data>
+  <data name="Reason_TargetPaused" xml:space="preserve"><value>Destino pausado: se copiará entero al continuar.</value></data>
+  <data name="Reason_HelperMismatch" xml:space="preserve"><value>El ayudante no lo tiene igual: lo lee el lector.</value></data>
+  <data name="Reason_TargetDisconnected" xml:space="preserve"><value>Dispositivo desconectado: se copiará entero al volver.</value></data>
+  <data name="Reason_RetryFailed" xml:space="preserve"><value>Copiar ficheros con errores.</value></data>
+  <data name="Reason_DeviceFailed" xml:space="preserve"><value>Falló con el dispositivo: se vuelve a copiar.</value></data>
+  <data name="Reason_TargetUnavailable" xml:space="preserve"><value>El destino '{0}' no está disponible.</value></data>
+  <data name="Reason_WrongSize" xml:space="preserve"><value>Tamaño incorrecto tras copiar: {0} bytes de {1}.</value></data>
+  <data name="Reason_FlushFailed" xml:space="preserve"><value>No se pudo volcar el fichero al dispositivo (errno {0}).</value></data>
+  <data name="Reason_UnbufferedOpenFailed" xml:space="preserve"><value>No se pudo abrir sin caché '{0}' (errno {1}).</value></data>
+  <data name="Reason_UnbufferedSetupFailed" xml:space="preserve"><value>No se pudo desactivar la caché en '{0}' (errno {1}).</value></data>
+  <data name="Reason_SourceIncomplete" xml:space="preserve"><value>No se pudo recorrer todo el origen: no se borra nada.</value></data>
+  <data name="Reason_TargetNotConnected" xml:space="preserve"><value>El destino no está conectado.</value></data>
+  <data name="Reason_TargetUnreadable" xml:space="preserve"><value>No se pudo leer el destino: {0}</value></data>
+  <data name="Reason_RootScope" xml:space="preserve"><value>El alcance sería la raíz del dispositivo: no se borra nada fuera de una carpeta.</value></data>
+  <data name="Reason_MoveFailed" xml:space="preserve"><value>No se pudo mover: {0}</value></data>
+  <data name="Reason_DeleteFailed" xml:space="preserve"><value>No se pudo borrar: {0}</value></data>
+  <data name="Reason_NoLongerExists" xml:space="preserve"><value>Ya no existe.</value></data>
+  <data name="TelemetryIntervalPositive" xml:space="preserve"><value>TelemetryInterval debe ser positivo.</value></data>
+  <data name="SharedRamPositive" xml:space="preserve"><value>SharedRam debe ser mayor que 0.</value></data>
+  <data name="SharedChunkOutOfRange" xml:space="preserve"><value>SharedChunk está fuera de rango.</value></data>
+  <data name="SharedChunkTooBig" xml:space="preserve"><value>El trozo compartido ({0} bytes) no cabe en SharedRam ({1} bytes).</value></data>
+  <data name="ProcessRamPositive" xml:space="preserve"><value>ProcessRam debe ser positivo.</value></data>
+  <data name="ExtraRamNegative" xml:space="preserve"><value>ExtraRam no puede ser negativo.</value></data>
+  <data name="KeepFreeRamNegative" xml:space="preserve"><value>KeepFreeRam no puede ser negativo.</value></data>
+  <data name="NeedTarget" xml:space="preserve"><value>Hace falta al menos un destino.</value></data>
+  <data name="TargetsNotRegistered" xml:space="preserve"><value>Todos los destinos deben estar registrados en este engine.</value></data>
+  <data name="RetriesNegative" xml:space="preserve"><value>Retries no puede ser negativo.</value></data>
+  <data name="RetryDelaysNegative" xml:space="preserve"><value>RetryDelays no puede tener valores negativos.</value></data>
+  <data name="CloneSourceIsTarget" xml:space="preserve"><value>El origen del clon no puede ser también destino.</value></data>
+  <data name="CloneOnlyCopy" xml:space="preserve"><value>Clonar solo copia: el modo debe ser Copy.</value></data>
+  <data name="CloneSourceNotRegistered" xml:space="preserve"><value>El origen debe estar registrado en este engine.</value></data>
+  <data name="CloneSourceEmpty" xml:space="preserve"><value>El origen no tiene ficheros que clonar.</value></data>
+  <data name="JobFinished" xml:space="preserve"><value>El trabajo ya terminó: crea uno nuevo.</value></data>
+  <data name="SourceNotFound" xml:space="preserve"><value>No existe el origen '{0}'.</value></data>
+  <data name="CustomFolderNeedsName" xml:space="preserve"><value>La carpeta personalizada necesita un nombre.</value></data>
+  <data name="InvalidFolderName" xml:space="preserve"><value>Nombre de carpeta no válido: '{0}'.</value></data>
+  <data name="TargetNotFound" xml:space="preserve"><value>No existe el destino '{0}'.</value></data>
+  <data name="TargetOtherConfig" xml:space="preserve"><value>El destino '{0}' ya existe con otra configuración.</value></data>
+  <data name="UnbufferedChunkAlignment" xml:space="preserve"><value>WriteMode.Unbuffered: el trozo ({0} bytes) tiene que ser múltiplo de {1}.</value></data>
+  <data name="SharedMaxRamPositive" xml:space="preserve"><value>Read.Shared: MaxRam debe ser mayor que 0.</value></data>
+  <data name="IsolatedChunkOutOfRange" xml:space="preserve"><value>Read.Isolated: el trozo está fuera de rango.</value></data>
+  <data name="IsolatedChunkTooBig" xml:space="preserve"><value>Read.Isolated: el trozo no cabe en su MaxRam.</value></data>
+  <data name="ReadRequired" xml:space="preserve"><value>TargetConfig.Read es obligatorio.</value></data>
+  <data name="FolderNotFound" xml:space="preserve"><value>No existe '{0}'.</value></data>
+  <data name="OtherTargetBusy" xml:space="preserve"><value>En '{0}' ya hay otro destino con trabajo.</value></data>
+  <data name="DeviceNotConnected" xml:space="preserve"><value>El dispositivo no está conectado.</value></data>
+  <data name="PathOutsideDevice" xml:space="preserve"><value>La ruta debe ser dentro del dispositivo.</value></data>
+  <data name="InvalidPath" xml:space="preserve"><value>Ruta no válida.</value></data>
+  <data name="RootUntouchable" xml:space="preserve"><value>La raíz del dispositivo no se toca.</value></data>
+  <data name="NameMissing" xml:space="preserve"><value>Falta el nombre.</value></data>
+  <data name="InvalidName" xml:space="preserve"><value>Nombre no válido: «{0}».</value></data>
+  <data name="FolderGone" xml:space="preserve"><value>La carpeta ya no existe.</value></data>
+  <data name="AlreadyExists" xml:space="preserve"><value>Ya existe «{0}».</value></data>
+  <data name="PlanOtherTarget" xml:space="preserve"><value>El plan es de otro destino.</value></data>
+  <data name="BeingCopied" xml:space="preserve"><value>Se está copiando «{0}»: cancélalo antes.</value></data>
+  <data name="SearchMissing" xml:space="preserve"><value>Falta qué buscar.</value></data>
+  <data name="ReaderFolderMissing" xml:space="preserve"><value>La carpeta del nuevo lector no existe.</value></data>
+  <data name="ReaderSameDisk" xml:space="preserve"><value>El nuevo lector está en el mismo disco.</value></data>
+  <data name="ReaderNothingPending" xml:space="preserve"><value>Este lector no tiene nada pendiente.</value></data>
+  <data name="ReaderMissingFiles" xml:space="preserve"><value>Hay ficheros pendientes que no están en el nuevo lector.</value></data>
+  <data name="HelperFolderMissing" xml:space="preserve"><value>La carpeta del ayudante no existe.</value></data>
+  <data name="HelperSameDisk" xml:space="preserve"><value>El ayudante está en el mismo disco que el lector.</value></data>
+  <data name="HelperAlreadyHelping" xml:space="preserve"><value>Ese disco ya ayuda a este lector.</value></data>
+  <data name="HelperHasNothing" xml:space="preserve"><value>El ayudante no tiene nada de lo pendiente.</value></data>
+  <data name="ComponentEnded" xml:space="preserve"><value>{0} terminó sin que el engine se cerrara.</value></data>
+  <data name="PriorityStrategyInvalid" xml:space="preserve"><value>La estrategia de prioridad devolvió un candidato que no estaba en la lista.</value></data>
+  <data name="BlockOverReleased" xml:space="preserve"><value>Un bloque se liberó más veces de las debidas.</value></data>
+  <data name="RamBudgetExceeded" xml:space="preserve"><value>Se piden {0} bytes y el presupuesto es de {1}.</value></data>
+  <data name="UnalignedWrite" xml:space="preserve"><value>Escritura sin caché en una posición no alineada ({0}).</value></data>
+  <data name="PipeEmpty" xml:space="preserve"><value>Mensaje vacío o demasiado largo.</value></data>
+  <data name="PipeInvalidJson" xml:space="preserve"><value>JSON no válido.</value></data>
+  <data name="PipeNoSources" xml:space="preserve"><value>No hay orígenes.</value></data>
+  <data name="PipeSourceNotFound" xml:space="preserve"><value>No se encuentra el origen: {0}</value></data>
+  <data name="PipeNoTargets" xml:space="preserve"><value>No hay destinos activos.</value></data>
+  <data name="PipeNoDevice" xml:space="preserve"><value>No hay dispositivo para el destino: {0}</value></data>
+  <data name="Preset_Basic" xml:space="preserve"><value>Básico</value></data>
+  <data name="Preset_Balanced" xml:space="preserve"><value>Intermedio</value></data>
+  <data name="Preset_Advanced" xml:space="preserve"><value>Avanzado</value></data>
+</root>
