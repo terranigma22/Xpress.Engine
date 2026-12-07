@@ -76,10 +76,14 @@ Dentro del engine:
   dispositivo sin certeza (marca de sesión, o identidad con todas las claves comunes iguales más
   ficheros ya completados presentes). Ante la duda, no se reengancha y se avisa.
 - El engine nunca crea la raíz de un destino: si no existe, el dispositivo no está.
-- **Los contadores de un destino son de sesión** (bytes, ficheros, %, velocidad media): acumulan
-  todo lo tirado y **nunca se reinician mientras el destino exista**, aunque se quede sin trabajo
-  entre una tirada y otra. Las estadísticas y los pagos dependen de ese histórico. El tiempo en
-  pausa o sin trabajo no cuenta para la velocidad media, pero tampoco la reinicia.
+- **Los contadores de un destino dicen lo que hay en el dispositivo** (ficheros, bytes, %): lo
+  entregado en la sesión que sigue allí más lo pendiente. Si algo entregado se borra (desde la app o
+  desde fuera), deja de contar; si vuelve a copiarse, cuenta otra vez, pero **una ruta nunca se cobra
+  dos veces en la sesión** (vuelve como recopia). Los contadores cuadran con el disco sea cual sea el
+  orden en que lleguen el borrado y la copia. La velocidad media es de sesión: el tiempo en pausa o
+  sin trabajo no cuenta, pero tampoco la reinicia.
+- El núcleo no lleva código de una sola plataforma (P/Invoke, APIs de Windows): eso va a
+  `Xpress.Engine.Copy.Windows`.
 
 Cualquier cambio en el engine pasa la batería completa varias veces seguidas antes de darse por
 bueno.

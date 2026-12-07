@@ -335,7 +335,13 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 <p>Todo tiene un valor por defecto: <b>solo se escribe lo que se quiere cambiar</b>. Los valores son fijos y documentados, iguales para cualquier destino. El engine no los deduce del dispositivo. Por defecto se elige siempre lo que funciona en cualquier sitio y es seguro; lo más agresivo se activa a mano.</p>
 <table>
 <tr><th>Ajuste</th><th>Por defecto</th><th>Por qué</th></tr>
-<tr><td><code>EngineOptions.SharedRam</code></td><td>512 MB</td><td>Toda la RAM del reparto compartido (discos), sumando todas sus lecturas. Es el <code>ProcessRAM</code> de Xpress.</td></tr>
+<tr><td><code>EngineOptions.Preset</code></td><td><code>Advanced</code></td><td>Mandan los valores sueltos de esta tabla. <code>Basic</code> (PC de ~4 GB: 2 GB de techo, acotada) y <code>Balanced</code> (~8 GB: 4 GB de techo, con adelantamiento) los resuelve el engine para la RAM del equipo.</td></tr>
+<tr><td><code>EngineOptions.SharedRam</code></td><td>automático: RAM total − <code>KeepFreeRam</code></td><td>Techo de todo el reparto compartido. No se reserva de golpe: solo acota. Se fija al crear el engine.</td></tr>
+<tr><td><code>EngineOptions.MemoryMode</code></td><td><code>Bounded</code></td><td>Como el Copier: cola acotada por fichero y RAM predecible. Con <code>Throughput</code> los destinos rápidos adelantan a los lentos hasta el techo.</td></tr>
+<tr><td><code>EngineOptions.ProcessRam</code> / <code>ExtraRam</code></td><td>512 MB / 512 MB</td><td>Lo que un destino compartido puede tener leído sin escribir (la «RAM por proceso» del Copier) y su margen.</td></tr>
+<tr><td><code>EngineOptions.LimitRam</code></td><td>desactivado</td><td>Activado, <code>ProcessRam + ExtraRam</code> es un tope duro también a mitad de fichero.</td></tr>
+<tr><td><code>TargetConfig.IndexDepth</code></td><td><code>Root</code></td><td>El explorador solo indexa de fondo la raíz (y lo que se visita); recorrer todo el dispositivo (<code>Full</code>) es una decisión manual.</td></tr>
+<tr><td><code>EngineOptions.ExplorerCacheMaxFolders</code></td><td>20 000</td><td>Carpetas recordadas por dispositivo; al pasarse se olvidan las leídas hace más tiempo. Sustituye a <code>ExplorerBackgroundIndex</code>, que ya no existe.</td></tr>
 <tr><td><code>Read.Isolated(maxRam)</code></td><td>200 MB por destino</td><td>Lo que hoy usa cada memoria o teléfono en Xpress (99 trozos de 2 MB).</td></tr>
 <tr><td><code>EngineOptions.KeepFreeRam</code></td><td>1 GB</td><td>RAM que siempre se deja libre al sistema. Si baja de ahí, se pausan las lecturas nuevas hasta que se libere. Es el <code>FreeRAM</code> de Xpress.</td></tr>
 <tr><td><code>EngineOptions.SharedChunk</code></td><td>7 MB</td><td>El tamaño probado en producción por Xpress para discos.</td></tr>
@@ -355,7 +361,7 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 <tr><td><code>IPriorityStrategy</code></td><td>el orden de Xpress</td><td>Manual, automática, más destinos, destinos ociosos.</td></tr>
 </table>
 
-<div class="note"><b>Pensado para PCs con pocos recursos.</b> Por defecto el engine usa como mucho 512 MB para los discos y 200 MB por cada memoria, y nunca deja al sistema con menos de 1 GB libre. Con 20 memorias el tope teórico serían 4 GB, pero la reserva de 1 GB libre pausa las lecturas antes de que el PC se quede sin memoria. En una máquina con mucha RAM, se suben los valores a mano.</div>
+<div class="note"><b>Pensado para PCs con pocos recursos.</b> Por defecto cada destino compartido tiene como mucho 512 MB (+512 MB de margen) esperando a escribirse en modo acotado, cada memoria aislada 200 MB, y el engine nunca deja al sistema con menos de 1 GB libre: la reserva pausa las lecturas antes de que el PC se quede sin memoria. En un PC pequeño, <code>Preset = Basic</code> fija además un techo de 2 GB para toda la copia.</div>
 
 <h2 id="uso">Ejemplo mínimo</h2>
 <p class="muted">Lo mínimo para copiar a dos destinos, sin configurar nada:</p>

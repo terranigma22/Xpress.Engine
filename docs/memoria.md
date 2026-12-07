@@ -113,8 +113,8 @@ nada por detrás. Avanzado no impone valores y usa los ajustes explícitos.
    y supera 64 MB, se vacía el pool y se devuelve al sistema con un GC completo y compactación del
    LOH. No se espera a que el engine entero esté ocioso.
 4. **Reposo.** Sin bloques en uso durante 2 s: pool vacío y GC completo con compactación del LOH.
-   En Windows, si el host lo activa (`TrimWorkingSetOnIdle`, apagado por defecto), además se vuelca
-   el working set.
+   El núcleo no lleva código de una sola plataforma: volcar el working set de Windows queda para el
+   paquete `Xpress.Engine.Copy.Windows`.
 5. **Un destino que termina** suelta sus búferes; el pool global los reutiliza o los devuelve en el
    siguiente mantenimiento, aunque otro destino siga copiando.
 
