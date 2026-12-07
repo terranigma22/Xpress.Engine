@@ -395,6 +395,8 @@ button.folder:hover{border-color:var(--accent)}
 .crumbs button.root.here{color:var(--accent)}
 .etable{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
 .etable th.c{text-align:center}.etable th.c .ic{vertical-align:middle}.etable .c-state{width:44px}.etable .c-size{width:clamp(76px,10vw,96px)}.etable .c-date{width:clamp(110px,15vw,140px)}
+/* La lista de trabajo pone texto en el estado («Por copiar», «Cancelado», el círculo con su %): necesita más que un icono. */
+.wtable .c-state{width:112px}
 .etable th{position:sticky;top:0;z-index:1;background:var(--win);text-align:left;font-size:11px;font-weight:500;color:var(--mute);padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 .etable td{padding:0 8px;height:32px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .etable .r{text-align:right}
