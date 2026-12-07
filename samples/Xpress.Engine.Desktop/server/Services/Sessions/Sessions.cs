@@ -1,11 +1,4 @@
-using Xpress.Engine.Copy;
-
-namespace Xpress.Engine.Server;
-
-/// <summary>Resumen de una sesión sin terminar o guardada, para enseñarla.</summary>
-public sealed record SessionView(string? Name, DateTime SavedAt, IReadOnlyList<SessionDeviceView> Devices, int Files, long Bytes);
-
-public sealed record SessionDeviceView(string Root, string Name, int Files, long Bytes);
+namespace Xpress.Engine.Server.Services;
 
 /// <summary>
 /// La copia sin terminar de la vez anterior (apagón, cierre) y las sesiones guardadas con nombre,
