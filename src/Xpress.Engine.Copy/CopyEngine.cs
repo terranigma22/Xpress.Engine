@@ -12,9 +12,7 @@ public sealed partial class CopyEngine : ICopyEngine
 {
     private readonly CancellationTokenSource _shutdown = new();
     private readonly EventHub _hub = new();
-    private readonly IHistorySink? _history;
-    // El historial de serie lo cierra el engine; uno del cliente, el cliente.
-    private readonly bool _ownsHistory;
+    private readonly HistoryLog _history;
     private readonly SessionJournal _journal;
     private readonly List<Target> _targets = [];
     // Lectores vivos, uno por volumen de origen. Nacen con el primer fichero y mueren al quedarse sin trabajo.
@@ -88,8 +86,9 @@ public sealed partial class CopyEngine : ICopyEngine
         _background = new BackgroundWork(_health);
         _journal = new SessionJournal(services.JournalStore, Clock, Timings, GetJournal);
         // El historial de serie se crea aquí, tras validar: si las opciones no valen, no queda un hilo abierto.
-        _ownsHistory = services.HistorySink is null;
-        _history = services.HistorySink ?? (options.HistoryDir is { Length: > 0 } dir ? new FileHistorySink(dir) : null);
+        _history = services.HistorySink is { } sink
+            ? new HistoryLog(sink, ownsSink: false, Clock)
+            : new HistoryLog(options.HistoryDir is { Length: > 0 } dir ? new FileHistorySink(dir) : null, ownsSink: true, Clock);
 
         // Los servicios de fondo arrancan los últimos, con todo lo demás ya listo. Se supervisan: si
         // uno falla, se registra y se reinicia. Un bucle nunca puede quedarse muerto en silencio.
@@ -436,20 +435,9 @@ public sealed partial class CopyEngine : ICopyEngine
         {
             foreach (var t in _transfers.Values.ToList()) OnCancelled(t);
         }
-        if (_ownsHistory && _history is IAsyncDisposable history) await history.DisposeAsync().ConfigureAwait(false);
+        await _history.DisposeAsync().ConfigureAwait(false);
         _hub.Complete();
         _shutdown.Dispose();
-    }
-
-    /// <summary>Anota un fichero en el historial del día (si hay). Bajo <see cref="Sync"/>.</summary>
-    private void LogHistory(Transfer t, HistoryEvent what, string? reason = null)
-    {
-        if (_history is null) return;
-        var now = Clock.UtcNow;
-        var ms = t.StartedUtc is { } started ? Math.Max(0, (long)(now - started).TotalMilliseconds) : 0;
-        _history.Write(new HistoryEntry(now, what, t.Target.SessionId, t.Target.Root, t.Target.Identity.Values, t.Target.Labels,
-            Path.GetRelativePath(t.Target.Root, t.DestinationPath), t.File.FullPath, t.File.Length,
-            what == HistoryEvent.Copied && t.Repeat, ms, reason));
     }
 
     // ───────────────────────── interno ─────────────────────────
@@ -786,7 +774,7 @@ public sealed partial class CopyEngine : ICopyEngine
             var newRel = Rel(to);
             target.Deliveries.Move(oldRel, newRel);
             target.FilesMoved++;
-            LogSync(target, HistoryEvent.Moved, newRel, oldRel, length);
+            _history.Device(target, HistoryEvent.Moved, newRel, oldRel, length);
             _hub.Publish(new FileMoved(job.Id, target.Id, oldRel, newRel, length));
         }
         foreach (var (path, length) in done.Deleted ?? [])
@@ -794,21 +782,17 @@ public sealed partial class CopyEngine : ICopyEngine
             // Ya no está: deja de contar en el dispositivo.
             target.Deliveries.Forget(Rel(path));
             target.FilesDeleted++;
-            LogSync(target, HistoryEvent.Deleted, Rel(path), "", length);
+            _history.Device(target, HistoryEvent.Deleted, Rel(path), "", length);
             _hub.Publish(new FileDeleted(job.Id, target.Id, Rel(path), length));
         }
         foreach (var (path, reason) in done.Failed ?? [])
         {
             job.PlanFailures++;
-            LogSync(target, HistoryEvent.Failed, Rel(path), "", 0, reason);
+            _history.Device(target, HistoryEvent.Failed, Rel(path), "", 0, reason);
             _hub.Publish(new ItemFailed(job.Id, path, reason));
         }
         return placed;
     }
-
-    private void LogSync(Target target, HistoryEvent what, string path, string source, long size, string? reason = null) =>
-        _history?.Write(new HistoryEntry(Clock.UtcNow, what, target.SessionId, target.Root, target.Identity.Values, target.Labels,
-            path, source, size, false, 0, reason));
 
     /// <summary>
     /// Lo que haría una tirada con <see cref="CopyOptions.Mode"/> en cada destino, sin tocar nada: qué
@@ -917,7 +901,7 @@ public sealed partial class CopyEngine : ICopyEngine
             deliveries.TrimSample();
             Forget(t);
             _journal.MarkDirty();
-            LogHistory(t, HistoryEvent.Copied);
+            _history.File(t, HistoryEvent.Copied);
             _hub.Publish(new FileCompleted(t.Info, t.Repeat));
             idle = !t.Target.HasOpenWork;
             if (!idle) t.Job.TryFinish(_hub);
@@ -1767,7 +1751,7 @@ public sealed partial class CopyEngine : ICopyEngine
         if (countAsOpen) t.Job.Open--;
         Forget(t);
         _journal.MarkDirty();
-        LogHistory(t, HistoryEvent.Failed, reason);
+        _history.File(t, HistoryEvent.Failed, reason);
         _hub.Publish(new FileFailed(t.Info, reason));
         t.Job.TryFinish(_hub);
         if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);

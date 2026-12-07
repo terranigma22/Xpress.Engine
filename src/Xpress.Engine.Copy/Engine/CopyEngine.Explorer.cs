@@ -232,7 +232,7 @@ public sealed partial class CopyEngine
                         if (back.Contains(rel) || _activeDestinations.ContainsKey(Path.GetFullPath(Path.Combine(root, rel)))) continue;
                         // Ya no está: una tirada nueva lo vuelve a copiar y deja de contar en el dispositivo.
                         target.Deliveries.Forget(rel);
-                        LogSync(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
+                        _history.Device(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
                         _hub.Publish(new FileDeleted(0, target.Id, rel, length));
                     }
             };
@@ -243,7 +243,7 @@ public sealed partial class CopyEngine
             {
                 lock (Sync)
                     foreach (var (rel, length) in arrived)
-                        LogSync(target, HistoryEvent.Copied, rel, "", length, OutsideCopyReason);
+                        _history.Device(target, HistoryEvent.Copied, rel, "", length, OutsideCopyReason);
             };
         }
         return index;
@@ -431,7 +431,7 @@ public sealed partial class CopyEngine
                 var rel = Path.GetRelativePath(root, full);
                 // Ya no está en el dispositivo: deja de contar, y una tirada nueva lo vuelve a copiar.
                 target.Deliveries.Forget(rel);
-                LogSync(target, HistoryEvent.Deleted, rel, "", length);
+                _history.Device(target, HistoryEvent.Deleted, rel, "", length);
                 _hub.Publish(new FileDeleted(0, target.Id, rel, length));
             }
         }
