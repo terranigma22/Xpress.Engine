@@ -13,10 +13,18 @@ public sealed record SourceSwitchResult(
     string ToFolder,
     int Files,
     long Bytes,
-    IReadOnlyList<string> Missing);
+    IReadOnlyList<string> Missing)
+{
+    /// <summary>Código estable de <c>Error</c> (null si se cambió).</summary>
+    public MessageCode? ErrorCode { get; init; }
+}
 
 /// <summary>Resultado de añadir un ayudante: cuántos de los pendientes tiene.</summary>
-public sealed record ReaderHelperResult(bool Added, string? Error, string? Folder, int Files, long Bytes);
+public sealed record ReaderHelperResult(bool Added, string? Error, string? Folder, int Files, long Bytes)
+{
+    /// <summary>Código estable de <c>Error</c> (null si se añadió).</summary>
+    public MessageCode? ErrorCode { get; init; }
+}
 
 /// <summary>
 /// Cambiar de lector: lo pendiente que se lee de un disco pasa a leerse de otro que tiene la misma
@@ -39,15 +47,15 @@ public sealed partial class CopyEngine
         ArgumentException.ThrowIfNullOrWhiteSpace(toFolder);
         toFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(toFolder));
 
-        SourceSwitchResult Fail(string error, IReadOnlyList<string>? missing = null, string? from = null)
-            => new(false, error, from, toFolder, 0, 0, missing ?? []);
+        SourceSwitchResult Fail(MessageCode error, IReadOnlyList<string>? missing = null, string? from = null)
+            => new(false, Texts.Get(error), from, toFolder, 0, 0, missing ?? []) { ErrorCode = error };
 
-        if (!Directory.Exists(toFolder)) return Fail(Texts.Get("ReaderFolderMissing"));
+        if (!Directory.Exists(toFolder)) return Fail(MessageCode.ReaderFolderMissing);
 
         var volumes = VolumeResolver.Snapshot();
         string VolumeFor(string path) => volumes.VolumeOf(path);
         var toVolume = VolumeFor(toFolder);
-        if (Planner.PathComparer.Equals(toVolume, volume)) return Fail(Texts.Get("ReaderSameDisk"));
+        if (Planner.PathComparer.Equals(toVolume, volume)) return Fail(MessageCode.ReaderSameDisk);
 
         // Lo pendiente de ese lector: en cola, leyéndose, esperando un reintento o fallado sin ser definitivo.
         List<(Transfer T, string Path)> work;
@@ -59,12 +67,12 @@ public sealed partial class CopyEngine
                 .Where(t => !t.IsCancelled && Planner.PathComparer.Equals(t.Volume, volume))
                 .Select(t => (t, t.File.FullPath))];
         }
-        if (work.Count == 0) return Fail(Texts.Get("ReaderNothingPending"));
+        if (work.Count == 0) return Fail(MessageCode.ReaderNothingPending);
 
         // Lo mismo se lee una vez aunque vaya a varios destinos.
         var paths = work.Select(w => w.Path).Distinct(Planner.PathComparer).ToList();
         var (from, to, found, missing) = FindSource(paths, volume, toFolder);
-        if (missing.Count > 0) return Fail(Texts.Get("ReaderMissingFiles"), missing, from);
+        if (missing.Count > 0) return Fail(MessageCode.ReaderMissingFiles, missing, from);
         toFolder = to;
 
         Guid readerId;
@@ -128,23 +136,23 @@ public sealed partial class CopyEngine
         ArgumentException.ThrowIfNullOrWhiteSpace(volume);
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        ReaderHelperResult Fail(string error) => new(false, error, null, 0, 0);
+        ReaderHelperResult Fail(MessageCode error) => new(false, Texts.Get(error), null, 0, 0) { ErrorCode = error };
 
-        if (!Directory.Exists(folder)) return Fail(Texts.Get("HelperFolderMissing"));
+        if (!Directory.Exists(folder)) return Fail(MessageCode.HelperFolderMissing);
         var helperVolume = VolumeResolver.Snapshot().VolumeOf(folder);
-        if (Planner.PathComparer.Equals(helperVolume, volume)) return Fail(Texts.Get("HelperSameDisk"));
+        if (Planner.PathComparer.Equals(helperVolume, volume)) return Fail(MessageCode.HelperSameDisk);
         var stats = ReaderStatsFor(volume, null);
-        if (stats.Helpers.Any(h => Planner.PathComparer.Equals(h.Volume, helperVolume))) return Fail(Texts.Get("HelperAlreadyHelping"));
+        if (stats.Helpers.Any(h => Planner.PathComparer.Equals(h.Volume, helperVolume))) return Fail(MessageCode.HelperAlreadyHelping);
 
         List<string> paths;
         lock (Sync)
             paths = [.. _state.Transfers.Values
                 .Where(t => !t.IsCancelled && !t.IsTerminal && Planner.PathComparer.Equals(t.Volume, volume))
                 .Select(t => t.File.FullPath).Distinct(Planner.PathComparer)];
-        if (paths.Count == 0) return Fail(Texts.Get("ReaderNothingPending"));
+        if (paths.Count == 0) return Fail(MessageCode.ReaderNothingPending);
 
         var (from, to, found, _) = FindSource(paths, volume, folder);
-        if (found.Count == 0) return Fail(Texts.Get("HelperHasNothing"));
+        if (found.Count == 0) return Fail(MessageCode.HelperHasNothing);
 
         var helper = new ReaderHelper(from, to, helperVolume);
         lock (Sync)

@@ -10,7 +10,7 @@ internal sealed partial class ExplorerService
         EnsureConnected(target, texts);
         var dir = Resolve(target, folder, allowRoot: true, texts);
         var full = Path.Combine(dir, ValidName(name, texts));
-        if (Directory.Exists(full) || File.Exists(full)) throw new IOException(texts.Format("AlreadyExists", name.Trim()));
+        if (Directory.Exists(full) || File.Exists(full)) throw texts.Error(m => new IOException(m), MessageCode.AlreadyExists, name.Trim());
         Directory.CreateDirectory(full);
         var created = Path.GetRelativePath(Path.GetFullPath(target.Root), full);
         IndexFor(target)?.FolderCreated(created);
@@ -24,9 +24,9 @@ internal sealed partial class ExplorerService
         var to = Path.Combine(Path.GetDirectoryName(full)!, ValidName(newName, texts));
         ThrowIfBusy(target, full);
         var isFolder = Directory.Exists(full);
-        if (!isFolder && !File.Exists(full)) throw new FileNotFoundException(texts.Reason(ReasonCode.NoLongerExists).Text);
+        if (!isFolder && !File.Exists(full)) throw texts.Error(m => new FileNotFoundException(m), ReasonCode.NoLongerExists);
         var onlyCase = Planner.PathComparer.Equals(full, to);
-        if (!onlyCase && (Directory.Exists(to) || File.Exists(to))) throw new IOException(texts.Format("AlreadyExists", newName.Trim()));
+        if (!onlyCase && (Directory.Exists(to) || File.Exists(to))) throw texts.Error(m => new IOException(m), MessageCode.AlreadyExists, newName.Trim());
 
         var root = Path.GetFullPath(target.Root);
         var oldRel = Path.GetRelativePath(root, full);
@@ -137,7 +137,7 @@ internal sealed partial class ExplorerService
     {
         ArgumentNullException.ThrowIfNull(plan);
         if (plan.TargetId != target.Id || !Planner.PathComparer.Equals(Path.GetFullPath(plan.Root), Path.GetFullPath(target.Root)))
-            throw new ArgumentException(texts.Get("PlanOtherTarget"), nameof(plan));
+            throw texts.Error(m => new ArgumentException(m, nameof(plan)), MessageCode.PlanOtherTarget);
         if (plan.Refused is not null) throw new InvalidOperationException(plan.Refused);
         EnsureConnected(target, texts);
         var root = Path.GetFullPath(target.Root);
@@ -192,6 +192,6 @@ internal sealed partial class ExplorerService
     /// <summary>Se niega si hay trabajo vivo en esa ruta (o dentro, si es carpeta).</summary>
     private void ThrowIfBusy(Target target, string full)
     {
-        if (host.IsBusy(target, full)) throw new InvalidOperationException(texts.Format("BeingCopied", Path.GetFileName(full)));
+        if (host.IsBusy(target, full)) throw texts.Error(m => new InvalidOperationException(m), MessageCode.BeingCopied, Path.GetFileName(full));
     }
 }

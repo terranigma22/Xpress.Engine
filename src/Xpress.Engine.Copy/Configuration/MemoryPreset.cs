@@ -124,9 +124,9 @@ public static class MemoryPresets
     public static string Label(MemoryPreset preset, System.Globalization.CultureInfo? culture) =>
         (culture is null ? Internal.Texts.Current : new Internal.Texts(culture)).Get(preset switch
         {
-            MemoryPreset.Basic => "Preset_Basic",
-            MemoryPreset.Balanced => "Preset_Balanced",
-            _ => "Preset_Advanced",
+            MemoryPreset.Basic => MessageCode.PresetBasic,
+            MemoryPreset.Balanced => MessageCode.PresetBalanced,
+            _ => MessageCode.PresetAdvanced,
         });
 
     /// <summary>Lee un nombre de preset. Desconocido o vacío ⇒ Básico, el valor por defecto.</summary>

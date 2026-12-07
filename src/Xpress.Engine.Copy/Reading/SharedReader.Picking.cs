@@ -89,6 +89,6 @@ internal sealed partial class SharedReader
         }).ToList();
         var picked = _engine.PriorityStrategy.Pick(candidates);
         var at = candidates.IndexOf(picked);
-        return at >= 0 ? groups[at] : throw new InvalidOperationException(_engine.Texts.Get("PriorityStrategyInvalid"));
+        return at >= 0 ? groups[at] : throw _engine.Texts.Error(m => new InvalidOperationException(m), MessageCode.PriorityStrategyInvalid);
     }
 }

@@ -36,7 +36,7 @@ internal static class Planner
             }
             else
             {
-                throw new FileNotFoundException(texts.Format("SourceNotFound", item), item);
+                throw texts.Error(m => new FileNotFoundException(m, item), MessageCode.SourceNotFound, item);
             }
         }
         return files;

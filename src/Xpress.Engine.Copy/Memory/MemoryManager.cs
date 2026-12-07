@@ -45,15 +45,14 @@ internal sealed class MemoryManager
                 options.KeepFreeRam,
                 options.LimitRam);
         var sharedRam = profile.SharedRam;
-        if (sharedRam <= 0) throw new ArgumentException(texts.Get("SharedRamPositive"), nameof(options));
+        if (sharedRam <= 0) throw texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.SharedRamPositive);
         if (options.SharedChunk <= 0 || options.SharedChunk > int.MaxValue / 2)
-            throw new ArgumentException(texts.Get("SharedChunkOutOfRange"), nameof(options));
+            throw texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.SharedChunkOutOfRange);
         if (options.SharedChunk > sharedRam)
-            throw new ArgumentException(
-                texts.Format("SharedChunkTooBig", options.SharedChunk, sharedRam), nameof(options));
-        if (profile.ProcessRam <= 0) throw new ArgumentException(texts.Get("ProcessRamPositive"), nameof(options));
-        if (profile.ExtraRam < 0) throw new ArgumentException(texts.Get("ExtraRamNegative"), nameof(options));
-        if (profile.KeepFreeRam < 0) throw new ArgumentException(texts.Get("KeepFreeRamNegative"), nameof(options));
+            throw texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.SharedChunkTooBig, options.SharedChunk, sharedRam);
+        if (profile.ProcessRam <= 0) throw texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.ProcessRamPositive);
+        if (profile.ExtraRam < 0) throw texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.ExtraRamNegative);
+        if (profile.KeepFreeRam < 0) throw texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.KeepFreeRamNegative);
         return new MemoryManager(options, profile, timings, isolatedBudgets, texts);
     }
 
@@ -75,11 +74,11 @@ internal sealed class MemoryManager
     public bool Apply(MemoryProfile profile)
     {
         if (profile.ProcessRam <= 0)
-            throw new ArgumentException(_texts.Get("ProcessRamPositive"), nameof(profile));
+            throw _texts.Error(m => new ArgumentException(m, nameof(profile)), MessageCode.ProcessRamPositive);
         if (profile.ExtraRam < 0)
-            throw new ArgumentException(_texts.Get("ExtraRamNegative"), nameof(profile));
+            throw _texts.Error(m => new ArgumentException(m, nameof(profile)), MessageCode.ExtraRamNegative);
         if (profile.KeepFreeRam < 0)
-            throw new ArgumentException(_texts.Get("KeepFreeRamNegative"), nameof(profile));
+            throw _texts.Error(m => new ArgumentException(m, nameof(profile)), MessageCode.KeepFreeRamNegative);
 
         var effective = MemoryPresets.For(profile.Preset, MachineRam(), _options.SharedChunk) ?? profile;
         Use(effective);

@@ -33,7 +33,7 @@ public sealed record Structure
     public Structure(StructureMode mode, string? folder = null)
     {
         if (mode == StructureMode.CustomFolder && string.IsNullOrWhiteSpace(folder))
-            throw new ArgumentException(Texts.Current.Get("CustomFolderNeedsName"), nameof(folder));
+            throw Texts.Current.Error(m => new ArgumentException(m, nameof(folder)), MessageCode.CustomFolderNeedsName);
         Mode = mode;
         // Inside admite la raíz del destino (carpeta vacía): soltar en la raíz, como en un explorador.
         Folder = mode is StructureMode.CustomFolder or StructureMode.Inside ? CheckFolder(folder ?? "", nameof(folder)) : null;
@@ -44,12 +44,12 @@ public sealed record Structure
     {
         folder = folder.Trim();
         if (folder.Length > 0 && Path.IsPathRooted(folder))
-            throw new ArgumentException(Texts.Current.Format("InvalidFolderName", folder), param);
+            throw Texts.Current.Error(m => new ArgumentException(m, param), MessageCode.InvalidFolderName, folder);
         folder = folder.TrimEnd('/', '\\');
         if (folder.Length == 0) return "";
         if (Path.IsPathRooted(folder)
             || folder.Split('/', '\\').Any(p => p is ".." or "." or "" || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
-            throw new ArgumentException(Texts.Current.Format("InvalidFolderName", folder), param);
+            throw Texts.Current.Error(m => new ArgumentException(m, param), MessageCode.InvalidFolderName, folder);
         return folder.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
     }
 

@@ -115,7 +115,7 @@ public sealed partial class CopyEngine
             return new SyncPlan(target.Id, work.Root, [.. work.Scopes.Select(Rel)],
                 [.. work.Delete.Select(d => new SyncFile(Rel(d.Path), d.Length))],
                 [.. work.Move.Select(m => new SyncMove(Rel(m.From), Rel(m.To), m.Length))],
-                work.Refused is null ? [.. copy] : [], work.Refused?.Text);
+                work.Refused is null ? [.. copy] : [], work.Refused?.Text) { RefusedCode = work.Refused?.Code };
         })];
     }
 }

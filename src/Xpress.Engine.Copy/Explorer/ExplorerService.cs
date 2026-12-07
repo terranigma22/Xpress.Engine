@@ -125,7 +125,7 @@ internal sealed partial class ExplorerService(
     {
         EnsureConnected(target, texts);
         var dir = Resolve(target, folder, allowRoot: true, texts);
-        if (!Directory.Exists(dir)) throw new DirectoryNotFoundException(texts.Get("FolderGone"));
+        if (!Directory.Exists(dir)) throw texts.Error(m => new DirectoryNotFoundException(m), MessageCode.FolderGone);
         var rel = RelativeFolder(Path.GetFullPath(target.Root), dir);
         var index = IndexFor(target);
         var watch = new FolderWatch(rel, dir, options.WatchFolders,

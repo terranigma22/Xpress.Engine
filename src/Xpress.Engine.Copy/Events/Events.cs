@@ -138,6 +138,9 @@ public sealed record SyncFile(string Path, long Length);
 public sealed record RemovalPlan(int TargetId, string Root, IReadOnlyList<SyncFile> Remove, IReadOnlyList<SyncFile> Different,
     int Missing, IReadOnlyList<string> Folders, string? Refused)
 {
+    /// <summary>Código estable de <c>Refused</c> (null si se puede).</summary>
+    public MessageCode? RefusedCode { get; init; }
+
     public long RemoveBytes => Remove.Sum(f => f.Length);
 }
 
@@ -151,6 +154,9 @@ public sealed record SyncMove(string From, string To, long Length);
 public sealed record SyncPlan(int TargetId, string Root, IReadOnlyList<string> Scopes,
     IReadOnlyList<SyncFile> Delete, IReadOnlyList<SyncMove> Move, IReadOnlyList<SyncFile> Copy, string? Refused)
 {
+    /// <summary>Código estable de <c>Refused</c> (null si se puede).</summary>
+    public ReasonCode? RefusedCode { get; init; }
+
     public long DeleteBytes => Delete.Sum(f => f.Length);
     public long CopyBytes => Copy.Sum(f => f.Length);
 }

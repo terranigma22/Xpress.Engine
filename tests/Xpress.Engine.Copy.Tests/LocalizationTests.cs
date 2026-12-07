@@ -114,16 +114,107 @@ public sealed partial class LocalizationTests
     }
 
     [Fact]
-    public void Every_key_used_by_the_engine_exists()
+    public void Every_message_code_has_a_text_in_both_languages()
     {
         var english = Entries(CultureInfo.InvariantCulture);
+        var spanish = Entries(Spanish);
+        foreach (var code in Enum.GetValues<MessageCode>())
+        {
+            Assert.True(english.ContainsKey(code.ToString()), $"Falta el texto inglés de {code}");
+            Assert.True(spanish.ContainsKey(code.ToString()), $"Falta el texto español de {code}");
+        }
+        // Y nada más: cada clave del .resx es un código (o una razón).
+        var codes = Enum.GetNames<MessageCode>().Concat(Enum.GetValues<ReasonCode>().Select(Texts.KeyOf)).ToHashSet(StringComparer.Ordinal);
+        Assert.All(english.Keys, key => Assert.Contains(key, codes));
+    }
+
+    [Fact]
+    public void No_message_text_is_written_in_the_code()
+    {
+        // Todos los textos en un solo sitio: el engine pide por código, nunca por cadena suelta.
         var source = Path.Combine(RepoRoot(), "src", "Xpress.Engine.Copy");
-        var used = Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
+        var offenders = Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .SelectMany(f => KeyUse().Matches(File.ReadAllText(f)).Select(m => m.Groups[1].Value))
-            .ToHashSet(StringComparer.Ordinal);
-        Assert.NotEmpty(used);
-        Assert.All(used, key => Assert.True(english.ContainsKey(key), $"La clave {key} no está en Strings.resx"));
+            .SelectMany(f => File.ReadLines(f).Select((line, i) => (File: Path.GetFileName(f), Line: i + 1, Text: line)))
+            .Where(l => LiteralMessage().IsMatch(l.Text))
+            .Select(l => $"{l.File}:{l.Line}")
+            .ToList();
+        Assert.Empty(offenders);
+    }
+
+    [Fact]
+    public async Task The_language_can_be_changed_while_running()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        src.File("A/vacio.txt", 0, seed: 1);
+        src.File("B/vacio.txt", 0, seed: 2);
+
+        await using var engine = CopyEngine.Create();
+        Assert.Null(engine.Culture);
+        await using var log = await EventLog.StartAsync(engine);
+        await engine.Copy(Path.Combine(src.Path, "A"), [dst.Path]).Completion.WaitAsync(Timeout, Ct);
+
+        engine.Culture = Spanish;
+        Assert.Equal(Spanish, engine.Culture);
+        await engine.Copy(Path.Combine(src.Path, "B"), [dst.Path]).Completion.WaitAsync(Timeout, Ct);
+        await log.WaitForAsync(e => log.Of<FileSkipped>().Count() == 2, Timeout);
+
+        var skipped = log.Of<FileSkipped>().ToList();
+        Assert.Equal("Empty file (0 bytes): not copied.", skipped[0].Reason);   // lo ya publicado no cambia
+        Assert.Equal("Fichero vacío (0 bytes): no se copia.", skipped[1].Reason);
+        Assert.All(skipped, e => Assert.Equal(ReasonCode.EmptyFile, e.Code));
+
+        // También las excepciones, y sin tocar la cultura del hilo.
+        var before = CultureInfo.CurrentUICulture;
+        Assert.Equal("Hace falta al menos un destino.", Assert.Throws<ArgumentException>(() => engine.Copy(src.Path, Array.Empty<string>())).Message.Split(" (")[0]);
+        Assert.Equal(before, CultureInfo.CurrentUICulture);
+
+        engine.Culture = null;   // vuelve al inglés
+        Assert.Equal("At least one target is required.", Assert.Throws<ArgumentException>(() => engine.Copy(src.Path, Array.Empty<string>())).Message.Split(" (")[0]);
+    }
+
+    [Fact]
+    public async Task Exceptions_carry_their_code_and_data_and_can_be_described_in_any_language()
+    {
+        using var dst = new TempDir("dst");
+        await using var engine = CopyEngine.Create();
+        var missing = Path.Combine(dst.Path, "no-existe");
+
+        var error = Assert.Throws<DirectoryNotFoundException>(() => engine.AddTarget(missing));
+        Assert.Equal(MessageCode.TargetNotFound, EngineErrors.MessageOf(error));
+        Assert.Null(EngineErrors.ReasonOf(error));
+        Assert.Equal([missing], EngineErrors.ArgsOf(error));
+        Assert.Equal($"Target '{missing}' does not exist.", error.Message);
+
+        engine.Culture = Spanish;
+        Assert.Equal($"No existe el destino '{missing}'.", engine.Describe(error));
+        Assert.Equal("ajena", engine.Describe(new IOException("ajena")));   // no es del engine: su mensaje
+
+        // Sin engine (Structure): el código también va, y el engine la traduce.
+        var structure = Assert.Throws<ArgumentException>(() => new Structure(StructureMode.CustomFolder));
+        Assert.Equal(MessageCode.CustomFolderNeedsName, EngineErrors.MessageOf(structure));
+        Assert.Equal("La carpeta personalizada necesita un nombre.", engine.Describe(structure));
+    }
+
+    [Fact]
+    public async Task Results_carry_their_code()
+    {
+        using var dst = new TempDir("dst");
+        using var other = new TempDir("other");
+        await using var engine = CopyEngine.Create(new EngineOptions { Culture = Spanish });
+
+        var result = engine.SwitchSource(Path.GetPathRoot(dst.Path)!, Path.Combine(other.Path, "no-existe"));
+        Assert.False(result.Switched);
+        Assert.Equal(MessageCode.ReaderFolderMissing, result.ErrorCode);
+        Assert.Equal("La carpeta del nuevo lector no existe.", result.Error);
+
+        var root = Directory.CreateDirectory(Path.Combine(dst.Path, "usb")).FullName;
+        var target = engine.AddTarget(root);
+        Directory.Delete(root);   // el dispositivo ya no está
+        var plan = Assert.Single(engine.PlanRemoval([other.Path], [target], new CopyOptions()));
+        Assert.Equal(MessageCode.DeviceNotConnected, plan.RefusedCode);
+        Assert.Equal("El dispositivo no está conectado.", plan.Refused);
     }
 
     private static Dictionary<string, string> Entries(CultureInfo culture)
@@ -146,7 +237,7 @@ public sealed partial class LocalizationTests
     [GeneratedRegex(@"\{\d+\}")]
     private static partial Regex Placeholder();
 
-    // texts.Get("Clave"), Texts.Format("Clave", …), Texts.Current.Get("Clave")…
-    [GeneratedRegex(@"[Tt]exts(?:\.Current)?\.(?:Get|Format)\(""(\w+)""")]
-    private static partial Regex KeyUse();
+    // Una excepción o un resultado con su texto escrito a mano: throw new XException("…") o Error: "…".
+    [GeneratedRegex(@"(?:Exception\(\$?""[^""]{6,}""|Error: \$?""|Fail\(\$?""|Requeue\([^,]+, \$?""|Skip\([^,]+, \$?""|Reason\([^)]*\$?""[A-Za-z])")]
+    private static partial Regex LiteralMessage();
 }

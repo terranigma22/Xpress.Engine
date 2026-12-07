@@ -26,7 +26,7 @@ public sealed partial class CopyEngine
     private RemovalPlan PlanRemovalFor(Target target, List<SourceFile> files, CopyOptions options)
     {
         if (!target.IsConnected || !target.RootExists)
-            return new RemovalPlan(target.Id, target.Root, [], [], 0, [], Texts.Get("DeviceNotConnected"));
+            return new RemovalPlan(target.Id, target.Root, [], [], 0, [], Texts.Get(MessageCode.DeviceNotConnected)) { RefusedCode = MessageCode.DeviceNotConnected };
         var structure = StructureFor(options, target);
         var root = Path.GetFullPath(target.Root);
         // La carpeta donde cae la tirada (la del explorador, o la base de la estructura) no es de la

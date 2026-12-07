@@ -96,7 +96,7 @@
   <data name="PipeSourceNotFound" xml:space="preserve"><value>No se encuentra el origen: {0}</value></data>
   <data name="PipeNoTargets" xml:space="preserve"><value>No hay destinos activos.</value></data>
   <data name="PipeNoDevice" xml:space="preserve"><value>No hay dispositivo para el destino: {0}</value></data>
-  <data name="Preset_Basic" xml:space="preserve"><value>Básico</value></data>
-  <data name="Preset_Balanced" xml:space="preserve"><value>Intermedio</value></data>
-  <data name="Preset_Advanced" xml:space="preserve"><value>Avanzado</value></data>
+  <data name="PresetBasic" xml:space="preserve"><value>Básico</value></data>
+  <data name="PresetBalanced" xml:space="preserve"><value>Intermedio</value></data>
+  <data name="PresetAdvanced" xml:space="preserve"><value>Avanzado</value></data>
 </root>

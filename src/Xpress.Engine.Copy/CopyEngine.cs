@@ -45,7 +45,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         Texts = Texts.For(options.Culture);
         // Un preset manda: se resuelve para la RAM del equipo y sustituye a los valores sueltos.
         Memory = MemoryManager.Create(options, Timings, IsolatedBudgets, Texts);
-        if (options.TelemetryInterval <= TimeSpan.Zero) throw new ArgumentException(Texts.Get("TelemetryIntervalPositive"), nameof(options));
+        if (options.TelemetryInterval <= TimeSpan.Zero) throw Texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.TelemetryIntervalPositive);
 
         Options = options;
         _health = new HealthMonitor(Clock, Texts, _shutdown.Token);
@@ -81,8 +81,30 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
 
     private static CopyEngine Build(EngineOptions options, EngineServices services) => new(options, services.Resolve(options));
 
-    /// <summary>Los textos en el idioma de <see cref="EngineOptions.Culture"/>.</summary>
+    /// <summary>Los textos en el idioma de <see cref="Culture"/>.</summary>
     internal Texts Texts { get; }
+
+    /// <summary>
+    /// Idioma de los textos del engine (razones, resultados, excepciones). Empieza en
+    /// <see cref="EngineOptions.Culture"/> (null: inglés) y se puede cambiar en caliente, desde
+    /// cualquier hilo: lo que se publique después sale en el nuevo idioma; lo ya publicado no cambia.
+    /// Null vuelve al inglés. No toca la cultura del proceso ni la de ningún hilo.
+    /// </summary>
+    public System.Globalization.CultureInfo? Culture
+    {
+        get => Texts.Culture.Equals(System.Globalization.CultureInfo.InvariantCulture) ? null : Texts.Culture;
+        set => Texts.Culture = value ?? System.Globalization.CultureInfo.InvariantCulture;
+    }
+
+    /// <summary>
+    /// El mensaje de una excepción del engine en el idioma actual (<see cref="Culture"/>), por su
+    /// código (<see cref="EngineErrors"/>). Para cualquier otra excepción, su propio mensaje.
+    /// </summary>
+    public string Describe(Exception error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return Texts.Describe(error);
+    }
 
     /// <summary>La hora del engine.</summary>
     internal IClock Clock { get; }
@@ -166,16 +188,16 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     {
         ArgumentNullException.ThrowIfNull(paths);
         var targets = to.Distinct().ToList();
-        if (targets.Count == 0) throw new ArgumentException(Texts.Get("NeedTarget"), nameof(to));
+        if (targets.Count == 0) throw Texts.Error(m => new ArgumentException(m, nameof(to)), MessageCode.NeedTarget);
         lock (Sync)
         {
             if (targets.Any(t => !_state.Targets.Contains(t)))
-                throw new ArgumentException(Texts.Get("TargetsNotRegistered"), nameof(to));
+                throw Texts.Error(m => new ArgumentException(m, nameof(to)), MessageCode.TargetsNotRegistered);
         }
         options ??= new CopyOptions();
-        if (options.Retries < 0) throw new ArgumentException(Texts.Get("RetriesNegative"), nameof(options));
+        if (options.Retries < 0) throw Texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.RetriesNegative);
         if (options.RetryDelays is null || options.RetryDelays.Any(d => d < TimeSpan.Zero))
-            throw new ArgumentException(Texts.Get("RetryDelaysNegative"), nameof(options));
+            throw Texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.RetryDelaysNegative);
 
         var job = new CopyJob(this, _state.NextJobId(), targets, options);
         Enqueue(job, paths, fixedItems);
@@ -193,19 +215,19 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     {
         ArgumentNullException.ThrowIfNull(from);
         var targets = to.Distinct().ToList();
-        if (targets.Contains(from)) throw new ArgumentException(Texts.Get("CloneSourceIsTarget"), nameof(to));
-        if (options is { Mode: not CopyMode.Copy }) throw new ArgumentException(Texts.Get("CloneOnlyCopy"), nameof(options));
+        if (targets.Contains(from)) throw Texts.Error(m => new ArgumentException(m, nameof(to)), MessageCode.CloneSourceIsTarget);
+        if (options is { Mode: not CopyMode.Copy }) throw Texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.CloneOnlyCopy);
         List<(string Source, string Relative)> items;
         lock (Sync)
         {
-            if (!_state.Targets.Contains(from)) throw new ArgumentException(Texts.Get("CloneSourceNotRegistered"), nameof(from));
+            if (!_state.Targets.Contains(from)) throw Texts.Error(m => new ArgumentException(m, nameof(from)), MessageCode.CloneSourceNotRegistered);
             var list = new Dictionary<string, string>(Planner.PathComparer);
             foreach (var d in from.Work.Deliveries.All) list[d.RelativePath] = d.SourcePath;
             // Lo que tiene en cola o copiándose (lo cancelado y lo fallido ya no está aquí).
             foreach (var t in _state.Transfers.Values.Where(t => t.Target == from)) list[RelativeOf(t)] = t.File.FullPath;
             items = [.. list.Select(e => (e.Value, e.Key))];
         }
-        if (items.Count == 0) throw new InvalidOperationException(Texts.Get("CloneSourceEmpty"));
+        if (items.Count == 0) throw Texts.Error(m => new InvalidOperationException(m), MessageCode.CloneSourceEmpty);
         return Copy([], targets, options, items);
     }
 

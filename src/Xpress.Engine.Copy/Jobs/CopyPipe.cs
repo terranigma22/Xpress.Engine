@@ -99,20 +99,20 @@ public static class CopyPipe
         CopyOptions? options, Action<CopyJob, PipeCopy>? started)
     {
         var texts = engine.Texts;
-        if (line is null) return new Reply(false, Error: texts.Get("PipeEmpty"));
+        if (line is null) return new Reply(false, Error: texts.Get(MessageCode.PipeEmpty));
         Request? request;
         try { request = JsonSerializer.Deserialize<Request>(line, Json); }
-        catch (JsonException) { return new Reply(false, Error: texts.Get("PipeInvalidJson")); }
+        catch (JsonException) { return new Reply(false, Error: texts.Get(MessageCode.PipeInvalidJson)); }
         var sources = request?.Sources?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray() ?? [];
-        if (sources.Length == 0) return new Reply(false, Error: texts.Get("PipeNoSources"));
+        if (sources.Length == 0) return new Reply(false, Error: texts.Get(MessageCode.PipeNoSources));
         var missing = sources.FirstOrDefault(s => !File.Exists(s) && !Directory.Exists(s));
-        if (missing is not null) return new Reply(false, Error: texts.Format("PipeSourceNotFound", missing));
+        if (missing is not null) return new Reply(false, Error: texts.Format(MessageCode.PipeSourceNotFound, missing));
 
         var copy = new PipeCopy(sources, string.IsNullOrWhiteSpace(request!.Target) ? null : request.Target.Trim());
         IReadOnlyList<Target> targets;
         try { targets = resolve(copy); }
         catch (Exception e) { return new Reply(false, Error: e.Message); }
-        if (targets.Count == 0) return new Reply(false, Error: copy.Target is null ? texts.Get("PipeNoTargets") : texts.Format("PipeNoDevice", copy.Target));
+        if (targets.Count == 0) return new Reply(false, Error: copy.Target is null ? texts.Get(MessageCode.PipeNoTargets) : texts.Format(MessageCode.PipeNoDevice, copy.Target));
 
         try
         {

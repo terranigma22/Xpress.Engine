@@ -25,7 +25,7 @@ internal sealed partial class ExplorerService
         {
             disk = index is not null ? index.Get(rel, out fromCache)
                 : Directory.Exists(dir) ? DeviceIndex.ReadDisk(dir)
-                : throw new DirectoryNotFoundException(texts.Get("FolderGone"));
+                : throw texts.Error(m => new DirectoryNotFoundException(m), MessageCode.FolderGone);
         }
         catch (DirectoryNotFoundException) when (live.Count > 0) { disk = []; }
         var liveByPath = new Dictionary<string, (EntryState State, double Progress, long Length)>(Planner.PathComparer);
@@ -101,7 +101,7 @@ internal sealed partial class ExplorerService
     {
         EnsureConnected(target, texts);
         var words = Fold(query).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (words.Length == 0) throw new ArgumentException(texts.Get("SearchMissing"));
+        if (words.Length == 0) throw texts.Error(m => new ArgumentException(m), MessageCode.SearchMissing);
         limit = Math.Clamp(limit, 1, 5000);
         var dir = Resolve(target, folder, allowRoot: true, texts);
         var prefix = WithSeparator(dir);

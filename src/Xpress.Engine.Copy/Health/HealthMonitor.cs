@@ -83,7 +83,7 @@ internal sealed class HealthMonitor(IClock clock, Texts texts, CancellationToken
             {
                 await body(ct).ConfigureAwait(false);
                 if (ct.IsCancellationRequested) break;
-                Fault(component, new InvalidOperationException(texts.Format("ComponentEnded", component)));
+                Fault(component, new InvalidOperationException(texts.Format(MessageCode.ComponentEnded, component)));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

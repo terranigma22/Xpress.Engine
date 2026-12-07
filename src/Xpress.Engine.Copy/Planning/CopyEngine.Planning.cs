@@ -15,7 +15,7 @@ public sealed partial class CopyEngine
         lock (Sync)
         {
             if (job.IsFinished)
-                throw new InvalidOperationException(Texts.Get("JobFinished"));
+                throw Texts.Error(m => new InvalidOperationException(m), MessageCode.JobFinished);
             if (_shutdown.IsCancellationRequested)
                 throw new ObjectDisposedException(nameof(CopyEngine));
             job.BeginPlan();

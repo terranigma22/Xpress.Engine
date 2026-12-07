@@ -19,7 +19,7 @@ internal static class ExplorerPaths
     /// <summary>Lanza si el dispositivo no está.</summary>
     public static void EnsureConnected(Target target, Texts texts)
     {
-        if (!target.IsConnected || !target.RootExists) throw new InvalidOperationException(texts.Get("DeviceNotConnected"));
+        if (!target.IsConnected || !target.RootExists) throw texts.Error(m => new InvalidOperationException(m), MessageCode.DeviceNotConnected);
     }
 
     /// <summary>
@@ -29,14 +29,14 @@ internal static class ExplorerPaths
     public static string Resolve(Target target, string? relative, bool allowRoot, Texts texts)
     {
         relative ??= "";
-        if (Path.IsPathRooted(relative)) throw new ArgumentException(texts.Get("PathOutsideDevice"));
+        if (Path.IsPathRooted(relative)) throw texts.Error(m => new ArgumentException(m), MessageCode.PathOutsideDevice);
         var parts = relative.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Any(p => p is "." or "..")) throw new ArgumentException(texts.Get("InvalidPath"));
+        if (parts.Any(p => p is "." or "..")) throw texts.Error(m => new ArgumentException(m), MessageCode.InvalidPath);
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(target.Root));
         var full = Path.GetFullPath(Path.Combine([root, .. parts]));
         if (Planner.PathComparer.Equals(Path.TrimEndingDirectorySeparator(full), root))
-            return allowRoot ? root : throw new InvalidOperationException(texts.Get("RootUntouchable"));
-        if (!full.StartsWith(WithSeparator(root), PathCase)) throw new ArgumentException(texts.Get("PathOutsideDevice"));
+            return allowRoot ? root : throw texts.Error(m => new InvalidOperationException(m), MessageCode.RootUntouchable);
+        if (!full.StartsWith(WithSeparator(root), PathCase)) throw texts.Error(m => new ArgumentException(m), MessageCode.PathOutsideDevice);
         return full;
     }
 
@@ -52,9 +52,9 @@ internal static class ExplorerPaths
     public static string ValidName(string? name, Texts texts)
     {
         name = name?.Trim() ?? "";
-        if (name.Length == 0) throw new ArgumentException(texts.Get("NameMissing"));
+        if (name.Length == 0) throw texts.Error(m => new ArgumentException(m), MessageCode.NameMissing);
         if (name is "." or ".." || name.IndexOfAny(['/', '\\']) >= 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            throw new ArgumentException(texts.Format("InvalidName", name));
+            throw texts.Error(m => new ArgumentException(m), MessageCode.InvalidName, name);
         return name;
     }
 }

@@ -125,7 +125,7 @@ public sealed partial class CopyEngine
     internal void ReconnectManually(Target target, string? newRoot)
     {
         var full = newRoot is null ? target.Root : NormalizeRoot(newRoot);
-        if (!Directory.Exists(full)) throw new DirectoryNotFoundException(Texts.Format("FolderNotFound", full));
+        if (!Directory.Exists(full)) throw Texts.Error(m => new DirectoryNotFoundException(m), MessageCode.FolderNotFound, full);
         lock (Sync)
         {
             if (target.IsConnected) return;
@@ -134,7 +134,7 @@ public sealed partial class CopyEngine
             if (other is not null)
             {
                 if (other.Work.Deliveries.FilesTotal + other.Work.FilesSkipped + other.Work.FilesFailed > 0 || other.Work.Running.Count > 0)
-                    throw new InvalidOperationException(Texts.Format("OtherTargetBusy", full));
+                    throw Texts.Error(m => new InvalidOperationException(m), MessageCode.OtherTargetBusy, full);
                 _state.Targets.Remove(other);
                 other.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene
             }

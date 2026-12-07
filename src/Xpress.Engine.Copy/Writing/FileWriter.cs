@@ -103,7 +103,7 @@ internal sealed class FileWriter
     {
         if (_aligned is null) return FlushEvery > 0 ? WriteAndFlushAsync(data, offset, ct) : RandomAccess.WriteAsync(_handle, data, offset, ct);
         if (offset % Unbuffered.Alignment != 0)
-            throw new InvalidOperationException(Texts.Current.Format("UnalignedWrite", offset));
+            throw Texts.Current.Error(m => new InvalidOperationException(m), MessageCode.UnalignedWrite, offset);
         return RandomAccess.WriteAsync(_handle, _aligned.Fill(data.Span), offset, ct);
     }
 

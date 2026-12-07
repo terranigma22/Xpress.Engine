@@ -65,7 +65,7 @@ internal sealed class Block
         }
         else if (left < 0)
         {
-            throw new InvalidOperationException(Texts.Current.Get("BlockOverReleased"));
+            throw Texts.Current.Error(m => new InvalidOperationException(m), MessageCode.BlockOverReleased);
         }
     }
 }
