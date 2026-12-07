@@ -39,6 +39,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
     // Marca de sesión en los dispositivos y vigilancia de desconexiones.
     private readonly SessionMarkerService _markers;
     private readonly ReconnectMonitor _reconnect;
+    private readonly ExplorerService _explorer;
     // Última devolución de RAM mientras había trabajo (cada 5 s como máximo).
     private DateTime _lastMaintenanceUtc;
 
@@ -61,6 +62,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
         _background = new BackgroundWork(_health);
         _markers = new SessionMarkerService(Sync, _background, _shutdown.Token);
         _reconnect = new ReconnectMonitor(this, _health, Clock, Timings);
+        _explorer = new ExplorerService(this, options, Clock, Io, _shutdown.Token);
         _journal = new SessionJournal(services.JournalStore, Clock, Timings, GetJournal);
         // El historial de serie se crea aquí, tras validar: si las opciones no valen, no queda un hilo abierto.
         _history = services.HistorySink is { } sink
@@ -299,7 +301,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
             indexes = new List<DeviceIndex?>(_targets.Count);
             targets = _targets.Select(t =>
             {
-                indexes.Add(t.Index);
+                indexes.Add(_explorer.IndexOf(t));
                 var deliveries = t.Deliveries;
                 var done = deliveries.CompletedBytes + t.RunningBytes;
                 // Una recopia reemplaza al fichero ya entregado: no suma a lo entregado (no es una entrega
@@ -353,13 +355,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
         await _shutdown.CancelAsync().ConfigureAwait(false);
         _plans.Writer.TryComplete();
         // El lector de fondo de cada índice se para con el engine; no queda nada abierto.
-        List<DeviceIndex> indexes;
-        lock (Sync)
-        {
-            indexes = [.. _targets.Select(t => t.Index).OfType<DeviceIndex>()];
-            foreach (var target in _targets) target.Index = null;
-        }
-        foreach (var index in indexes) index.Dispose();
+        _explorer.DisposeAll();
 
         try { await _planner.ConfigureAwait(false); }
         catch (OperationCanceledException) { /* cierre normal */ }
@@ -649,7 +645,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
         var work = ComputeSync(target, paths, files, options, volumeOf);
         if (work.Refused is not null) return (work, default);
         // La memoria del explorador sabe que esto lo borra o mueve el engine, no alguien de fuera.
-        var index = target.Index;
+        var index = _explorer.IndexOf(target);
         string Rel(string path) => Path.GetRelativePath(work.Root, path);
         var touched = work.Delete.Select(d => Rel(d.Path)).Concat(work.Move.SelectMany(m => new[] { Rel(m.From), Rel(m.To) })).ToList();
         foreach (var rel in touched) index?.Expect(rel);
@@ -1172,7 +1168,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
     void IReconnectHost.MarkDisconnected(Target target) => MarkDisconnected(target);
     void IReconnectHost.Reattach(Target target, string newRoot, string how) => Reattach(target, newRoot, how);
     void IReconnectHost.AfterReattach(Target target) => AfterReattach(target);
-    void IReconnectHost.WatchDevices(ISet<Target> alive) => WatchDevices(alive);
+    void IReconnectHost.WatchDevices(ISet<Target> alive) => _explorer.WatchDevices(alive);
 
 
     internal void CancelJob(CopyJob job)
@@ -1368,7 +1364,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost
             deliveries.Record(RelativeOf(t), t.File, Clock.UtcNow);
         }
         // La memoria del explorador lo ve sin leer el disco.
-        t.Target.Index?.FileWritten(t.DestinationPath, t.File.Length);
+        _explorer.IndexOf(t.Target)?.FileWritten(t.DestinationPath, t.File.Length);
     }
 
     /// <summary>

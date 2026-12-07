@@ -269,7 +269,7 @@ public sealed partial class CopyEngine
             foreach (var dir in level)
             {
                 string[] subs;
-                try { subs = Directory.GetDirectories(dir, "*", ExplorerEnumeration); }
+                try { subs = Directory.GetDirectories(dir, "*", ExplorerPaths.Enumeration); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
                 foreach (var sub in subs)
                 {

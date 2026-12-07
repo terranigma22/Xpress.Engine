@@ -57,14 +57,12 @@ public sealed class Target
     {
         get
         {
-            DeviceIndex? index;
-            lock (_engine.Sync) index = Index;
-            return index?.State;
+            return _engine.Explorer.IndexOf(this)?.State;
         }
     }
 
     /// <summary>Cambia la profundidad de indexado y rehace el índice, sin tocar la copia en curso.</summary>
-    public void SetIndexDepth(IndexDepth depth) => _engine.SetIndexDepth(this, depth);
+    public void SetIndexDepth(IndexDepth depth) => _engine.Explorer.SetIndexDepth(this, depth);
 
     /// <summary>Datos opcionales del dispositivo que dio el cliente (para reconocerlo y para estadísticas).</summary>
     public DeviceIdentity Identity { get; }
@@ -169,7 +167,7 @@ public sealed class Target
     /// </summary>
     /// <exception cref="InvalidOperationException">El dispositivo no está conectado.</exception>
     /// <exception cref="ArgumentException">La ruta sale del dispositivo.</exception>
-    public FolderListing Browse(string folder = "") => _engine.Browse(this, folder);
+    public FolderListing Browse(string folder = "") => _engine.Explorer.Browse(this, folder);
 
     /// <summary>
     /// Busca por nombre en <paramref name="folder"/> y todo lo que cuelga de ella: cada palabra de
@@ -178,22 +176,22 @@ public sealed class Target
     /// resultados. Recorre el dispositivo: fuera del hilo de la interfaz y cancelable.
     /// </summary>
     public SearchResult Search(string query, string folder = "", int limit = 500, CancellationToken cancellationToken = default) =>
-        _engine.Search(this, query, folder, limit, cancellationToken);
+        _engine.Explorer.Search(this, query, folder, limit, cancellationToken);
 
     /// <summary>
     /// Empieza a vigilar una carpeta del dispositivo (sin sus subcarpetas): su <see cref="FolderWatch.Version"/>
     /// sube con cada cambio, también los hechos fuera de la app. Hay que liberarla al dejar de mirarla.
     /// </summary>
-    public FolderWatch Watch(string folder = "") => _engine.Watch(this, folder);
+    public FolderWatch Watch(string folder = "") => _engine.Explorer.Watch(this, folder);
 
     /// <summary>Crea la carpeta <paramref name="name"/> dentro de <paramref name="folder"/>. Devuelve su ruta dentro del destino.</summary>
-    public string CreateFolder(string folder, string name) => _engine.CreateFolder(this, folder, name);
+    public string CreateFolder(string folder, string name) => _engine.Explorer.CreateFolder(this, folder, name);
 
     /// <summary>
     /// Renombra un fichero o carpeta del destino (no la raíz). Lo entregado dentro sigue contando
     /// como entregado con la ruta nueva. Se niega si algo de ahí se está copiando o espera turno.
     /// </summary>
-    public string Rename(string path, string newName) => _engine.Rename(this, path, newName);
+    public string Rename(string path, string newName) => _engine.Explorer.Rename(this, path, newName);
 
     /// <summary>
     /// Borra ficheros o carpetas enteras del destino (no la raíz). Se niega, sin borrar nada, si
@@ -202,7 +200,7 @@ public sealed class Target
     /// <para><paramref name="progress"/> recibe cómo va tras cada fichero (en un dispositivo lento,
     /// borrar mucho tarda): primero cuenta lo que hay y luego borra.</para>
     /// </summary>
-    public DeleteResult Delete(IEnumerable<string> paths, IProgress<DeleteProgress>? progress = null) => _engine.Delete(this, paths, progress);
+    public DeleteResult Delete(IEnumerable<string> paths, IProgress<DeleteProgress>? progress = null) => _engine.Explorer.Delete(this, paths, progress);
 
     /// <summary>
     /// Quita lo que dice <paramref name="plan"/> (de <see cref="CopyEngine.PlanRemoval"/>), con las
@@ -210,7 +208,7 @@ public sealed class Target
     /// lo quitado deja de contar como entregado y va al historial. Después quita las carpetas de la
     /// tirada que se quedaron vacías.
     /// </summary>
-    public DeleteResult RemoveDropped(RemovalPlan plan, IProgress<DeleteProgress>? progress = null) => _engine.RemoveDropped(this, plan, progress);
+    public DeleteResult RemoveDropped(RemovalPlan plan, IProgress<DeleteProgress>? progress = null) => _engine.Explorer.RemoveDropped(this, plan, progress);
 
     /// <summary>Parciales (.xpart) que no se pudieron borrar porque el dispositivo no estaba. Bajo Sync.</summary>
     internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -225,11 +223,6 @@ public sealed class Target
     // Marca de sesión: un candado propio para escribirla o borrarla (E/S fuera del candado del engine).
     internal Lock MarkerLock { get; } = new();
 
-    /// <summary>Memoria del explorador (null hasta que se explora, o si está desactivada). Bajo <see cref="CopyEngine.Sync"/>.</summary>
-    internal DeviceIndex? Index { get; set; }
-
-    /// <summary>Carpetas que se están vigilando. Bajo su propio candado.</summary>
-    internal List<FolderWatch> Watches { get; } = [];
     internal bool MarkerOnDisk { get; set; }
     internal bool MarkerFailed { get; set; }
 

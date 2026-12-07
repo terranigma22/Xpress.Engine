@@ -62,65 +62,9 @@ public sealed partial class CopyEngine
         folder = Path.TrimEndingDirectorySeparator(folder);
         path = Path.TrimEndingDirectorySeparator(path);
         return Planner.PathComparer.Equals(folder, path)
-            || path.StartsWith(folder + Path.DirectorySeparatorChar, PathCase)
-            || path.StartsWith(folder + Path.AltDirectorySeparatorChar, PathCase);
+            || path.StartsWith(folder + Path.DirectorySeparatorChar, ExplorerPaths.PathCase)
+            || path.StartsWith(folder + Path.AltDirectorySeparatorChar, ExplorerPaths.PathCase);
     }
 
     private static int Depth(string relative) => relative.Count(c => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar);
-
-    internal DeleteResult RemoveDropped(Target target, RemovalPlan plan, IProgress<DeleteProgress>? progress)
-    {
-        ArgumentNullException.ThrowIfNull(plan);
-        if (plan.TargetId != target.Id || !Planner.PathComparer.Equals(Path.GetFullPath(plan.Root), Path.GetFullPath(target.Root)))
-            throw new ArgumentException("El plan es de otro destino.", nameof(plan));
-        if (plan.Refused is not null) throw new InvalidOperationException(plan.Refused);
-        EnsureConnected(target);
-        var root = Path.GetFullPath(target.Root);
-        var items = plan.Remove.Select(f => ExplorerPath(target, f.Path, allowRoot: false)).Distinct(Planner.PathComparer).ToList();
-        return WhileDeleting(target, items, () =>
-        {
-            var result = DeleteCore(target, root, items, progress);
-            RemoveEmptyFolders(target, root, plan.Folders);
-            return result;
-        });
-    }
-
-    /// <summary>
-    /// Quita las carpetas que se quedaron vacías. Vacía es sin nada más que ficheros ocultos o de
-    /// sistema (.DS_Store, Thumbs.db, desktop.ini, los «._» de macOS), que tampoco se copian.
-    /// Nunca la raíz, nunca una carpeta con algo dentro ni una en la que se esté copiando.
-    /// </summary>
-    private void RemoveEmptyFolders(Target target, string root, IReadOnlyList<string> folders)
-    {
-        var index = IndexFor(target);
-        foreach (var relative in folders)
-        {
-            string full;
-            try { full = ExplorerPath(target, relative, allowRoot: false); }
-            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { continue; }   // no es una carpeta que se pueda tocar
-            if (!Directory.Exists(full)) continue;
-            lock (Sync) if (IsBusy(target, full)) continue;
-            try
-            {
-                if (Directory.EnumerateDirectories(full).Any()) continue;
-                var junk = Directory.EnumerateFiles(full).ToList();
-                if (junk.Any(f => (File.GetAttributes(f) & (FileAttributes.Hidden | FileAttributes.System)) == 0
-                    && !Path.GetFileName(f).StartsWith('.'))) continue;
-                foreach (var file in junk)
-                {
-                    File.SetAttributes(file, FileAttributes.Normal);
-                    File.Delete(file);
-                }
-                Directory.Delete(full);
-                var rel = Path.GetRelativePath(root, full);
-                index?.Removed(rel);
-                index?.MarkStale(Path.GetDirectoryName(rel) ?? "");
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                // Se queda la carpeta: no es lo que se tiró, y un fallo aquí no tumba lo ya quitado.
-                index?.MarkStale(Path.GetRelativePath(root, full));
-            }
-        }
-    }
 }

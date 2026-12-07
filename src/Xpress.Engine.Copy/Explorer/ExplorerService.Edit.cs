@@ -1,0 +1,197 @@
+using static Xpress.Engine.Copy.Internal.ExplorerPaths;
+
+namespace Xpress.Engine.Copy.Internal;
+
+/// <summary>Cambiar el dispositivo desde el explorador: carpeta nueva, renombrar, borrar y quitar tirando.</summary>
+internal sealed partial class ExplorerService
+{
+    public string CreateFolder(Target target, string folder, string name)
+    {
+        EnsureConnected(target);
+        var dir = Resolve(target, folder, allowRoot: true);
+        var full = Path.Combine(dir, ValidName(name));
+        if (Directory.Exists(full) || File.Exists(full)) throw new IOException($"Ya existe «{name.Trim()}».");
+        Directory.CreateDirectory(full);
+        var created = Path.GetRelativePath(Path.GetFullPath(target.Root), full);
+        IndexFor(target)?.FolderCreated(created);
+        return created;
+    }
+
+    public string Rename(Target target, string path, string newName)
+    {
+        EnsureConnected(target);
+        var full = Resolve(target, path, allowRoot: false);
+        var to = Path.Combine(Path.GetDirectoryName(full)!, ValidName(newName));
+        ThrowIfBusy(target, full);
+        var isFolder = Directory.Exists(full);
+        if (!isFolder && !File.Exists(full)) throw new FileNotFoundException("Ya no existe.");
+        var onlyCase = Planner.PathComparer.Equals(full, to);
+        if (!onlyCase && (Directory.Exists(to) || File.Exists(to))) throw new IOException($"Ya existe «{newName.Trim()}».");
+
+        var root = Path.GetFullPath(target.Root);
+        var oldRel = Path.GetRelativePath(root, full);
+        var newRel = Path.GetRelativePath(root, to);
+        var index = IndexFor(target);
+        index?.Expect(oldRel);
+        index?.Expect(newRel);
+        try
+        {
+            if (isFolder) Directory.Move(full, to);
+            else File.Move(full, to);
+            index?.Renamed(oldRel, newRel);
+        }
+        finally { index?.Done(oldRel); index?.Done(newRel); }
+
+        // Lo entregado sigue siendo lo entregado, con su ruta nueva.
+        host.Renamed(target, oldRel, newRel);
+        return newRel;
+    }
+
+    public DeleteResult Delete(Target target, IEnumerable<string> paths, IProgress<DeleteProgress>? progress = null)
+    {
+        EnsureConnected(target);
+        var root = Path.GetFullPath(target.Root);
+        var items = paths.Select(p => Resolve(target, p, allowRoot: false)).Distinct(Planner.PathComparer).ToList();
+        return host.WhileDeleting(target, items, () => DeleteCore(target, root, items, progress));
+    }
+
+    private DeleteResult DeleteCore(Target target, string root, List<string> items, IProgress<DeleteProgress>? progress)
+    {
+        // Lo que se va a borrar no es «borrado fuera de la app» aunque se note antes de terminar.
+        var expecting = IndexFor(target);
+        foreach (var full in items) expecting?.Expect(Path.GetRelativePath(root, full));
+
+        var deleted = new List<(string Full, long Length)>();
+        var failed = new List<(string Path, string Reason)>();
+        // Primero lo que hay (todo lo de dentro de cada carpeta, también lo oculto): así se sabe el total.
+        var all = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        var filesOf = items.ToDictionary(full => full,
+            full => Directory.Exists(full) ? Directory.EnumerateFiles(full, "*", all).ToList() : [], Planner.PathComparer);
+        var total = filesOf.Values.Sum(f => f.Count) + items.Count(f => !Directory.Exists(f));
+        var done = 0;
+        long freed = 0;
+        progress?.Report(new DeleteProgress(0, total, 0));
+        void DeleteFile(string file)
+        {
+            try
+            {
+                io.OnDelete(file);
+                var info = new FileInfo(file);
+                // Ya no está: otro lo borró entre contar y borrar. En macOS, en discos FAT/exFAT, al borrar
+                // un fichero el sistema borra con él su «._fichero» (AppleDouble). No es un fallo.
+                if (!info.Exists) { progress?.Report(new DeleteProgress(++done, total, freed)); return; }
+                var length = info.Length;
+                if (info.IsReadOnly) info.IsReadOnly = false;
+                info.Delete();
+                deleted.Add((file, length));
+                freed += length;
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Desapareció justo ahora (mismo caso): tampoco es un fallo.
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                failed.Add((Path.GetRelativePath(root, file), $"No se pudo borrar: {e.Message}"));
+            }
+            progress?.Report(new DeleteProgress(++done, total, freed));
+        }
+        foreach (var full in items)
+        {
+            if (Directory.Exists(full))
+            {
+                // Todo lo de dentro, también lo oculto: es la carpeta lo que se borra.
+                var before = failed.Count;
+                foreach (var file in filesOf[full]) DeleteFile(file);
+                if (failed.Count > before) continue;   // la carpeta se queda con lo que no se pudo borrar
+                try { Directory.Delete(full, recursive: true); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    failed.Add((Path.GetRelativePath(root, full), $"No se pudo borrar: {e.Message}"));
+                }
+            }
+            else if (File.Exists(full)) DeleteFile(full);
+            else
+            {
+                failed.Add((Path.GetRelativePath(root, full), "Ya no existe."));
+                progress?.Report(new DeleteProgress(++done, total, freed));
+            }
+        }
+
+        // La memoria del explorador olvida lo borrado (lo que no se pudo borrar se relee al visitarlo).
+        if (IndexFor(target) is { } index)
+            foreach (var full in items)
+            {
+                var rel = Path.GetRelativePath(root, full);
+                if (!Directory.Exists(full) && !File.Exists(full)) index.Removed(rel);
+                else index.MarkStale(Path.GetDirectoryName(rel) ?? "");
+                index.Done(rel);
+            }
+
+        // Ya no está en el dispositivo: deja de contar, y una tirada nueva lo vuelve a copiar.
+        host.Deleted(target, [.. deleted.Select(d => (Path.GetRelativePath(root, d.Full), d.Length))]);
+        return new DeleteResult(deleted.Count, deleted.Sum(d => d.Length), failed);
+    }
+
+    public DeleteResult RemoveDropped(Target target, RemovalPlan plan, IProgress<DeleteProgress>? progress)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (plan.TargetId != target.Id || !Planner.PathComparer.Equals(Path.GetFullPath(plan.Root), Path.GetFullPath(target.Root)))
+            throw new ArgumentException("El plan es de otro destino.", nameof(plan));
+        if (plan.Refused is not null) throw new InvalidOperationException(plan.Refused);
+        EnsureConnected(target);
+        var root = Path.GetFullPath(target.Root);
+        var items = plan.Remove.Select(f => Resolve(target, f.Path, allowRoot: false)).Distinct(Planner.PathComparer).ToList();
+        return host.WhileDeleting(target, items, () =>
+        {
+            var result = DeleteCore(target, root, items, progress);
+            RemoveEmptyFolders(target, root, plan.Folders);
+            return result;
+        });
+    }
+
+    /// <summary>
+    /// Quita las carpetas que se quedaron vacías. Vacía es sin nada más que ficheros ocultos o de
+    /// sistema (.DS_Store, Thumbs.db, desktop.ini, los «._» de macOS), que tampoco se copian.
+    /// Nunca la raíz, nunca una carpeta con algo dentro ni una en la que se esté copiando.
+    /// </summary>
+    private void RemoveEmptyFolders(Target target, string root, IReadOnlyList<string> folders)
+    {
+        var index = IndexFor(target);
+        foreach (var relative in folders)
+        {
+            string full;
+            try { full = Resolve(target, relative, allowRoot: false); }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { continue; }   // no es una carpeta que se pueda tocar
+            if (!Directory.Exists(full)) continue;
+            if (host.IsBusy(target, full)) continue;
+            try
+            {
+                if (Directory.EnumerateDirectories(full).Any()) continue;
+                var junk = Directory.EnumerateFiles(full).ToList();
+                if (junk.Any(f => (File.GetAttributes(f) & (FileAttributes.Hidden | FileAttributes.System)) == 0
+                    && !Path.GetFileName(f).StartsWith('.'))) continue;
+                foreach (var file in junk)
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                    File.Delete(file);
+                }
+                Directory.Delete(full);
+                var rel = Path.GetRelativePath(root, full);
+                index?.Removed(rel);
+                index?.MarkStale(Path.GetDirectoryName(rel) ?? "");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Se queda la carpeta: no es lo que se tiró, y un fallo aquí no tumba lo ya quitado.
+                index?.MarkStale(Path.GetRelativePath(root, full));
+            }
+        }
+    }
+
+    /// <summary>Se niega si hay trabajo vivo en esa ruta (o dentro, si es carpeta).</summary>
+    private void ThrowIfBusy(Target target, string full)
+    {
+        if (host.IsBusy(target, full)) throw new InvalidOperationException($"Se está copiando «{Path.GetFileName(full)}»: cancélalo antes.");
+    }
+}

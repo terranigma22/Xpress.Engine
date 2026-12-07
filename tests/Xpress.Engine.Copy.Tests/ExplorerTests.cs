@@ -398,17 +398,17 @@ public sealed class ExplorerTests
 
         // Desde la raíz: la raíz y A (un nivel más), pero no B.
         await Until(() => target.IndexState is { Complete: true, Folders: >= 1 }, "raíz y A indexadas");
-        Assert.NotNull(target.Index!.Info("A", []).Items);
-        Assert.Null(target.Index.Info(Path.Combine("A", "B"), []).Items);
+        Assert.NotNull(engine.Explorer.IndexOf(target)!.Info("A", []).Items);
+        Assert.Null(engine.Explorer.IndexOf(target)!.Info(Path.Combine("A", "B"), []).Items);
 
         // Entrar en A: se indexa A y un nivel más (B). C queda para cuando se entre en B.
         Assert.Equal(["B"], target.Browse("A").Entries.Select(e => e.Name));
-        await Until(() => target.Index!.Info(Path.Combine("A", "B"), []).Items is not null, "B indexada al entrar en A");
-        Assert.Null(target.Index.Info(Path.Combine("A", "B", "C"), []).Items);
+        await Until(() => engine.Explorer.IndexOf(target)!.Info(Path.Combine("A", "B"), []).Items is not null, "B indexada al entrar en A");
+        Assert.Null(engine.Explorer.IndexOf(target)!.Info(Path.Combine("A", "B", "C"), []).Items);
 
         // Entrar en B: ahora el nivel siguiente es C.
         Assert.Equal(["C"], target.Browse(Path.Combine("A", "B")).Entries.Select(e => e.Name));
-        await Until(() => target.Index!.Info(Path.Combine("A", "B", "C"), []).Items is not null, "C indexada al entrar en B");
+        await Until(() => engine.Explorer.IndexOf(target)!.Info(Path.Combine("A", "B", "C"), []).Items is not null, "C indexada al entrar en B");
     }
 
     [Fact]
@@ -422,7 +422,7 @@ public sealed class ExplorerTests
 
         await Until(() => target.IndexState is { Complete: true, Folders: >= 3 }, "recorrido completo");
         Assert.Equal(IndexDepth.Full, target.IndexState!.Depth);
-        Assert.Equal(2, target.Index!.Info(Path.Combine("Fotos", "2024"), []).Items);
+        Assert.Equal(2, engine.Explorer.IndexOf(target)!.Info(Path.Combine("Fotos", "2024"), []).Items);
     }
 
     [Fact]
@@ -467,7 +467,7 @@ public sealed class ExplorerTests
         var target = engine.AddTarget(dst.Path, new TargetConfig { IndexDepth = IndexDepth.Full });
 
         await Until(() => target.IndexState is { Complete: true, Folders: <= 3 }, "tope de caché");
-        Assert.Equal(10, target.Index!.Info("", []).Items);
+        Assert.Equal(10, engine.Explorer.IndexOf(target)!.Info("", []).Items);
     }
 
     private static async Task Until(Func<bool> condition, string what)
@@ -500,11 +500,11 @@ public sealed class ExplorerTests
         await Until(() => target.Browse().Entries.Single().Size == 3_500, "tamaño de Series desde la raíz");
 
         // Entrar en lo ya leído no lee el disco.
-        var reads = target.Index!.DiskReads;
+        var reads = engine.Explorer.IndexOf(target)!.DiskReads;
         var again = target.Browse(Path.Combine("Series", "Show"));
         Assert.True(again.FromCache);
         Assert.Equal(["e1.bin", "e2.bin"], again.Entries.Select(e => e.Name));
-        Assert.Equal(reads, target.Index.DiskReads);
+        Assert.Equal(reads, engine.Explorer.IndexOf(target)!.DiskReads);
 
         // Lo que hace el explorador actualiza la memoria sin releer.
         target.Rename(Path.Combine("Series", "Show", "e2.bin"), "e3.bin");
@@ -512,7 +512,7 @@ public sealed class ExplorerTests
         target.CreateFolder("Series", "Nueva");
         Assert.Equal(["Nueva", "Show"], target.Browse("Series").Entries.Select(e => e.Name));
         Assert.Equal(["e1.bin", "e3.bin"], target.Browse(Path.Combine("Series", "Show")).Entries.Select(e => e.Name));
-        Assert.Equal(reads, target.Index.DiskReads);
+        Assert.Equal(reads, engine.Explorer.IndexOf(target)!.DiskReads);
     }
 
     [Fact]
@@ -534,7 +534,7 @@ public sealed class ExplorerTests
 
         // Lo entregado aparece sin leer el disco, y quien mira la carpeta se entera.
         var before = watch.Version;
-        var reads = target.Index!.DiskReads;
+        var reads = engine.Explorer.IndexOf(target)!.DiskReads;
         await engine.Copy([show], [target], new CopyOptions { Structure = Structure.KeepFolder }).Completion.WaitAsync(Timeout, Ct);
         Assert.True(watch.Version > before);
         var listing = target.Browse("Show");
@@ -542,7 +542,7 @@ public sealed class ExplorerTests
         Assert.Equal(["e1.bin", "e2.bin", "e10.bin", "viejo.bin"], listing.Entries.Select(e => e.Name));
         Assert.All(listing.Entries.Take(3), e => Assert.Equal(EntryState.Delivered, e.State));
         // Como mucho, el revalidador de fondo relee la carpeta una vez si había pasado el margen.
-        Assert.InRange(target.Index.DiskReads, reads, reads + 1);
+        Assert.InRange(engine.Explorer.IndexOf(target)!.DiskReads, reads, reads + 1);
 
         // Un cambio de fuera (lo avisa el sistema): la siguiente visita lee el disco.
         File.WriteAllText(Path.Combine(dst.Path, "Show", "fuera.bin"), "x");
@@ -559,7 +559,7 @@ public sealed class ExplorerTests
         var listing = target.Browse();
         Assert.False(listing.FromCache);
         Assert.Null(listing.Entries.Single().Items);
-        Assert.Null(target.Index);
+        Assert.Null(engine.Explorer.IndexOf(target));
         File.WriteAllText(Path.Combine(dst.Path, "b.bin"), "x");
         Assert.Contains(target.Browse().Entries, e => e.Name == "b.bin");
     }
