@@ -213,11 +213,11 @@ public sealed class PerformanceTests
         await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 2L * 1024 * 1024, SharedChunk = Chunk });
         var ta = engine.AddTarget(a.Path);
         var tb = engine.AddTarget(b.Path);
-        var pool = engine.SharedBudget.Pool;
+        var pool = engine.Memory.Shared.Pool;
         await engine.Copy([show], [ta, tb]).Completion.WaitAsync(Timeout, Ct);
 
         // Se reutilizan: nunca se crearon más búferes de los que caben en el presupuesto.
-        Assert.InRange((long)pool.Allocated * Chunk, Chunk, engine.SharedBudget.Capacity);
+        Assert.InRange((long)pool.Allocated * Chunk, Chunk, engine.Memory.Shared.Capacity);
         var limit = DateTime.UtcNow + TimeSpan.FromSeconds(10);
         while (pool.Used && DateTime.UtcNow < limit) await Task.Delay(50, Ct);
         Assert.False(pool.Used, "en reposo se sueltan los búferes");

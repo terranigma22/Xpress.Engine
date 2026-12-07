@@ -52,36 +52,10 @@ public sealed partial class CopyEngine : ICopyEngine
         DeviceProbe = services.DeviceProbe;
         _lastMaintenanceUtc = Clock.UtcNow;
         // Un preset manda: se resuelve para la RAM del equipo y sustituye a los valores sueltos.
-        var profile = MemoryPresets.For(options.Preset, MachineRam(), options.SharedChunk)
-            ?? new MemoryProfile(
-                MemoryPreset.Advanced,
-                options.MemoryMode,
-                options.SharedRam ?? AutoSharedRam(options.SharedChunk, options.KeepFreeRam),
-                options.ProcessRam,
-                options.ExtraRam,
-                options.KeepFreeRam,
-                options.LimitRam);
-        var sharedRam = profile.SharedRam;
-        if (sharedRam <= 0) throw new ArgumentException("SharedRam debe ser mayor que 0.", nameof(options));
-        if (options.SharedChunk <= 0 || options.SharedChunk > int.MaxValue / 2)
-            throw new ArgumentException("SharedChunk está fuera de rango.", nameof(options));
-        if (options.SharedChunk > sharedRam)
-            throw new ArgumentException(
-                $"El trozo compartido ({options.SharedChunk} bytes) no cabe en SharedRam ({sharedRam} bytes).", nameof(options));
-        if (profile.ProcessRam <= 0) throw new ArgumentException("ProcessRam debe ser positivo.", nameof(options));
-        if (profile.ExtraRam < 0) throw new ArgumentException("ExtraRam no puede ser negativo.", nameof(options));
-        if (profile.KeepFreeRam < 0) throw new ArgumentException("KeepFreeRam no puede ser negativo.", nameof(options));
+        Memory = MemoryManager.Create(options, Timings, IsolatedBudgets);
         if (options.TelemetryInterval <= TimeSpan.Zero) throw new ArgumentException("TelemetryInterval debe ser positivo.", nameof(options));
 
         Options = options;
-        Preset = profile.Preset;
-        Profile = profile;
-        SharedBudget = new RamBudget(sharedRam, options.SharedChunk);
-        LimitRam = profile.LimitRam;
-        MemoryMode = profile.Mode;
-        ProcessRam = profile.ProcessRam;
-        ExtraRam = profile.ExtraRam;
-        KeepFreeRam = profile.KeepFreeRam;
         _health = new HealthMonitor(Clock, _shutdown.Token);
         _background = new BackgroundWork(_health);
         _journal = new SessionJournal(services.JournalStore, Clock, Timings, GetJournal);
@@ -95,23 +69,6 @@ public sealed partial class CopyEngine : ICopyEngine
         _telemetry = _health.SuperviseAsync("telemetría", RunTelemetryAsync, _shutdown.Token);
         _planner = _health.SuperviseAsync("planificador", RunPlannerAsync, _shutdown.Token);
         _watch = _health.SuperviseAsync("reconexión", RunReconnectWatchAsync, _shutdown.Token);
-    }
-
-    /// <summary>
-    /// Techo automático: toda la RAM que ve el runtime menos la reserva del sistema. No se reserva
-    /// de golpe; solo acota lo que el presupuesto compartido puede llegar a usar.
-    /// </summary>
-    private static long AutoSharedRam(long chunk, long keepFree)
-    {
-        var total = MachineRam();
-        return Math.Max(chunk, total - keepFree);
-    }
-
-    /// <summary>RAM del equipo que ve el runtime; si no la da, la de un PC de 4 GB.</summary>
-    internal static long MachineRam()
-    {
-        var total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-        return total > 0 ? total : 4L * 1024 * 1024 * 1024;
     }
 
     /// <summary>Crea un engine. Sin argumentos, usa los valores por defecto.</summary>
@@ -359,7 +316,7 @@ public sealed partial class CopyEngine : ICopyEngine
                     t.FilesRecopied, t.WorkingTime, progressDone, progressTotal, t.RepeatsOpen,
                     t.FilesCancelled, t.CancelledRecentFiles, t.FilesDeleted, t.FilesMoved,
                     RamInUse: t.IsolatedBudget?.InUse ?? t.SharedQueued,
-                    RamLimit: t.IsolatedBudget?.Capacity ?? SharedRamWithExtraOf(t));
+                    RamLimit: t.IsolatedBudget?.Capacity ?? Memory.SharedRamWithExtraOf(t));
             }).ToList();
             // Lo que le queda a cada lector: cada fichero de origen una vez, aunque vaya a varios destinos.
             static ReaderSnapshot WithPending(ReaderStats stats, List<Transfer> pending)
@@ -371,9 +328,9 @@ public sealed partial class CopyEngine : ICopyEngine
                 .. _readers.Values.Select(r => WithPending(r.Stats, r.Pending)),
                 .. _targets.Where(t => t.Isolated is not null).Select(t => WithPending(t.Isolated!.Stats, t.Isolated!.Pending))];
 
-            ramInUse = SharedBudget.InUse;
-            ramCapacity = SharedBudget.Capacity;
-            ramRetained = SharedBudget.Pool.RetainedBytes
+            ramInUse = Memory.Shared.InUse;
+            ramCapacity = Memory.Shared.Capacity;
+            ramRetained = Memory.Shared.Pool.RetainedBytes
                 + _targets.Sum(t => t.IsolatedBudget?.Pool.RetainedBytes ?? 0);
             paused = IsPaused;
             health = Health;
@@ -445,100 +402,74 @@ public sealed partial class CopyEngine : ICopyEngine
     /// <summary>Protege colas, estados de transferencia y estadísticas de destinos.</summary>
     internal Lock Sync { get; } = new();
 
-    internal RamBudget SharedBudget { get; }
+    /// <summary>La memoria del engine: presupuestos, topes por destino y reserva del sistema.</summary>
+    internal MemoryManager Memory { get; }
 
+    // Los presupuestos de los destinos aislados vivos, leídos con el candado del núcleo.
+    private IReadOnlyList<RamBudget> IsolatedBudgets()
+    {
+        lock (Sync) return [.. _targets.Select(t => t.IsolatedBudget).OfType<RamBudget>()];
+    }
 
     /// <summary>RAM compartida efectiva (la configurada al crear el engine, o la automática).</summary>
-    public long SharedRam => SharedBudget.Capacity;
+    public long SharedRam => Memory.Shared.Capacity;
 
     /// <summary>
     /// Nivel de memoria con el que se creó el engine (ver <see cref="EngineOptions.Preset"/>). Un
     /// preset se resuelve para este equipo y no deja valores sueltos a medias.
     /// </summary>
-    public MemoryPreset Preset { get; private set; }
+    public MemoryPreset Preset => Memory.Preset;
 
     /// <summary>
     /// Valores de memoria del engine. Con Básico o Intermedio, ya vienen recortados a la RAM del
     /// equipo; con Avanzado, reflejan lo que se pidió al crear el engine. El techo del perfil es el
     /// objetivo: el efectivo es <see cref="SharedRam"/> hasta que se cree otro engine.
     /// </summary>
-    public MemoryProfile Profile { get; private set; }
+    public MemoryProfile Profile => Memory.Profile;
 
     /// <summary>
     /// Aplica un perfil de memoria. Los topes por dispositivo y la reserva cambian al momento; el
     /// techo compartido solo cambia al crear otro engine. Devuelve <c>true</c> si el techo cambia y
     /// hace falta reiniciar. Con un preset, el engine lo vuelve a resolver para este equipo.
     /// </summary>
-    public bool ApplyMemory(MemoryProfile profile)
-    {
-        if (profile.ProcessRam <= 0)
-            throw new ArgumentException("ProcessRam debe ser positivo.", nameof(profile));
-        if (profile.ExtraRam < 0)
-            throw new ArgumentException("ExtraRam no puede ser negativo.", nameof(profile));
-        if (profile.KeepFreeRam < 0)
-            throw new ArgumentException("KeepFreeRam no puede ser negativo.", nameof(profile));
-
-        var effective = MemoryPresets.For(profile.Preset, MachineRam(), Options.SharedChunk) ?? profile;
-        Preset = effective.Preset;
-        Profile = effective;
-        LimitRam = effective.LimitRam;
-        MemoryMode = effective.Mode;
-        ProcessRam = effective.ProcessRam;
-        ExtraRam = effective.ExtraRam;
-        KeepFreeRam = effective.KeepFreeRam;
-        return effective.SharedRam != SharedRam;
-    }
+    public bool ApplyMemory(MemoryProfile profile) => Memory.Apply(profile);
 
     /// <summary>«Limitar RAM» (ver <see cref="EngineOptions.LimitRam"/>). Se puede cambiar en marcha.</summary>
-    public bool LimitRam { get; set; }
+    public bool LimitRam
+    {
+        get => Memory.LimitRam;
+        set => Memory.LimitRam = value;
+    }
 
     /// <summary>
     /// Qué hace el lector con un destino lento a mitad de fichero (ver <see cref="EngineOptions.MemoryMode"/>).
     /// Se puede cambiar en marcha; afecta a los ficheros que empiecen después.
     /// </summary>
-    public MemoryMode MemoryMode { get; set; }
-
-    /// <summary>«RAM por proceso» (ver <see cref="EngineOptions.ProcessRam"/>). Se puede cambiar en marcha.</summary>
-    public long ProcessRam { get; set; }
-
-    /// <summary>«RAM extra por proceso» (ver <see cref="EngineOptions.ExtraRam"/>). Se puede cambiar en marcha.</summary>
-    public long ExtraRam { get; set; }
-
-    /// <summary>«RAM libre» (ver <see cref="EngineOptions.KeepFreeRam"/>). Se puede cambiar en marcha.</summary>
-    public long KeepFreeRam { get; set; }
-
-
-
-
-    /// <summary>Tope de RAM compartida de un destino: su <c>MaxRam</c> o la RAM por proceso configurada.</summary>
-    internal long SharedRamOf(Target target) =>
-        Math.Max(Options.SharedChunk, (target.Config.Read as SharedRead)?.MaxRam ?? ProcessRam);
-
-    /// <summary>Hasta dónde puede estar un destino para sumarse a una lectura: su RAM por proceso más la extra.</summary>
-    internal long SharedRamWithExtraOf(Target target) =>
-        Math.Max(SharedRamOf(target), SharedRamOf(target) + ExtraRam);
-
-    /// <summary>
-    /// Bloques que caben en la cola de un destino para un fichero, según el modo. Devuelve 0 en
-    /// <see cref="MemoryMode.Throughput"/> (cola sin tope). En <see cref="MemoryMode.Bounded"/>:
-    /// el fichero entero si cabe en la RAM libre y no se limita; si no, ProcessRam + ExtraRam.
-    /// Nunca pasa de lo que cabe en el presupuesto compartido.
-    /// </summary>
-    internal int LaneCapacityChunks(SourceFile file, Target target)
+    public MemoryMode MemoryMode
     {
-        if (MemoryMode != MemoryMode.Bounded) return 0;
-        var chunk = Options.SharedChunk;
-        var cap = !LimitRam && FitsInFreeRam(file.Length) ? file.Length : SharedRamWithExtraOf(target);
-        var budgetChunks = Math.Max(1, SharedBudget.Capacity / chunk);
-        var chunks = Math.Max(1, (cap + chunk - 1) / chunk);
-        return (int)Math.Min(int.MaxValue, Math.Min(chunks, budgetChunks));
+        get => Memory.Mode;
+        set => Memory.Mode = value;
     }
 
-    /// <summary>Si el fichero cabe en la RAM libre que el engine puede ocupar (libre − reserva).</summary>
-    private bool FitsInFreeRam(long length)
+    /// <summary>«RAM por proceso» (ver <see cref="EngineOptions.ProcessRam"/>). Se puede cambiar en marcha.</summary>
+    public long ProcessRam
     {
-        if (Options.MemoryProbe?.AvailableBytes() is not long available) return false;
-        return length <= Math.Max(0, available - KeepFreeRam);
+        get => Memory.ProcessRam;
+        set => Memory.ProcessRam = value;
+    }
+
+    /// <summary>«RAM extra por proceso» (ver <see cref="EngineOptions.ExtraRam"/>). Se puede cambiar en marcha.</summary>
+    public long ExtraRam
+    {
+        get => Memory.ExtraRam;
+        set => Memory.ExtraRam = value;
+    }
+
+    /// <summary>«RAM libre» (ver <see cref="EngineOptions.KeepFreeRam"/>). Se puede cambiar en marcha.</summary>
+    public long KeepFreeRam
+    {
+        get => Memory.KeepFreeRam;
+        set => Memory.KeepFreeRam = value;
     }
 
     // Fixed: ficheros con su ruta dentro del destino ya decidida (Clonar lista).
@@ -1501,65 +1432,6 @@ public sealed partial class CopyEngine : ICopyEngine
     }
 
     /// <summary>
-    /// Si el sistema tiene menos RAM libre que <see cref="EngineOptions.KeepFreeRam"/> y el engine
-    /// está ocupando memoria, espera a que se libere. Única espera por sondeo, a propósito.
-    /// </summary>
-    internal async Task WaitForFreeRamAsync(CancellationToken ct, ReaderStats? stats = null)
-    {
-        var probe = Options.MemoryProbe;
-        if (probe is null) return;
-        try
-        {
-            while (KeepFreeRam > 0 && probe.AvailableBytes() is long available && available < KeepFreeRam && EngineRamInUse() > 0)
-            {
-                if (stats is not null) stats.State = ReaderState.WaitingFreeRam;
-                await Task.Delay(250, ct).ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            if (stats is { State: ReaderState.WaitingFreeRam }) stats.State = ReaderState.Reading;
-        }
-    }
-
-    /// <summary>Vacía los búferes guardados si se usaron. Devuelve si había algo que soltar.</summary>
-    private bool ReleaseIdleRam()
-    {
-        List<BlockPool> pools;
-        lock (Sync) pools = [SharedBudget.Pool, .. _targets.Where(t => t.IsolatedBudget is not null).Select(t => t.IsolatedBudget!.Pool)];
-        var used = pools.Where(p => p.Used).ToList();
-        foreach (var pool in used) pool.Clear();
-        return used.Count > 0;
-    }
-
-    /// <summary>
-    /// Con trabajo en curso: si el pool retiene más de lo que se está usando, se vacía y se
-    /// devuelve al sistema. Así la RAM baja cuando un destino termina aunque otro siga copiando.
-    /// </summary>
-    internal void MaintainMemory(long inUse)
-    {
-        var retained = RetainedRam();
-        if (retained <= Timings.MaintainMinRetained || retained <= inUse) return;
-        ReleaseIdleRam();
-        BlockPool.ReleaseToSystem();
-    }
-
-
-    /// <summary>Bytes que los pools guardan libres ahora mismo (no es RAM en uso).</summary>
-    internal long RetainedRam()
-    {
-        lock (Sync)
-            return SharedBudget.Pool.RetainedBytes
-                + _targets.Sum(t => t.IsolatedBudget?.Pool.RetainedBytes ?? 0);
-    }
-
-    private long EngineRamInUse()
-    {
-        lock (Sync)
-            return SharedBudget.InUse + _targets.Sum(t => t.IsolatedBudget?.InUse ?? 0);
-    }
-
-    /// <summary>
     /// Pone una transferencia en la cola de quien la va a atender, creándolo si no existe: el
     /// lector del volumen de origen (compartido) o el escritor del destino (aislado).
     /// </summary>
@@ -1809,7 +1681,7 @@ public sealed partial class CopyEngine : ICopyEngine
 
     private void TickTelemetry(ref DateTime idleSince)
     {
-        var inUse = EngineRamInUse();
+        var inUse = Memory.InUse();
         if (inUse > 0)
         {
             idleSince = Clock.UtcNow;
@@ -1819,10 +1691,10 @@ public sealed partial class CopyEngine : ICopyEngine
             if (Clock.UtcNow - _lastMaintenanceUtc >= Timings.MaintenanceInterval)
             {
                 _lastMaintenanceUtc = Clock.UtcNow;
-                MaintainMemory(inUse);
+                Memory.Maintain(inUse);
             }
         }
-        else if (Clock.UtcNow - idleSince > TimeSpan.FromSeconds(2) && ReleaseIdleRam())
+        else if (Clock.UtcNow - idleSince > TimeSpan.FromSeconds(2) && Memory.ReleaseIdle())
         {
             BlockPool.ReleaseToSystem();
         }

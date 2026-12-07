@@ -68,7 +68,7 @@ public sealed class MemoryPresetTests
     [Fact]
     public async Task Creating_the_engine_with_a_preset_applies_its_resolved_values()
     {
-        var expected = MemoryPresets.For(MemoryPreset.Basic, CopyEngine.MachineRam())!;
+        var expected = MemoryPresets.For(MemoryPreset.Basic, Internal.MemoryManager.MachineRam())!;
         await using var engine = CopyEngine.Create(new EngineOptions { Preset = MemoryPreset.Basic });
 
         Assert.Equal(MemoryPreset.Basic, engine.Preset);
@@ -85,7 +85,7 @@ public sealed class MemoryPresetTests
     public async Task Changing_preset_updates_hot_values_and_reports_the_ceiling_for_a_restart()
     {
         await using var engine = CopyEngine.Create(new EngineOptions { Preset = MemoryPreset.Basic });
-        var balanced = MemoryPresets.For(MemoryPreset.Balanced, CopyEngine.MachineRam())!;
+        var balanced = MemoryPresets.For(MemoryPreset.Balanced, Internal.MemoryManager.MachineRam())!;
 
         var restart = engine.ApplyMemory(balanced);
 
@@ -95,7 +95,7 @@ public sealed class MemoryPresetTests
         Assert.Equal(512 * Mb, engine.ExtraRam);
         Assert.False(engine.LimitRam);
         // El techo no cambia de tamaño en caliente: sigue siendo el del engine creado.
-        Assert.Equal(MemoryPresets.For(MemoryPreset.Basic, CopyEngine.MachineRam())!.SharedRam, engine.SharedRam);
+        Assert.Equal(MemoryPresets.For(MemoryPreset.Basic, Internal.MemoryManager.MachineRam())!.SharedRam, engine.SharedRam);
     }
 
     [Fact]

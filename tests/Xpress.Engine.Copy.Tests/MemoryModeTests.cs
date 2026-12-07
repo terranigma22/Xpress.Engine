@@ -168,16 +168,16 @@ public sealed class MemoryModeTests
         try
         {
             await writerHolding.Task.WaitAsync(Timeout, Ct);
-            await WaitUntilAsync(() => engine.SharedBudget.Pool.RetainedBytes >= 2 * Chunk, "vuelven búferes al pool");
-            Assert.True(engine.SharedBudget.InUse > 0, "hay trabajo en curso");
+            await WaitUntilAsync(() => engine.Memory.Shared.Pool.RetainedBytes >= 2 * Chunk, "vuelven búferes al pool");
+            Assert.True(engine.Memory.Shared.InUse > 0, "hay trabajo en curso");
             Assert.False(job.Completion.IsCompleted, "la copia sigue viva");
 
-            engine.MaintainMemory(engine.SharedBudget.InUse);
+            engine.Memory.Maintain(engine.Memory.Shared.InUse);
 
             // Se vacía lo que ya no se usa, aunque el engine no esté ocioso…
-            Assert.Equal(0, engine.SharedBudget.Pool.RetainedBytes);
+            Assert.Equal(0, engine.Memory.Shared.Pool.RetainedBytes);
             // …y no se toca lo que se está escribiendo.
-            Assert.True(engine.SharedBudget.InUse > 0);
+            Assert.True(engine.Memory.Shared.InUse > 0);
         }
         finally
         {

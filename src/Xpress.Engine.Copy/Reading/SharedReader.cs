@@ -225,11 +225,11 @@ internal sealed class SharedReader
             && (helper is null || helper.Has.GetValueOrDefault(t.File.FullPath) is not null)).ToList();
         // Como GetFileToRead del Copier: abre una lectura quien está por debajo de su RAM por proceso;
         // se suman a ella los demás destinos del fichero que estén dentro del margen extra.
-        var hasRoom = ready.Where(t => t.Target.SharedQueued < _engine.SharedRamOf(t.Target)).ToList();
+        var hasRoom = ready.Where(t => t.Target.SharedQueued < _engine.Memory.SharedRamOf(t.Target)).ToList();
         waitingForRoom = ready.Count > 0 && hasRoom.Count == 0;
         var leaders = hasRoom.Select(t => t.File.FullPath).ToHashSet(StringComparer.Ordinal);
         var groups = ready
-            .Where(t => leaders.Contains(t.File.FullPath) && t.Target.SharedQueued < _engine.SharedRamWithExtraOf(t.Target))
+            .Where(t => leaders.Contains(t.File.FullPath) && t.Target.SharedQueued < _engine.Memory.SharedRamWithExtraOf(t.Target))
             .GroupBy(t => t.File.FullPath, StringComparer.Ordinal)
             .ToList();
         var group = groups.Count == 0 ? null : PickGroup(groups, ready);
@@ -317,7 +317,7 @@ internal sealed class SharedReader
             CancellationToken offline;
             lock (_engine.Sync) offline = t.Target.Offline.Token;
             // En Bounded, la cola de este destino se acota al fichero; en Throughput, sin tope.
-            var lane = new Lane(t, ct, offline, _engine.LaneCapacityChunks(file, t.Target));
+            var lane = new Lane(t, ct, offline, _engine.Memory.LaneCapacityChunks(file, t.Target));
             lock (_engine.Sync)
             {
                 // Cada destino escribe sus ficheros de uno en uno y en orden: este espera al anterior.
@@ -366,11 +366,11 @@ internal sealed class SharedReader
             if (live.Count == 0) return false;
 
             var size = (int)Math.Min(Chunk, file.Length - offset);
-            await _engine.WaitForFreeRamAsync(ct, Stats).ConfigureAwait(false);
-            if (_engine.LimitRam)
+            await _engine.Memory.WaitForFreeRamAsync(ct, Stats).ConfigureAwait(false);
+            if (_engine.Memory.LimitRam)
             {
                 // «Limitar RAM»: ningún destino pasa de su tope ni a mitad de fichero.
-                while (live.Any(l => l.IsAlive && l.Transfer.Target.SharedQueued + size > _engine.SharedRamWithExtraOf(l.Transfer.Target)))
+                while (live.Any(l => l.IsAlive && l.Transfer.Target.SharedQueued + size > _engine.Memory.SharedRamWithExtraOf(l.Transfer.Target)))
                 {
                     _step = $"limitando RAM offset={offset}";
                     Stats.State = ReaderState.WaitingWriters;
@@ -386,7 +386,7 @@ internal sealed class SharedReader
             if (!await RentAsync(size, live, ct).ConfigureAwait(false)) continue;
 
             await _engine.Io.BeforeReadAsync(file.FullPath, size).ConfigureAwait(false);
-            var block = await Block.ReadAsync(source, offset, size, _engine.SharedBudget, ct).ConfigureAwait(false);
+            var block = await Block.ReadAsync(source, offset, size, _engine.Memory.Shared, ct).ConfigureAwait(false);
             Stats.Read(block.Length, slot);
 
             live = lanes.Where(l => l.IsAlive).ToList();
@@ -424,7 +424,7 @@ internal sealed class SharedReader
         try
         {
             await Stats.WaitAsync(
-                _engine.SharedBudget.RentAsync(_engine.SharedBudget.CapacityFor(size), wake.Token),
+                _engine.Memory.Shared.RentAsync(_engine.Memory.Shared.CapacityFor(size), wake.Token),
                 ReaderState.WaitingWriters).ConfigureAwait(false);
             return true;
         }
