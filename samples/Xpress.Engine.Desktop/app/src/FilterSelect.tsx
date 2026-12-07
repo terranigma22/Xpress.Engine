@@ -65,6 +65,12 @@ export function FilterSelect({ targets, readers, reading, value, onChange }: {
             <span className="fc">{active.length === 0 && <Icon name="check" size={12} />}</span>
           </button>
           <div className="fh">Tipo</div>
+          <button role="option" aria-selected={value.kinds.length === 0} onClick={() => onChange({ ...value, kinds: [] })}>
+            <span className="fi"><Icon name="devices" size={13} /></span>
+            <span className="fl">Todos los tipos</span>
+            <b>{targets.length}</b>
+            <span className="fc">{value.kinds.length === 0 && <Icon name="check" size={12} />}</span>
+          </button>
           {kinds.map(k => {
             const n = targets.filter(t => t.device?.kind === k.kind).length;
             const on = value.kinds.includes(k.kind);
@@ -78,6 +84,17 @@ export function FilterSelect({ targets, readers, reading, value, onChange }: {
             );
           })}
           <div className="fh">Estado</div>
+          {(() => {
+            const all = value.states.length === 0 && !value.readers && !value.writers;
+            return (
+              <button role="option" aria-selected={all} onClick={() => onChange({ ...value, states: [], readers: false, writers: false })}>
+                <span className="fi"><Icon name="list" size={13} /></span>
+                <span className="fl">Todos los estados</span>
+                <b>{targets.length}</b>
+                <span className="fc">{all && <Icon name="check" size={12} />}</span>
+              </button>
+            );
+          })()}
           {counters.map(c => {
             const n = targets.filter(t => t.state === c.state).length;
             const on = value.states.includes(c.state);

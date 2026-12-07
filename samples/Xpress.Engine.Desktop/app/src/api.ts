@@ -93,6 +93,18 @@ export interface SyncPreview {
   copyBytes: number;
 }
 
+/** Lo que quitaría de un destino una tirada con Ctrl (quitar tirando). */
+export interface RemovePreview {
+  targetId: number;
+  name: string;
+  refused?: string | null;
+  removeCount: number;
+  removeBytes: number;
+  differentCount: number;
+  different: string[];
+  missing: number;
+}
+
 export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'errors' | 'idle' | 'cancelled';
 
 export interface Device {
@@ -157,7 +169,10 @@ export interface TargetView {
   filesCancelledRecent: number;
   elapsedSeconds: number;
   device?: { id: string; format: string; freeBytes: number; totalBytes: number; kind: DeviceKind; detectedKind: DeviceKind; bus: string };
+  /** Media de la sesión: estadísticas y tiempo que queda. */
   speed: number;
+  /** La del momento: lo escrito en los últimos 3 s. */
+  currentSpeed: number;
   /** Lo leído que espera en RAM a escribirse aquí, y su tope. */
   ramInUse: number;
   ramLimit: number;
@@ -449,6 +464,12 @@ export const api = {
   /** «explorer»: soltado en el explorador de un destino, en «folder» (vacía: la raíz). */
   copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy', folder?: string, explorer?: boolean) =>
     call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode, folder, explorer }) }),
+  /** Quitar tirando (Ctrl al soltar): lo que se quitaría de cada destino, sin tocar nada. */
+  removePreview: (paths: string[], targetIds: number[] | undefined, onlyFiles: boolean, folder?: string, explorer?: boolean) =>
+    call<RemovePreview[]>('/remove/preview', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode: 'copy', folder, explorer }) }),
+  /** Quitar tirando: quita de verdad (en segundo plano; el resultado va al registro). */
+  remove: (paths: string[], targetIds: number[] | undefined, onlyFiles: boolean, folder?: string, explorer?: boolean) =>
+    call<{ started: number }>('/remove', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode: 'copy', folder, explorer }) }),
   /** Lo que haría una tirada en cada destino, sin tocar nada. */
   copyPreview: (paths: string[], targetIds: number[] | undefined, onlyFiles: boolean, mode: CopyMode) =>
     call<SyncPreview[]>('/copy/preview', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode }) }),
@@ -465,6 +486,18 @@ export function formatBytes(bytes: number): string {
   while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
   return unit === 0 ? `${bytes} B` : `${value.toFixed(unit >= 3 ? 1 : 0)} ${units[unit]}`;
 }
+
+/** Copiando se ve la velocidad del momento (últimos 3 s); si no, la media de la sesión. */
+export const shownSpeed = (t: { state: string; speed: number; currentSpeed: number }) =>
+  t.state === 'copy' ? t.currentSpeed : t.speed;
+
+export const speedTip = (t: { state: string; speed: number; currentSpeed: number; elapsedSeconds?: number; etaSeconds?: number }) =>
+  ['Velocidad',
+    ...(t.state === 'copy' ? [`Ahora (últimos 3 s)\t${formatSpeed(t.currentSpeed)}`] : []),
+    `Media de la sesión\t${formatSpeed(t.speed)}`,
+    ...(t.elapsedSeconds ? [`Tiempo trabajando\t${formatClock(t.elapsedSeconds)}`] : []),
+    ...(t.state === 'copy' && t.etaSeconds != null ? [`Queda\t${formatEta(t.etaSeconds)}`] : []),
+  ].join('\n');
 
 export function formatSpeed(bytesPerSecond: number): string {
   return bytesPerSecond > 0 ? `${formatBytes(bytesPerSecond)}/s` : '—';

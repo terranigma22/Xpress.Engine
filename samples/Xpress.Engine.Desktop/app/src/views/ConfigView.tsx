@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { formatBytes, type AppSettings, type IndexDepthMode, type MemoryPreset, type Snapshot, type StructureMode } from '../api';
+import { formatBytes, type AppSettings, type IndexDepthMode, type MemoryPreset, type Snapshot } from '../api';
 import { Confirm } from '../Confirm';
+import { Dropdown } from '../Dropdown';
 import { Icon, type IconName } from '../icons';
 import { structureCategories, structureOf, structures } from '../model';
 
@@ -51,27 +52,52 @@ export function ConfigView({ settings, onSave, snapshot }: {
 }
 
 function StructureTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
+  type Key = typeof structureCategories[number]['key'];
+  const [key, setKey] = useState<Key>(() => {
+    const saved = localStorage.getItem('structureCategory');
+    return structureCategories.some(c => c.key === saved) ? saved as Key : structureCategories[0].key;
+  });
+  const choose = (k: Key) => { setKey(k); localStorage.setItem('structureCategory', k); };
+  const c = structureCategories.find(x => x.key === key)!;
   return (
     <div className="page wide" role="tabpanel">
-      <h2>Estructura</h2>
-      <p className="mute">Dónde quedan los ficheros dentro de cada dispositivo. Cada categoría tiene la suya, como en el Copier.</p>
+      <div className="ramhead">
+        <h2>Estructura</h2>
+        <div className="segmini" role="group" aria-label="Tipo de dispositivo">
+          {structureCategories.map(x => (
+            <button key={x.key} type="button" className={x.key === key ? 'chip on' : 'chip'}
+              aria-pressed={x.key === key} onClick={() => choose(x.key)}>{x.label}</button>
+          ))}
+        </div>
+      </div>
+      <p className="mute">Dónde quedan los ficheros en {c.label.toLowerCase()}. Cada tipo de dispositivo tiene la suya.</p>
       <div className="devlist">
-        {structureCategories.map(c => (
-          <label className="dev" key={c.key}>
-            <Icon name={c.icon} size={16} />
-            <div className="dinfo">
-              <span>{c.label}</span>
-              <small>{structureOf(settings[c.key]).hint}</small>
-            </div>
-            <select value={settings[c.key]} onChange={e => onSave({ [c.key]: e.target.value as StructureMode })}>
-              {structures.map(s => <option key={s.mode} value={s.mode}>{s.label}</option>)}
-            </select>
-          </label>
-        ))}
+        <label className="dev">
+          <Icon name={c.icon} size={16} />
+          <div className="dinfo">
+            <span>Al tirar en Destinos</span>
+            <small>{structureOf(settings[c.key]).hint}</small>
+          </div>
+          <Dropdown label={`Estructura: ${c.label}`} value={settings[c.key]} onChange={v => onSave({ [c.key]: v })}
+            options={structures.map(s => ({ value: s.mode, label: s.label, icon: s.icon }))} />
+        </label>
+        <label className="dev">
+          <Icon name="search" size={16} />
+          <div className="dinfo">
+            <span>Al soltar en el explorador, usar esta estructura</span>
+            <small>{settings[c.explorerKey] ? `Sí: «${structureOf(settings[c.key]).label}» dentro de la carpeta abierta` : 'No: como un explorador (un fichero queda suelto y una carpeta, con lo suyo)'}</small>
+          </div>
+          <button className="switch" role="switch" aria-checked={settings[c.explorerKey]} aria-label={`Usar la estructura en el explorador: ${c.label}`}
+            onClick={e => { e.preventDefault(); onSave({ [c.explorerKey]: !settings[c.explorerKey] }); }} />
+        </label>
+      </div>
+      <h2 className="sp">Carpeta personalizada</h2>
+      <p className="mute">La misma para todos los dispositivos que usen «Carpeta personalizada».</p>
+      <div className="devlist">
         <label className="dev">
           <Icon name="folderStar" size={16} />
           <div className="dinfo">
-            <span>Carpeta personalizada</span>
+            <span>Nombre</span>
             <small>Hoy se usará: {settings.customFolderToday ?? settings.customFolder}</small>
           </div>
           <input autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} className="txtin" key={settings.customFolder} defaultValue={settings.customFolder}
@@ -81,29 +107,14 @@ function StructureTab({ settings, onSave }: { settings: AppSettings; onSave: (ch
         <label className="dev">
           <Icon name="clock" size={16} />
           <div className="dinfo">
-            <span>Añadir la fecha a la carpeta personalizada</span>
+            <span>Añadir la fecha</span>
             <small>Queda como «{settings.customFolder} (dd-mm-aaaa)», con la fecha del día</small>
           </div>
           <button className="switch" role="switch" aria-checked={settings.addDateToCustomFolder} aria-label="Añadir la fecha"
             onClick={e => { e.preventDefault(); onSave({ addDateToCustomFolder: !settings.addDateToCustomFolder }); }} />
         </label>
       </div>
-      <h2>Al soltar en el explorador</h2>
-      <p className="mute">Por defecto, como un explorador: un fichero queda suelto y una carpeta, con lo suyo, en la carpeta abierta. Actívalo para usar la estructura de la categoría dentro de esa carpeta.</p>
-      <div className="devlist">
-        {structureCategories.map(c => (
-          <label className="dev" key={c.explorerKey}>
-            <Icon name={c.icon} size={16} />
-            <div className="dinfo">
-              <span>{c.label}</span>
-              <small>{settings[c.explorerKey] ? `Con su estructura: ${structureOf(settings[c.key]).label}` : 'Como un explorador'}</small>
-            </div>
-            <button className="switch" role="switch" aria-checked={settings[c.explorerKey]} aria-label={`Usar la estructura en el explorador: ${c.label}`}
-              onClick={e => { e.preventDefault(); onSave({ [c.explorerKey]: !settings[c.explorerKey] }); }} />
-          </label>
-        ))}
-      </div>
-      <p className="mute note">«Solo ficheros» en una tirada: el botón del documento en la barra de arriba de Destinos, junto a la búsqueda, o Alt pulsada al soltar. Con Carpeta personalizada, los ficheros quedan sueltos dentro de esa carpeta.</p>
+      <p className="mute note">«Solo ficheros» en una tirada: el botón del documento en la barra de arriba de Destinos, junto a la búsqueda, o Alt pulsada al soltar.</p>
     </div>
   );
 }
@@ -156,7 +167,7 @@ const freeRamRow: RamRowDef = {
 type MemoryMode = 'bounded' | 'throughput';
 
 const memoryModes: { mode: MemoryMode; label: string; hint: string }[] = [
-  { mode: 'bounded', label: 'Acotada (como el Copier)', hint: 'Cola acotada por dispositivo: si el fichero cabe en la RAM libre (y «Limitar RAM» está apagado) se encola entero y el lector sigue; si no, la cola es la RAM por dispositivo + extra y espera al más lento de ese fichero' },
+  { mode: 'bounded', label: 'Acotada', hint: 'Cola acotada por dispositivo: si el fichero cabe en la RAM libre (y «Limitar RAM» está apagado) se encola entero y el lector sigue; si no, la cola es la RAM por dispositivo + extra y espera al más lento de ese fichero' },
   { mode: 'throughput', label: 'Con adelantamiento', hint: 'La cola no tiene tope: los dispositivos rápidos se adelantan a los lentos, hasta el techo de toda la copia' },
 ];
 
@@ -176,9 +187,8 @@ function RamRow({ row, settings, onSave }: {
         <span>{row.label}</span>
         <small>{row.hint}</small>
       </div>
-      <select value={settings[row.key]} onChange={e => onSave({ [row.key]: Number(e.target.value) })} aria-label={row.label}>
-        {row.values.map(v => <option key={v} value={v}>{v === 0 ? (row.zeroLabel ?? 'Nada') : formatBytes(v * row.unit)}</option>)}
-      </select>
+      <Dropdown label={row.label} value={settings[row.key]} onChange={v => onSave({ [row.key]: v })}
+        options={row.values.map(v => ({ value: v, label: v === 0 ? (row.zeroLabel ?? 'Nada') : formatBytes(v * row.unit) }))} />
     </label>
   );
 }
@@ -298,9 +308,8 @@ function RamTab({ settings, onSave, snapshot }: {
                 <span>Modo</span>
                 <small>{mode.hint}</small>
               </div>
-              <select value={settings.memoryMode} onChange={e => onSave({ memoryMode: e.target.value as MemoryMode })} aria-label="Reparto de la memoria">
-                {memoryModes.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
-              </select>
+              <Dropdown label="Reparto de la memoria" value={settings.memoryMode} onChange={v => onSave({ memoryMode: v })}
+                options={memoryModes.map(m => ({ value: m.mode, label: m.label }))} />
             </label>
           </div>
 
@@ -359,7 +368,7 @@ type IndexKey = 'indexDisk' | 'indexMemory' | 'indexCell';
 const indexRows: { key: IndexKey; icon: IconName; label: string }[] = [
   { key: 'indexDisk', icon: 'disk', label: 'Discos y red' },
   { key: 'indexMemory', icon: 'usb', label: 'Memorias' },
-  { key: 'indexCell', icon: 'phone', label: 'Celulares' },
+  { key: 'indexCell', icon: 'phone', label: 'Celulares y tablets' },
 ];
 
 const indexModes: { mode: IndexDepthMode; label: string; hint: string }[] = [
@@ -384,9 +393,8 @@ function IndexTab({ settings, onSave }: { settings: AppSettings; onSave: (change
                 <span>{r.label}</span>
                 <small>{mode.hint}</small>
               </div>
-              <select value={settings[r.key]} onChange={e => onSave({ [r.key]: e.target.value as IndexDepthMode })} aria-label={`Indexado: ${r.label}`}>
-                {indexModes.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
-              </select>
+              <Dropdown label={`Indexado: ${r.label}`} value={settings[r.key]} onChange={v => onSave({ [r.key]: v })}
+                options={indexModes.map(m => ({ value: m.mode, label: m.label }))} />
             </label>
           );
         })}

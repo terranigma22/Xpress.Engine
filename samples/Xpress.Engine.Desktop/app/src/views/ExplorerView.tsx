@@ -19,9 +19,9 @@ const sep = (path: string) => (path.includes('\\') ? '\\' : '/');
 const parentOf = (path: string) => { const parts = split(path); parts.pop(); return parts.join(sep(path)); };
 const dateText = (iso: string | null) => (iso ? `${new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' })} ${formatTime(iso)}` : '');
 
-type SortKey = 'name' | 'state' | 'size' | 'date';
+type SortKey = 'name' | 'size' | 'date';
 interface Sort { key: SortKey; desc: boolean }
-const sortKeys: SortKey[] = ['name', 'state', 'size', 'date'];
+const sortKeys: SortKey[] = ['name', 'size', 'date'];
 function savedSort(): Sort {
   try {
     const s = JSON.parse(localStorage.getItem('explorerSort') ?? '') as Sort;
@@ -30,15 +30,10 @@ function savedSort(): Sort {
   return { key: 'name', desc: false };
 }
 const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
-/** Lo que pide atención primero: copiándose, en cola, con error, a medias, copiado, el resto. */
-const stateRank = (e: BrowseEntry) => e.isFolder
-  ? (e.pending > 0 ? 1 : e.failed > 0 ? 2 : 6)
-  : ({ copying: 0, queued: 1, failed: 2, partial: 3, delivered: 4, none: 6 } as const)[e.state];
 /** Carpetas siempre primero; dentro de cada grupo, por la columna elegida y, a igualdad, por nombre. */
 function sortEntries(list: BrowseEntry[], { key, desc }: Sort) {
   const by = (a: BrowseEntry, b: BrowseEntry) =>
-    key === 'state' ? stateRank(a) - stateRank(b)
-    : key === 'size' ? (a.isFolder ? (a.size ?? -1) - (b.size ?? -1) : a.length - b.length)
+    key === 'size' ? (a.isFolder ? (a.size ?? -1) - (b.size ?? -1) : a.length - b.length)
     : key === 'date' ? (a.modified ?? '').localeCompare(b.modified ?? '')
     : 0;
   return [...list].sort((a, b) => {
@@ -56,21 +51,21 @@ function FolderInfo({ e }: { e: BrowseEntry }) {
   return <span data-tip={`${items} · ${formatBytes(e.size)}`}>{formatBytes(e.size)}</span>;
 }
 
-/** El estado de una fila: lo que el engine sabe de ese fichero en esta sesión. */
+/** El estado de una fila: solo un icono (el texto, en el tooltip), para que la columna sea estrecha. */
 function EntryStateTag({ e }: { e: BrowseEntry }) {
   if (e.isFolder) {
-    if (e.failed > 0) return <span className="estate bad">{e.failed} con error</span>;
-    if (e.pending > 0) return <span className="estate acc">{e.pending} pendiente{e.pending === 1 ? '' : 's'}</span>;
+    if (e.failed > 0) return <span className="estate bad" data-tip={`${e.failed} con error`}><Icon name="alert" size={14} /></span>;
+    if (e.pending > 0) return <span className="estate acc" data-tip={`${e.pending} pendiente${e.pending === 1 ? '' : 's'}`}><Icon name="clock" size={14} /></span>;
     return null;
   }
   switch (e.state) {
-    case 'delivered': return <span className="estate ok" data-tip="Copiado en esta sesión"><Icon name="check" size={13} />Copiado</span>;
+    case 'delivered': return <span className="estate ok" data-tip="Copiado en esta sesión"><Icon name="check" size={14} /></span>;
     case 'copying': return (
-      <span className="estate acc"><FileRing percent={e.progress * 100} label={`Copiando ${e.name}`} /><b>{Math.floor(e.progress * 100)}%</b></span>
+      <span className="estate acc" data-tip={`Copiando: ${Math.floor(e.progress * 100)} %`}><FileRing percent={e.progress * 100} label={`Copiando ${e.name}`} /></span>
     );
-    case 'queued': return <span className="estate mute">En cola</span>;
-    case 'failed': return <span className="estate bad"><Icon name="alert" size={13} />Error</span>;
-    case 'partial': return <span className="estate warn" data-tip="Copia a medias que no siguió">A medias</span>;
+    case 'queued': return <span className="estate mute" data-tip="En cola"><Icon name="clock" size={14} /></span>;
+    case 'failed': return <span className="estate bad" data-tip="Error"><Icon name="alert" size={14} /></span>;
+    case 'partial': return <span className="estate warn" data-tip="Copia a medias que no siguió"><Icon name="retry" size={14} /></span>;
     default: return null;
   }
 }
@@ -398,9 +393,13 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
         <main ref={listRef} onMouseDown={marquee.onMouseDown} className="list" onClick={e => e.target === e.currentTarget && setSelection([])} onContextMenu={e => menuAt(e, false)}>
           <Marquee box={marquee.box} />
           <table className="etable" aria-label={`Contenido de ${crumbs[crumbs.length - 1] ?? deviceName(target)}`} aria-multiselectable="true">
-            <colgroup><col /><col className="c-state" /><col className="c-size" /><col className="c-date" /></colgroup>
+            <colgroup><col className="c-num" style={{ width: `calc(${Math.max(2, String(entries.length).length)}ch + 16px)` }} /><col /><col className="c-state" /><col className="c-size" /><col className="c-date" /></colgroup>
             <thead><tr>
-              {([['name', 'Nombre', ''], ['state', 'Estado', ''], ['size', 'Tamaño', 'r'], ['date', 'Modificado', 'r']] as const).map(([key, label, cls]) => (
+              <th className="r num" aria-label="Número de fila">#</th>
+              {([['name', 'Nombre', ''], ['state', 'Estado', ''], ['size', 'Tamaño', 'r'], ['date', 'Modificado', 'r']] as const).map(([key, label, cls]) => key === 'state'
+                // Estado: solo iconos y sin ordenar; la cabecera, un icono.
+                ? <th key={key} className="c" aria-label={label}><span className="sorth" data-tip={label}><Icon name="check" size={12} /></span></th>
+                : (
                 <th key={key} className={cls} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
                   <button className={`sorth${sort.key === key ? ' on' : ''}`} onClick={() => sortBy(key)} data-tip={`Ordenar por ${label.toLowerCase()}`}>
                     {label}{sort.key === key && <Icon name={sort.desc ? 'down' : 'up'} size={11} />}
@@ -409,11 +408,12 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
               ))}
             </tr></thead>
             <tbody>
-              {entries.map(e => (
+              {entries.map((e, i) => (
                 <tr key={e.path} data-path={e.path} aria-selected={selection.includes(e.path)}
                   className={`${selection.includes(e.path) ? 'sel' : ''}${dropping && dropFolder === e.path ? ' dropon' : ''}`}
                   onClick={ev => select(e, ev)} onDoubleClick={() => open(e)}
                   onContextMenu={ev => { if (!selection.includes(e.path)) { setSelection([e.path]); setAnchor(e.path); } menuAt(ev, true); }}>
+                  <td className="r num">{i + 1}</td>
                   <td>
                     <div className="ename">
                       {/* Soltar dentro de una carpeta: solo encima de su icono o su nombre (como el Finder);

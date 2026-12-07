@@ -160,11 +160,67 @@ fn remember_window(window: &WebviewWindow) {
     });
 }
 
+// ───────── teclas pulsadas al soltar ─────────
+
+/// Las teclas modificadoras pulsadas ahora mismo, en todo el sistema. Al arrastrar desde el Finder o el
+/// Explorador la ventana no tiene el foco y la página no recibe las teclas: hay que preguntar al sistema.
+#[derive(Serialize, Clone, Copy, Default)]
+struct Modifiers {
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    meta: bool,
+}
+
+#[cfg(target_os = "macos")]
+fn read_modifiers() -> Modifiers {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceFlagsState(state_id: i32) -> u64;
+    }
+    const COMBINED_SESSION_STATE: i32 = 0;
+    // SAFETY: función de CoreGraphics sin punteros: solo lee el estado del teclado.
+    let flags = unsafe { CGEventSourceFlagsState(COMBINED_SESSION_STATE) };
+    Modifiers {
+        shift: flags & 0x0002_0000 != 0,
+        ctrl: flags & 0x0004_0000 != 0,
+        alt: flags & 0x0008_0000 != 0,
+        meta: flags & 0x0010_0000 != 0,
+    }
+}
+
+#[cfg(windows)]
+fn read_modifiers() -> Modifiers {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetAsyncKeyState(key: i32) -> i16;
+    }
+    // SAFETY: función de user32 sin punteros: solo lee el estado de una tecla.
+    let down = |key: i32| unsafe { GetAsyncKeyState(key) } as u16 & 0x8000 != 0;
+    Modifiers {
+        shift: down(0x10),
+        ctrl: down(0x11),
+        alt: down(0x12),
+        meta: down(0x5B) || down(0x5C),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn read_modifiers() -> Modifiers {
+    Modifiers::default()
+}
+
+#[tauri::command]
+fn modifiers() -> Modifiers {
+    read_modifiers()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(Server(Mutex::new(None)))
         .manage(WindowMemory { state: Mutex::new(None), changes: AtomicU64::new(0) })
+        .invoke_handler(tauri::generate_handler![modifiers])
         .on_window_event(|window, event| {
             let Some(window) = window.app_handle().get_webview_window(window.label()) else { return };
             match event {

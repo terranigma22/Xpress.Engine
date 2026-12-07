@@ -602,6 +602,82 @@ app.MapPost("/api/copy/preview", (CopyRequest request) =>
     }
 });
 
+// Quitar tirando (Ctrl al soltar): lo que se quitaría de cada destino, sin tocar nada, para confirmar.
+// Solo los ficheros que son el mismo que se tira; lo distinto se deja.
+app.MapPost("/api/remove/preview", (CopyRequest request) =>
+{
+    var (paths, targets, options, error) = Resolve(request);
+    if (error is not null) return Results.BadRequest(new { error });
+    try
+    {
+        return Results.Ok(engine.PlanRemoval(paths!, targets!, options!).Select(p => new
+        {
+            p.TargetId,
+            Name = NameOf(p.Root),
+            Refused = p.Refused ?? (DeviceOf(p.Root) is { CanDelete: false } ? "No deja borrar: actívalo en Dispositivos." : null),
+            RemoveCount = p.Remove.Count,
+            p.RemoveBytes,
+            DifferentCount = p.Different.Count,
+            Different = p.Different.Take(50).Select(f => f.Path),
+            p.Missing,
+        }));
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+        return Results.BadRequest(new { error = e.Message });
+    }
+});
+
+// Quitar tirando: vuelve a calcular lo que se quita (el disco pudo cambiar desde la confirmación) y lo
+// quita en segundo plano, destino a destino; el resultado va al feed.
+app.MapPost("/api/remove", (CopyRequest request) =>
+{
+    var (paths, targets, options, error) = Resolve(request);
+    if (error is not null) return Results.BadRequest(new { error });
+    IReadOnlyList<RemovalPlan> plans;
+    try { plans = engine.PlanRemoval(paths!, targets!, options!); }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+        return Results.BadRequest(new { error = e.Message });
+    }
+    var started = 0;
+    foreach (var plan in plans)
+    {
+        var t = targets!.First(x => x.Id == plan.TargetId);
+        var name = NameOf(t.Root);
+        if (plan.Refused is not null || DeviceOf(t.Root) is { CanDelete: false } || plan.Remove.Count == 0)
+        {
+            if (plan.Different.Count > 0) feed.Note($"{name}: {plan.Different.Count} distintos de lo tirado, se dejan", "warn");
+            continue;
+        }
+        var job = new DeleteJob();
+        if (!deletes.TryAdd(t.Id, job))
+        {
+            feed.Note($"Ya se está borrando en {name}: espera a que termine.", "warn");
+            continue;
+        }
+        started++;
+        async Task RunAsync()
+        {
+            try
+            {
+                var result = await Task.Run(() => t.RemoveDropped(plan, job));
+                feed.Note($"{name}: quitados {result.Files} ficheros ({FormatSize(result.Bytes)})"
+                    + (plan.Different.Count > 0 ? $", {plan.Different.Count} distintos se dejaron" : "")
+                    + (result.Failed.Count > 0 ? $", {result.Failed.Count} sin quitar: {result.Failed[0].Reason}" : ""),
+                    result.Failed.Count > 0 || plan.Different.Count > 0 ? "warn" : "acc");
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                feed.Note($"{name}: no se pudo quitar: {e.Message}", "warn");
+            }
+            finally { deletes.TryRemove(t.Id, out _); }
+        }
+        lock (deleteTasks) { deleteTasks.RemoveAll(x => x.IsCompleted); deleteTasks.Add(RunAsync()); }
+    }
+    return Results.Ok(new { started });
+});
+
 (List<string>? Paths, List<Target>? Targets, CopyOptions? Options, string? Error) Resolve(CopyRequest request)
 {
     var paths = request.Paths?.Where(p => !string.IsNullOrWhiteSpace(p)).ToList() ?? [];
@@ -690,6 +766,8 @@ app.MapGet("/api/snapshot", () =>
         ElapsedSeconds = (int)t.Elapsed.TotalSeconds,
         Device = DeviceOf(t.Root) is { } d ? new { d.Id, d.Format, d.FreeBytes, d.TotalBytes, d.Kind, d.DetectedKind, d.Bus } : null,
         Speed = Math.Round(t.BytesPerSecond),
+        // La del momento: lo escrito en los últimos segundos (EngineOptions.SpeedWindow).
+        CurrentSpeed = Math.Round(t.CurrentBytesPerSecond),
         // Lo leído que espera en RAM a escribirse en este destino, y su tope.
         t.RamInUse,
         t.RamLimit,

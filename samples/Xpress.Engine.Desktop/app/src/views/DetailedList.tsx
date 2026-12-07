@@ -1,10 +1,10 @@
-import { formatBytes, formatClock, formatEta, formatSpeed } from '../api';
+import { formatBytes, formatClock, formatEta, formatSpeed, shownSpeed, speedTip } from '../api';
 import { Icon } from '../icons';
 import { NowFile, RamRing } from '../FileRing';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
 import { revealTip } from '../platform';
-import { deliveredTip, deviceDescription, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownBytes, shownFiles, stateColor, type ViewProps } from '../model';
+import { deliveredTip, ramTip, spaceTip, deviceDescription, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownBytes, shownFiles, stateColor, type ViewProps } from '../model';
 
 /** Dos líneas por dispositivo, como el Copier y el Converter. */
 export function DetailedList(p: ViewProps) {
@@ -33,7 +33,7 @@ export function DetailedList(p: ViewProps) {
                 {worked && <>
                   <span data-tip={deliveredTip(t)}>{formatBytes(bytes.done)}/{formatBytes(bytes.total)}</span>
                   <span data-tip={deliveredTip(t)}>{files.done}/{files.total}</span>
-                  <span data-tip="Tiempo trabajando">{formatClock(t.elapsedSeconds)}</span>
+                  <span data-tip={speedTip(t)}>{formatClock(t.elapsedSeconds)}</span>
                 </>}
                 {/* Sin trabajo aún: qué es el dispositivo, en vez de una línea vacía. */}
                 {!worked && !dropping && !nowText(t) && <span className="now">{t.device ? deviceDescription(t.device) : 'Listo para copiar'}</span>}
@@ -43,10 +43,10 @@ export function DetailedList(p: ViewProps) {
             </div>
             {worked ? <div className="dside">
               <div className="nums">
-                <span data-tip="Velocidad media">{formatSpeed(t.speed)}</span>
-                <span data-tip="Tiempo que queda">{t.state === 'copy' ? formatEta(t.etaSeconds) : '—'}</span>
+                <span data-tip={speedTip(t)}>{formatSpeed(shownSpeed(t))}</span>
+                <span data-tip={speedTip(t)}>{t.state === 'copy' ? formatEta(t.etaSeconds) : '—'}</span>
                 <b>{Math.floor(t.percent)}%</b>
-                <span className="spd" data-tip={`RAM: ${formatBytes(t.ramInUse)} de ${formatBytes(t.ramLimit)} leídos esperando a escribirse aquí${t.ramLimit > 0 && t.ramInUse >= 0.95 * t.ramLimit ? '\nLleno: el destino es el lento' : ''}`}>
+                <span className="spd" data-tip={ramTip(t)}>
                   <RamRing used={t.ramInUse} limit={t.ramLimit} />
                 </span>
               </div>
@@ -54,7 +54,7 @@ export function DetailedList(p: ViewProps) {
                 <NowFile current={t.state === 'copy' ? t.current : null} queued={t.queued} color={color} />
                 <div className="track"><i style={{ width: `${t.percent}%`, background: color }} /></div>
               </div>
-            </div> : t.device && t.device.totalBytes > 0 ? <div className="dside" data-tip={`${formatBytes(t.device.totalBytes - t.device.freeBytes)} ocupados de ${formatBytes(t.device.totalBytes)}`}>
+            </div> : t.device && t.device.totalBytes > 0 ? <div className="dside" data-tip={spaceTip(t.device)}>
               {/* Sin trabajo aún: cuánto cabe (la barra es lo ocupado, en gris: no es progreso). */}
               <div className="nums"><span>{formatBytes(t.device.freeBytes)} libres de {formatBytes(t.device.totalBytes)}</span></div>
               <div className="tline"><span className="nowslot" /><div className="track"><i className="used" style={{ width: `${100 * (1 - t.device.freeBytes / t.device.totalBytes)}%` }} /></div></div>

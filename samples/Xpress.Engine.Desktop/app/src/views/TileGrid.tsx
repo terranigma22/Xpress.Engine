@@ -1,5 +1,5 @@
 import { NowFile } from '../FileRing';
-import { formatEta, formatSpeed } from '../api';
+import { formatEta, formatSpeed, speedTip } from '../api';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
 import { Icon } from '../icons';
@@ -31,7 +31,7 @@ export function TileGrid(p: ViewProps) {
             </div>
             <div className="tfoot">
               {dropping ? <span className="acc">Soltar aquí</span> : <>
-                <span>{t.state === 'copy' ? formatSpeed(t.speed) : t.state === 'done' || t.state === 'idle' ? '' : stateLabel[t.state]}</span>
+                <span data-tip={t.state === 'copy' ? speedTip(t) : undefined}>{t.state === 'copy' ? formatSpeed(t.currentSpeed) : t.state === 'done' || t.state === 'idle' ? '' : stateLabel[t.state]}</span>
                 <span>{t.state === 'copy' ? formatEta(t.etaSeconds) : t.filesTotal ? `${shownFiles(t).done}/${shownFiles(t).total}` : ''}</span>
               </>}
             </div>
