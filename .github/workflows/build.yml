@@ -27,10 +27,11 @@ jobs:
           dotnet-version: '11.0.x'
       - name: Tests
         run: dotnet test tests/Xpress.Engine.Copy.Tests --blame-hang --blame-hang-timeout 5m
-      - name: Tests de dispositivos y del host
+      - name: Tests de dispositivos, del host y de la plataforma
         run: |
           dotnet test tests/Xpress.Engine.Devices.Tests --blame-hang --blame-hang-timeout 5m
           dotnet test tests/Xpress.Engine.Host.Tests --blame-hang --blame-hang-timeout 5m
+          dotnet test tests/Xpress.Engine.Platform.Tests --blame-hang --blame-hang-timeout 5m
       - name: Desconexión real
         # Un VHD (diskpart; el runner es administrador) se desconecta a la fuerza a mitad de copia.
         env:

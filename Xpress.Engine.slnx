@@ -3,12 +3,14 @@
     <Project Path="src/Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />
     <Project Path="src/Xpress.Engine.Devices/Xpress.Engine.Devices.csproj" />
     <Project Path="src/Xpress.Engine.Host/Xpress.Engine.Host.csproj" />
+    <Project Path="src/Xpress.Engine.Platform/Xpress.Engine.Platform.csproj" />
     <Project Path="src/Xpress.Engine.Server/Xpress.Engine.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Xpress.Engine.Copy.Tests/Xpress.Engine.Copy.Tests.csproj" />
     <Project Path="tests/Xpress.Engine.Devices.Tests/Xpress.Engine.Devices.Tests.csproj" />
     <Project Path="tests/Xpress.Engine.Host.Tests/Xpress.Engine.Host.Tests.csproj" />
+    <Project Path="tests/Xpress.Engine.Platform.Tests/Xpress.Engine.Platform.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Xpress.Engine.Copy.Tui/Xpress.Engine.Copy.Tui.csproj" />
