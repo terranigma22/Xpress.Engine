@@ -1,0 +1,60 @@
+namespace Xpress.Engine.Copy.Internal;
+
+/// <summary>
+/// Rutas del explorador: todo lo que se pide va dentro del dispositivo, nunca su raíz (salvo para
+/// mirar) ni fuera de él.
+/// </summary>
+internal static class ExplorerPaths
+{
+    /// <summary>Cómo se comparan las rutas de un destino.</summary>
+    public const StringComparison PathCase = StringComparison.OrdinalIgnoreCase;
+
+    /// <summary>Lo que el explorador muestra al recorrer: sin ocultos ni de sistema.</summary>
+    public static readonly EnumerationOptions Enumeration = new()
+    {
+        IgnoreInaccessible = true,
+        AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+    };
+
+    /// <summary>Lanza si el dispositivo no está.</summary>
+    public static void EnsureConnected(Target target)
+    {
+        if (!target.IsConnected || !target.RootExists) throw new InvalidOperationException("El dispositivo no está conectado.");
+    }
+
+    /// <summary>
+    /// Ruta completa de una ruta dentro del destino. Rechaza rutas absolutas, «..» y todo lo que
+    /// salga del dispositivo; sin <paramref name="allowRoot"/>, también la raíz.
+    /// </summary>
+    public static string Resolve(Target target, string? relative, bool allowRoot)
+    {
+        relative ??= "";
+        if (Path.IsPathRooted(relative)) throw new ArgumentException("La ruta debe ser dentro del dispositivo.");
+        var parts = relative.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Any(p => p is "." or "..")) throw new ArgumentException("Ruta no válida.");
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(target.Root));
+        var full = Path.GetFullPath(Path.Combine([root, .. parts]));
+        if (Planner.PathComparer.Equals(Path.TrimEndingDirectorySeparator(full), root))
+            return allowRoot ? root : throw new InvalidOperationException("La raíz del dispositivo no se toca.");
+        if (!full.StartsWith(WithSeparator(root), PathCase)) throw new ArgumentException("La ruta debe ser dentro del dispositivo.");
+        return full;
+    }
+
+    /// <summary>La ruta con un separador al final (una raíz como <c>D:\</c> ya lo tiene).</summary>
+    public static string WithSeparator(string path) =>
+        Path.EndsInDirectorySeparator(path) ? path : path + Path.DirectorySeparatorChar;
+
+    /// <summary>La ruta de una carpeta relativa a la raíz: «» para la propia raíz.</summary>
+    public static string RelativeFolder(string root, string dir) =>
+        Path.GetRelativePath(root, dir) is "." ? "" : Path.GetRelativePath(root, dir);
+
+    /// <summary>Un nombre de fichero o carpeta válido, sin separadores ni «..».</summary>
+    public static string ValidName(string? name)
+    {
+        name = name?.Trim() ?? "";
+        if (name.Length == 0) throw new ArgumentException("Falta el nombre.");
+        if (name is "." or ".." || name.IndexOfAny(['/', '\\']) >= 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new ArgumentException($"Nombre no válido: «{name}».");
+        return name;
+    }
+}

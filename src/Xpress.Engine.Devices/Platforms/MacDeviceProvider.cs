@@ -17,7 +17,7 @@ internal sealed class MacDeviceProvider : CachingProvider
     // «/Volumes/Macintosh HD» es el mismo volumen del sistema que «/».
     private static bool IsSystemAlias(string root)
     {
-        try { return new DirectoryInfo(root).LinkTarget is "/" ; }
+        try { return new DirectoryInfo(root).LinkTarget is "/"; }
         catch (IOException) { return false; }
     }
 

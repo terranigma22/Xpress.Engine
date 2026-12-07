@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, formatBytes, type AppSettings, type CopyMode, type Device, type FeedItem, type SessionView, type Snapshot, type SyncPreview } from './api';
+import { api, formatBytes, type AppSettings, type CopyMode, type Device, type FeedItem, type RemovePreview, type SessionView, type Snapshot, type SyncPreview } from './api';
 import { Icon } from './icons';
 import { Confirm } from './Confirm';
 import { FilterSelect } from './FilterSelect';
+import { SortSelect } from './SortSelect';
 import { StructureButtons } from './StructureButtons';
 import { ModeButton } from './ModeButton';
 import { CloneButton } from './CloneButton';
 import { ViewButton } from './ViewButton';
 import { Tooltip } from './Tooltip';
-import { categoryOf, deviceName, isEmptyFilter, matches, noFilter, structureOf, type DeviceFilter, type ViewKind, type ViewProps } from './model';
+import { categoryOf, defaultSort, deviceName, isEmptyFilter, matches, moveInOrder, noFilter, orderKey, sortTargets, structureOf, type DeviceFilter, type DeviceSort, type ViewKind, type ViewProps } from './model';
 import { CompactList } from './views/CompactList';
 import { ConfigView } from './views/ConfigView';
 import { DetailedList } from './views/DetailedList';
@@ -17,7 +18,12 @@ import { SettingsView } from './views/SettingsView';
 import { KindMenuItems } from './KindMenu';
 import { ReaderButtons } from './ReaderButtons';
 import { ReaderList } from './ReaderList';
-import { isWindows } from './platform';
+import { isMac, isWindows, modifiersNow, type Keys } from './platform';
+
+const altName = isMac ? '⌥' : 'Alt';
+// Quitar tirando: ⌘ en Mac (Control+clic es el menú contextual allí), Ctrl en Windows.
+const removeName = isMac ? '⌘' : 'Ctrl';
+const removeKey = (k: Keys) => (isMac ? k.meta : k.ctrl);
 import { RecoveryBar } from './Recovery';
 import { TileGrid } from './views/TileGrid';
 import { TodayView } from './views/TodayView';
@@ -62,6 +68,13 @@ export default function App() {
   const [filter, setFilter] = useState<DeviceFilter>(() => {
     try { return { ...noFilter, ...JSON.parse(localStorage.getItem('filter') ?? '{}') }; } catch { return noFilter; }
   });
+  const [sort, setSort] = useState<DeviceSort>(() => {
+    try { return { ...defaultSort, ...JSON.parse(localStorage.getItem('sort') ?? '{}') }; } catch { return defaultSort; }
+  });
+  // Orden manual: claves de dispositivo (también de los que no están conectados ahora, para que vuelvan a su sitio).
+  const [manual, setManual] = useState<string[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem('manualOrder') ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+  });
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [settings, setSettings] = useState<AppSettings>();
@@ -70,12 +83,14 @@ export default function App() {
   const [mode, setMode] = useState<CopyMode>('copy');
   const [cloneOpen, setCloneOpen] = useState(false);
   const modeRef = useRef<CopyMode>('copy');
+  // Quitar tirando (⌘ en Mac, Ctrl en Windows, al soltar): lo que se quitaría, para confirmar.
+  const [removeAsk, setRemoveAsk] = useState<{ paths: string[]; ids?: number[]; only: boolean; folder?: string; explorer?: boolean; plans: RemovePreview[] } | null>(null);
   const [syncAsk, setSyncAsk] = useState<{ paths: string[]; ids?: number[]; only: boolean; mode: CopyMode; plans: SyncPreview[] } | null>(null);
   const onlyNextRef = useRef(false);
   const altRef = useRef(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [seenBad, setSeenBad] = useState(0);
-  const [drag, setDrag] = useState<{ over?: number; folder?: string } | null>(null);
+  const [drag, setDrag] = useState<{ over?: number; folder?: string; remove?: boolean } | null>(null);
   const [error, setError] = useState<string>();
   const [ask, setAsk] = useState<{ ids: number[] } | null>(null);
   const [recovery, setRecovery] = useState<SessionView>();
@@ -135,6 +150,8 @@ export default function App() {
   }, []);
   useEffect(() => { localStorage.setItem('view', view); }, [view]);
   useEffect(() => { localStorage.setItem('filter', JSON.stringify(filter)); }, [filter]);
+  useEffect(() => { localStorage.setItem('sort', JSON.stringify(sort)); }, [sort]);
+  useEffect(() => { localStorage.setItem('manualOrder', JSON.stringify(manual)); }, [manual]);
   useEffect(() => { localStorage.setItem('page', page); }, [page]);
   useEffect(() => { localStorage.setItem('explore', JSON.stringify(explore)); exploreRef.current = explore; }, [explore]);
 
@@ -150,8 +167,40 @@ export default function App() {
   const readerSel = shared.find(r => r.id === pickedReader)?.id ?? shared[0]?.id ?? null;
   // Destinos que además son origen de una lectura: los marca el filtro «Lectores».
   const reading = useMemo(() => new Set(readers.filter(r => !r.isIsolated).flatMap(r => r.sourceOfTargetIds)), [readers]);
-  const visible = targets.filter(t =>
+  const sorted = useMemo(() => sortTargets(targets, sort, manual), [targets, sort, manual]);
+  const visible = sorted.filter(t =>
     matches(t, filter, reading) && (!query || t.name.toLowerCase().includes(query.toLowerCase())));
+
+  // Coloca `ids` antes (o después) del destino `to` en el orden manual.
+  const reorder = (ids: number[], to: number, after: boolean) => {
+    const keyOf = (id: number) => { const t = targets.find(x => x.id === id); return t ? orderKey(t) : undefined; };
+    const target = keyOf(to);
+    const moving = ids.map(keyOf).filter((k): k is string => k != null);
+    if (target == null || moving.length === 0) return;
+    // Los que aún no tienen sitio guardado van al final, como se ven.
+    const full = [...manual, ...sorted.map(orderKey).filter(k => !manual.includes(k))];
+    setManual(moveInOrder(full, moving, target, after));
+  };
+  // Alt+↑/↓ y el menú: un paso arriba o abajo, o a un extremo, entre los que se ven.
+  const nudge = (ids: number[], where: 'up' | 'down' | 'first' | 'last') => {
+    const order = visible.map(t => t.id);
+    const at = ids.map(id => order.indexOf(id)).filter(i => i >= 0);
+    if (at.length === 0) return;
+    const others = order.filter(id => !ids.includes(id));
+    if (others.length === 0) return;
+    if (where === 'first') reorder(ids, others[0], false);
+    else if (where === 'last') reorder(ids, others[others.length - 1], true);
+    else if (where === 'up') { const i = Math.min(...at); if (i > 0) reorder(ids, order[i - 1], false); }
+    else { const j = Math.max(...at); if (j < order.length - 1) reorder(ids, order[j + 1], true); }
+  };
+  const nudgeRef = useRef(nudge);
+  const sortRef = useRef(sort);
+  useEffect(() => { nudgeRef.current = nudge; sortRef.current = sort; });
+  const changeSort = (s: DeviceSort) => {
+    // La primera vez en manual se parte del orden que se está viendo.
+    if (s.key === 'manual' && manual.length === 0) setManual(sortTargets(targets, sort, []).map(orderKey));
+    setSort(s);
+  };
   const chosen = targets.filter(t => selection.includes(t.id));
   // Si ese destino ya no está (cancelado, o tras reiniciar), se ve la lista.
   const explored = explore ? targets.find(t => t.id === explore.id && t.root === explore.root) : undefined;
@@ -183,6 +232,58 @@ export default function App() {
     onSelect: ids => setSelection(prev => (prev.length === ids.length && prev.every((x, i) => x === ids[i]) ? prev : ids)),
   });
 
+  // Orden manual: con Alt (⌥) pulsada, arrastrar un destino lo coloca (con los seleccionados, si es uno de ellos).
+  // Sin Alt, arrastrar es el rectángulo de selección de siempre. Ctrl no vale: ⌘/Ctrl+clic suma a la
+  // selección, y en macOS Ctrl+clic es el clic derecho.
+  const startReorder = (e: React.MouseEvent) => {
+    const list = listRef.current;
+    if (sort.key !== 'manual' || !list || e.button !== 0 || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return false;
+    const target = e.target as Element;
+    if (target.closest('input, textarea, select, button, a, [role="menu"], .menu')) return false;
+    const row = target.closest('[data-id]');
+    if (!row || !list.contains(row)) return false;
+    const id = Number(row.getAttribute('data-id'));
+    const ids = selectionRef.current.includes(id) ? selectionRef.current : [id];
+    const start = { x: e.clientX, y: e.clientY };
+    let dragging = false;
+    let mark: Element | null = null;
+    let after = false;
+    const unmark = () => { mark?.removeAttribute('data-insert'); mark = null; };
+    const onMove = (m: MouseEvent) => {
+      if (!dragging) {
+        if (Math.hypot(m.clientX - start.x, m.clientY - start.y) < 5) return;
+        dragging = true;
+        list.classList.add('reordering');
+        ids.forEach(i => list.querySelector(`[data-id="${i}"]`)?.setAttribute('data-moving', ''));
+      }
+      // Cerca del borde, la lista se desplaza sola.
+      const frame = list.getBoundingClientRect();
+      if (m.clientY < frame.top + 28) list.scrollTop -= 10;
+      else if (m.clientY > frame.bottom - 28) list.scrollTop += 10;
+      const over = document.elementFromPoint(m.clientX, m.clientY)?.closest('[data-id]');
+      if (!over || !list.contains(over)) return;
+      const r = over.getBoundingClientRect();
+      after = over.classList.contains('tile') ? m.clientX > r.left + r.width / 2 : m.clientY > r.top + r.height / 2;
+      if (mark !== over) unmark();
+      mark = over;
+      over.setAttribute('data-insert', after ? 'after' : 'before');
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      const to = mark ? Number(mark.getAttribute('data-id')) : undefined;
+      unmark();
+      list.classList.remove('reordering');
+      list.querySelectorAll('[data-moving]').forEach(x => x.removeAttribute('data-moving'));
+      if (!dragging) return;
+      // El clic que sigue al soltar no es una selección.
+      window.addEventListener('click', ev => ev.stopPropagation(), { capture: true, once: true });
+      if (to != null) reorder(ids, to, after);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp, { once: true });
+    return true;
+  };
+
   const visibleRef = useRef(visible);
   const targetsRef = useRef(targets);
   const selectionRef = useRef(selection);
@@ -190,9 +291,15 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === 'INPUT') return;
+      // En un campo de texto, las teclas son del campo (también Ctrl+A y Escape).
+      const el = e.target as HTMLElement;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable) return;
       if (exploreRef.current && targetsRef.current.some(t => t.id === exploreRef.current?.id)) return;   // el explorador tiene su propio teclado
       if (e.key === 'Escape') { setSelection([]); setMenu(null); }
+      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && sortRef.current.key === 'manual' && selectionRef.current.length > 0) {
+        e.preventDefault();
+        nudgeRef.current(selectionRef.current, e.key === 'ArrowUp' ? 'up' : 'down');
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setSelection(visibleRef.current.map(t => t.id)); }
     };
     const close = () => setMenu(null);
@@ -220,30 +327,57 @@ export default function App() {
     // En el explorador, la carpeta de la lista que está debajo del cursor (como en el Finder).
     const folderAt = (x: number, y: number) =>
       elementAt(x, y)?.closest('[data-folder]')?.getAttribute('data-folder') ?? undefined;
+    // Las teclas pulsadas, preguntadas al sistema: al arrastrar desde fuera la página no las recibe.
+    // Durante el arrastre se pregunta como mucho cada 150 ms (para pintar «quitar» en rojo).
+    let lastAsk = 0;
+    let removing = false;
+    const askKeys = (now: boolean) => {
+      if (!now && performance.now() - lastAsk < 150) return;
+      lastAsk = performance.now();
+      void modifiersNow().then(k => { removing = removeKey(k); setDrag(d => (d && !!d.remove !== removing ? { ...d, remove: removing } : d)); });
+    };
     import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
-      const off = await getCurrentWebview().onDragDropEvent(event => {
+      const off = await getCurrentWebview().onDragDropEvent(async event => {
         const p = event.payload;
         if (p.type === 'enter' || p.type === 'over') {
           const over = itemAt(p.position.x, p.position.y);
           const folder = exploreRef.current ? folderAt(p.position.x, p.position.y) : undefined;
-          setDrag(d => (d && d.over === over && d.folder === folder ? d : { over, folder }));
+          setDrag(d => (d && d.over === over && d.folder === folder ? d : { over, folder, remove: removing }));
+          askKeys(p.type === 'enter');
         }
-        else if (p.type === 'leave') setDrag(null);
+        else if (p.type === 'leave') { setDrag(null); removing = false; }
         else if (p.type === 'drop') {
           setDrag(null);
+          removing = false;
+          const keys = await modifiersNow();
+          const alt = keys.alt || altRef.current;
+          // ⌘/Ctrl al soltar: quitar del dispositivo lo que se tira (solo lo que es el mismo fichero), siempre confirmado.
+          if (removeKey(keys)) {
+            const into = exploreRef.current;
+            const inExplorer = into && targetsRef.current.some(t => t.id === into.id && t.root === into.root);
+            const ids = inExplorer ? [into.id] : dropTargets(itemAt(p.position.x, p.position.y), selectionRef.current);
+            const folder = inExplorer ? (folderAt(p.position.x, p.position.y) ?? into.path) || undefined : undefined;
+            const only = onlyNextRef.current || alt;
+            api.removePreview(p.paths, ids, only, folder, inExplorer ? true : undefined)
+              .then(plans => setRemoveAsk({ paths: p.paths, ids, only, folder, explorer: inExplorer ? true : undefined, plans }))
+              .catch(fail);
+            if (onlyNextRef.current) setOnlyNext(false);
+            if (modeRef.current !== 'copy') setMode('copy');   // el modo vale para una sola tirada, también esta
+            return;
+          }
           // En el explorador: a ese destino, dentro de la carpeta de la lista que está debajo o, si no, de la abierta.
           const into = exploreRef.current;
           if (into && targetsRef.current.some(t => t.id === into.id && t.root === into.root)) {
             const m = modeRef.current;
             const folder = folderAt(p.position.x, p.position.y) ?? into.path;
-            api.copy(p.paths, [into.id], onlyNextRef.current || altRef.current, m === 'copy' ? 'copy' : m, folder || undefined).catch(fail);
+            api.copy(p.paths, [into.id], onlyNextRef.current || alt, m === 'copy' ? 'copy' : m, folder || undefined, true).catch(fail);
             if (m !== 'copy') setMode('copy');
             if (onlyNextRef.current) setOnlyNext(false);
             return;
           }
           const ids = dropTargets(itemAt(p.position.x, p.position.y), selectionRef.current);
           if (!ids && !targetsRef.current.some(t => t.isConnected)) { fail(new Error('No hay destinos conectados.')); return; }
-          const only = onlyNextRef.current || altRef.current;
+          const only = onlyNextRef.current || alt;
           const m = modeRef.current;
           if (m === 'copy') api.copy(p.paths, ids, only).catch(fail);
           else {
@@ -332,16 +466,18 @@ export default function App() {
         <button className={page === 'config' ? 'on' : ''} data-tip="Configuración" data-tip-right="" aria-label="Configuración" onClick={() => goTo('config')}><Icon name="gear" size={17} /></button>
       </nav>
 
-      <div className="main">
+      <div className={`main${drag?.remove ? ' removing' : ''}`}>
+        {drag?.remove && <div className="removehint"><Icon name="trash" size={13} />Soltar para quitar del dispositivo lo que es el mismo fichero</div>}
         <div className="rslot">{recovery && <RecoveryBar recovery={recovery} onDone={afterRecovery} fail={fail} />}</div>
         {page === 'targets' && explore && explored && (
           <ExplorerView target={explored} path={explore.path} onPath={explorePath} onBack={closeExplorer} fail={fail} dropping={!!drag} dropFolder={drag?.folder}
             canDelete={devices?.find(d => d.targetId === explored.id)?.canDelete ?? true}
-            device={<DetailedList {...viewProps} targets={[explored]} dropIds={undefined} onExplore={() => explorePath('')} />} />
+            device={<DetailedList {...viewProps} targets={[explored]} dropIds={undefined} onExplore={closeExplorer} />} />
         )}
         {page === 'targets' && !(explore && explored) && <>
           <header className="counters">
             <FilterSelect targets={targets} readers={readers.filter(r => !r.isIsolated).length} reading={reading} value={filter} onChange={setFilter} />
+            <SortSelect value={sort} onChange={changeSort} />
             {/* Abierta, la búsqueda ocupa todo el hueco hasta el filtro. */}
             {!(searching || query) && <span className="grow" />}
             {searching || query
@@ -353,12 +489,12 @@ export default function App() {
               : <button className="ib" data-tip="Buscar" aria-label="Buscar" onClick={() => setSearching(true)}><Icon name="search" size={15} /></button>}
             <ModeButton value={mode} onChange={setMode} />
             <button className={`ib only${onlyNext ? ' on' : ''}`} aria-pressed={onlyNext} aria-label="Solo ficheros en la próxima tirada"
-              data-tip={onlyNext ? 'La próxima tirada irá suelta (solo ficheros)' : 'Solo ficheros en la próxima tirada\n(como el clic derecho del Copier; también con Alt pulsada)'}
+              data-tip={onlyNext ? 'La próxima tirada irá suelta (solo ficheros)' : `Solo ficheros en la próxima tirada\n(también con ${altName} pulsada al soltar)\n${removeName} al soltar: quitar del dispositivo lo tirado`}
               data-tip-end="" onClick={() => setOnlyNext(o => !o)}><Icon name="file" size={15} /></button>
             <ViewButton value={view} onChange={setView} />
           </header>
 
-          <main className="list" ref={listRef} onMouseDown={marquee.onMouseDown} onClick={e => e.target === e.currentTarget && setSelection([])}>
+          <main className="list" ref={listRef} onMouseDown={e => { if (!startReorder(e)) marquee.onMouseDown(e); }} onClick={e => e.target === e.currentTarget && setSelection([])}>
             <Marquee box={marquee.box} />
             {(isEmptyFilter(filter) || filter.readers) && <ReaderList readers={readers} targets={targets} devices={devices ?? []} selected={readerSel} onSelect={setReaderSel} fail={fail} />}
             {(isEmptyFilter(filter) || filter.readers) && readers.some(r => !r.isIsolated) && visible.length > 0 && (
@@ -419,6 +555,10 @@ export default function App() {
             <button role="menuitem" onClick={() => act(chosen.filter(t => t.priority > 0).map(t => t.id), 'priorityDown')}><Icon name="down" size={13} />Bajar prioridad</button>
             <button role="menuitem" onClick={() => act(chosen.filter(t => t.priority > 0).map(t => t.id), 'unpriority')}><Icon name="x" size={13} />Quitar prioridad</button>
           </>}
+          {sort.key === 'manual' && visible.length > chosen.length && <>
+            <button role="menuitem" onClick={() => { nudge(selection, 'first'); setMenu(null); }}><Icon name="up" size={13} />Mover al principio</button>
+            <button role="menuitem" onClick={() => { nudge(selection, 'last'); setMenu(null); }}><Icon name="down" size={13} />Mover al final</button>
+          </>}
           {chosen.length === 1 && <button role="menuitem" onClick={() => { api.targetAction(chosen[0].id, 'open').catch(fail); setMenu(null); }}><Icon name="folder" size={13} />Abrir carpeta</button>}
           {chosen.length === 1 && chosen[0].device && <><hr /><KindMenuItems device={chosen[0].device} onDone={() => setMenu(null)} fail={fail} /></>}
           <button role="menuitem" onClick={() => { setMenu(null); setCloneOpen(true); }}><Icon name="clone" size={13} />Clonar lista desde…</button>
@@ -434,6 +574,31 @@ export default function App() {
         </div>
       )}
       {error && <div className="banner" role="alert">{error}</div>}
+      {removeAsk && (() => {
+        const plans = removeAsk.plans;
+        const total = plans.filter(x => !x.refused).reduce((n, x) => n + x.removeCount, 0);
+        const lines = plans.map(x => x.refused
+          ? `${x.name}: no se toca. ${x.refused}`
+          : [`${x.name}: se quitan ${x.removeCount} fichero${x.removeCount === 1 ? '' : 's'} (${formatBytes(x.removeBytes)})`,
+            x.differentCount > 0 ? `${x.differentCount} distinto${x.differentCount === 1 ? '' : 's'} se deja${x.differentCount === 1 ? '' : 'n'}` : '',
+            x.missing > 0 ? `${x.missing} no está${x.missing === 1 ? '' : 'n'}` : ''].filter(Boolean).join(', '));
+        const different = plans.flatMap(x => x.different.map(d => `${x.name}: ${d}`));
+        const done = () => setRemoveAsk(null);
+        return total === 0 ? (
+          <Confirm info text="No hay nada que quitar" yes="Entendido"
+            detail={`${lines.join('\n')}\nSolo se quita un fichero si es el mismo que se tira (mismo tamaño y fecha).`}
+            list={different.length > 0 ? different : undefined} onYes={done} onNo={done} />
+        ) : (
+          <Confirm
+            text={`¿Quitar del dispositivo lo tirado? (${total} fichero${total === 1 ? '' : 's'})`}
+            detail={`${lines.join('\n')}\nSolo lo que es el mismo fichero que se tira; lo distinto se deja. Las carpetas que se queden vacías, también se quitan. No se puede deshacer.`}
+            list={different.length > 0 ? different : undefined}
+            yes="Quitar"
+            onYes={() => { api.remove(removeAsk.paths, removeAsk.ids, removeAsk.only, removeAsk.folder, removeAsk.explorer).catch(fail); done(); }}
+            onNo={done} />
+        );
+      })()}
+
       {syncAsk && (() => {
         const verb = { copy: 'Copiar', differences: 'Eliminar diferencias', mirror: 'Espejo', sync: 'Sincronizar' }[syncAsk.mode];
         const lines = syncAsk.plans.map(x => x.refused

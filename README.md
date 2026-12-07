@@ -59,9 +59,10 @@ var foto = engine.GetSnapshot();                                                
 - **Para PCs modestos y equipos grandes:** `Bounded` por defecto (como el Copier), con techo
   automático (RAM del sistema − reserva), 512 MB por destino compartido, 200 MB por destino aislado
   y 1 GB de RAM siempre libre para el sistema (en Windows y Linux).
-- **Ajustes de memoria en dos niveles:** *Básico* es un preset real (Acotada, 512 MB por
-  dispositivo, sin extra, 1 GB de reserva, techo automático) y el valor por defecto; *Avanzado*
-  deja tocar cada tope.
+- **Tres niveles de memoria, definidos por el engine:** *Básico* (PC de ~4 GB: Acotada, 2 GB de
+  techo, 512 MB duros por dispositivo), *Intermedio* (PC de ~8 GB: Adelantamiento, 4 GB de techo,
+  512 + 512 MB por dispositivo) y *Avanzado* (sin preset, todos los topes a mano). El techo se
+  recorta a la RAM del equipo y el nivel recomendado se avisa, pero no se cambia solo.
 - **Omite** los ficheros que ya están en el destino con el mismo tamaño y fecha (±100 s).
 - **Tirar sin detenerse:** `Copy` y `job.Add` vuelven al instante; recorrer carpetas se hace en
   segundo plano, en orden. Una ruta que no existe se avisa con `ItemFailed` y no para lo demás.

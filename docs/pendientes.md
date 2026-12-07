@@ -21,12 +21,21 @@ Pendiente: un `FileSystemWatcher` por destino sobre `target.Root` con
 - Lo importante: actuar sobre la ruta del evento, sin depender de que la carpeta estuviera
   indexada. El índice solo hace falta para el tamaño y el tipo.
 
-## Cancelación rápida en dispositivos lentos (fase 1.4)
+## Cancelación en dispositivos lentos (fase 1.4)
 
-Pendiente de medir y resolver: al cancelar, el carril espera a la escritura en curso y al `fsync`
-periódico (16 MB) antes de publicar la cancelación. Idea: publicar la cancelación sin esperar al
-I/O y dejar que el bloque en vuelo y el borrado del `.xpart` terminen en segundo plano, con el
-engine esperándolos al cerrar (nunca dejar E/S huérfana).
+Decisión del usuario: **cancelar espera siempre a que la cancelación sea real**. Lo que la app muestra
+es lo que hay en el dispositivo: nada de dar por cancelado y seguir escribiendo o borrando por detrás.
+
+Medido en macOS sobre una memoria FAT32 lenta (trozo aislado de 2 MB): cancelar tarda 1,4–3,8 s.
+Cerrar y borrar el `.xpart` son milisegundos; la espera es la escritura en curso, que macOS bloquea
+mientras dura el volcado periódico (16 MB, cada uno 2,5–3,3 s en esa memoria). Volcar en paralelo a
+la escritura no lo evita (la escritura se bloquea igual) y se descartó.
+
+El volcado cada 16 MB se queda fuera de Windows: sin él, el progreso llega al 100 % y espera al final
+todo lo pendiente, y cerrar un fichero cancelado grabaría cientos de MB.
+
+En Windows (tamaño final fijado al abrir) el `.xpart` se deja vacío antes de cerrarlo, para que FAT32 no
+rellene con ceros el resto: **falta medirlo en Windows**.
 
 ## Velocidad de escritura en macOS
 

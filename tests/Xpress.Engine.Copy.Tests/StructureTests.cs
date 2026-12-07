@@ -69,8 +69,8 @@ public sealed class StructureTests
         disk.File("Saga/2001/x.mkv", 1000, seed: 3);
         disk.File("x.mkv", 1000, seed: 4);
 
-        await using var engine = CopyEngine.Create();
-        engine.VolumeOf = _ => disk.Path;   // la carpeta temporal es la raíz del disco "E:"
+        // La carpeta temporal es la raíz del disco "E:".
+        await using var engine = CopyEngine.Create(null, new EngineServices { VolumeResolver = new FakeVolumes(_ => disk.Path) });
         var structure = new Structure(Enum.Parse<StructureMode>(mode), custom.Length > 0 ? custom : null);
         var options = new CopyOptions { Structure = structure, OnlyFiles = onlyFiles };
 
@@ -94,8 +94,7 @@ public sealed class StructureTests
         using var cell = new TempDir("cell");
         disk.File("Peliculas/Accion/Saga/2001/x.mkv", 1000, seed: 1);
 
-        await using var engine = CopyEngine.Create();
-        engine.VolumeOf = _ => disk.Path;
+        await using var engine = CopyEngine.Create(null, new EngineServices { VolumeResolver = new FakeVolumes(_ => disk.Path) });
         var tHdd = engine.AddTarget(hdd.Path);
         var tMemory = engine.AddTarget(memory.Path);
         var tCell = engine.AddTarget(cell.Path);
@@ -138,8 +137,7 @@ public sealed class StructureTests
         using var dst = new TempDir("F");
         disk.File("Peliculas/Accion/Saga/2001/x.mkv", 1000, seed: 1);
 
-        await using var engine = CopyEngine.Create();
-        engine.VolumeOf = _ => disk.Path;
+        await using var engine = CopyEngine.Create(null, new EngineServices { VolumeResolver = new FakeVolumes(_ => disk.Path) });
         var target = engine.AddTarget(dst.Path);
         await engine.Copy([Path.Combine(disk.Path, Folder)], [target], new CopyOptions { Structure = Structure.TopFolder })
             .Completion.WaitAsync(Timeout, Ct);

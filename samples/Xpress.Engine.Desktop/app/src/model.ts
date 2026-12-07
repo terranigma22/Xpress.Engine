@@ -32,7 +32,7 @@ export const kinds: { kind: DeviceKind; icon: IconName; label: string }[] = [
   { kind: 'hdd', icon: 'hdd', label: 'Discos internos' },
   { kind: 'external', icon: 'disk', label: 'Discos externos' },
   { kind: 'memory', icon: 'usb', label: 'Memorias' },
-  { kind: 'cell', icon: 'phone', label: 'Celulares' },
+  { kind: 'cell', icon: 'phone', label: 'Celulares y tablets' },
   { kind: 'network', icon: 'net', label: 'Red' },
 ];
 const kindSingular: Record<DeviceKind, string> = {
@@ -77,12 +77,37 @@ export const shownBytes = (t: TargetView) =>
 export const shownFiles = (t: TargetView) =>
   ({ done: Math.max(0, t.filesDone - t.filesRecopying), total: t.filesTotal });
 
-/** Mientras se recopia, lo entregado (lo que cuenta) no baja: se explica en el tooltip. */
-export function deliveredTip(t: TargetView): string | undefined {
-  if (t.filesRecopying === 0) return undefined;
-  return `Se vuelven a copiar ${t.filesRecopying} ${t.filesRecopying === 1 ? 'fichero ya entregado' : 'ficheros ya entregados'}: no cuentan de nuevo\n`
-    + `Entregado: ${formatBytes(t.bytesDone)} de ${formatBytes(t.bytesTotal)} · ${t.filesDone} de ${t.filesTotal} ficheros`;
-}
+/**
+ * Tooltips de un destino: tabla «Etiqueta\tValor» con un título, como los de la memoria. Solo
+ * aparecen las filas que dicen algo (nada de «0 con error»).
+ */
+const table = (title: string, rows: [string, string | number | false | null | undefined][]) =>
+  [title, ...rows.filter(([, v]) => v !== false && v != null && v !== '' && v !== 0).map(([k, v]) => `${k}\t${v}`)].join('\n');
+
+/** Ficheros y tamaño: lo que hay en el dispositivo y lo que pasó en la sesión. */
+export const deliveredTip = (t: TargetView) => table('En el dispositivo', [
+  ['Ficheros', `${t.filesDone} de ${t.filesTotal}`],
+  ['Tamaño', `${formatBytes(t.bytesDone)} de ${formatBytes(t.bytesTotal)}`],
+  ['Reemplazando (no cuentan de nuevo)', t.filesRecopying],
+  ['Recopiados', t.filesRecopied],
+  ['Ya estaban', t.filesSkipped],
+  ['Con error', t.filesFailed],
+  ['Cancelados', t.filesCancelled],
+]);
+
+/** Espacio del dispositivo. */
+export const spaceTip = (d: { freeBytes: number; totalBytes: number }) => table('Espacio', [
+  ['Ocupado', formatBytes(d.totalBytes - d.freeBytes)],
+  ['Libre', formatBytes(d.freeBytes)],
+  ['Total', formatBytes(d.totalBytes)],
+]);
+
+/** RAM del destino: lo leído que espera a escribirse aquí. */
+export const ramTip = (t: TargetView) => table('RAM del destino', [
+  ['Esperando a escribirse', formatBytes(t.ramInUse)],
+  ['Tope', formatBytes(t.ramLimit)],
+  ['Estado', t.ramLimit > 0 && t.ramInUse >= 0.95 * t.ramLimit && 'Lleno: el destino es el lento'],
+]);
 
 /** Lo que pasa ahora en el destino, en una línea corta. */
 export function nowText(t: TargetView): string {
@@ -137,19 +162,21 @@ export const itemClass = (t: TargetView, p: ViewProps, base: string) =>
 
 /** Lo que antes era el detalle: va en el tooltip del nombre (una línea por dato). */
 export function deviceTip(t: TargetView): string {
-  const lines = [
-    [stateLabel[t.state], t.device ? kindLabel(t.device.kind).toLowerCase() : '', t.mode === 'shared' ? 'compartido' : 'aislado',
-      t.unbuffered ? 'sin búfer' : 'con búfer'].filter(Boolean).join(' · '),
-    t.bytesTotal > 0 ? `Entregado: ${formatBytes(t.bytesDone)} de ${formatBytes(t.bytesTotal)} · ${t.filesDone} de ${t.filesTotal} ficheros` : '',
-    t.filesRecopied || t.filesRecopying ? `Recopias: ${t.filesRecopied} hechas${t.filesRecopying ? `, ${t.filesRecopying} pendientes` : ''}` : '',
-    t.filesSkipped ? `${t.filesSkipped} ya estaban` : '',
-    t.filesFailed ? `${t.filesFailed} fallaron` : '',
-    t.filesCancelled ? `${t.filesCancelled} cancelados en la sesión` : '',
-    t.priority ? `Prioridad ${t.priority}` : '',
-    t.root,
+  return [
+    table(deviceName(t), [
+      ['Estado', stateLabel[t.state]],
+      ['Tipo', t.device && (kindName(t.device.kind) + (t.device.kind !== t.device.detectedKind ? ` (detectado: ${kindName(t.device.detectedKind).toLowerCase()})` : ''))],
+      ['Conexión', t.device?.bus],
+      ['Formato', t.device?.format],
+      ['Libre', t.device && t.device.totalBytes > 0 && `${formatBytes(t.device.freeBytes)} de ${formatBytes(t.device.totalBytes)}`],
+      ['Lectura', t.mode === 'shared' ? 'Compartida' : 'Aislada'],
+      ['Escritura', t.unbuffered ? 'Sin búfer' : 'Con búfer'],
+      ['Prioridad', t.priority],
+      ['Ruta', t.root],
+    ]),
+    t.bytesTotal > 0 || t.filesTotal > 0 ? deliveredTip(t) : '',
     'Doble clic: abrir la carpeta',
-  ];
-  return lines.filter(Boolean).join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 /** Modos de estructura, en el orden del Copier (clic avanza, clic derecho retrocede). */
@@ -165,12 +192,73 @@ export const structureOf = (m: StructureMode) => structures.find(s => s.mode ===
 
 /** Categorías de estructura, como el Copier: cada una con su modo. */
 export const structureCategories = [
-  { key: 'diskStructure', icon: 'disk', label: 'Discos y red' },
-  { key: 'memoryStructure', icon: 'usb', label: 'Memorias' },
-  { key: 'cellStructure', icon: 'phone', label: 'Celulares' },
+  { key: 'diskStructure', explorerKey: 'explorerStructureDisk', icon: 'disk', label: 'Discos y red' },
+  { key: 'memoryStructure', explorerKey: 'explorerStructureMemory', icon: 'usb', label: 'Memorias' },
+  { key: 'cellStructure', explorerKey: 'explorerStructureCell', icon: 'phone', label: 'Celulares y tablets' },
 ] as const;
 export type StructureKey = typeof structureCategories[number]['key'];
 
 /** Categoría de estructura de un tipo de dispositivo (como IsDisk/IsMemory/IsCell del Copier). */
 export const categoryOf = (kind?: DeviceKind) =>
   structureCategories.find(c => c.key === (kind === 'memory' ? 'memoryStructure' : kind === 'cell' ? 'cellStructure' : 'diskStructure'))!;
+
+/** Cómo se ordenan los destinos. «Manual»: el que deja el usuario arrastrándolos. */
+export type SortKey = 'arrival' | 'manual' | 'name' | 'kind' | 'free' | 'capacity' | 'priority';
+export interface DeviceSort { key: SortKey; desc: boolean }
+export const defaultSort: DeviceSort = { key: 'arrival', desc: false };
+
+export const sortKeys: { key: SortKey; icon: IconName; label: string; directed: boolean }[] = [
+  { key: 'arrival', icon: 'clock', label: 'Llegada', directed: true },
+  { key: 'manual', icon: 'grip', label: 'Manual', directed: false },
+  { key: 'name', icon: 'edit', label: 'Nombre', directed: true },
+  { key: 'kind', icon: 'devices', label: 'Tipo', directed: true },
+  { key: 'free', icon: 'chart', label: 'Espacio libre', directed: true },
+  { key: 'capacity', icon: 'hdd', label: 'Capacidad', directed: true },
+  { key: 'priority', icon: 'up', label: 'Prioridad', directed: true },
+];
+
+/** Lo que identifica un dispositivo entre conexiones (el número de destino cambia). */
+export const orderKey = (t: TargetView) => t.device?.id ?? t.root;
+
+const kindRank = (t: TargetView) => {
+  const i = kinds.findIndex(k => k.kind === t.device?.kind);
+  return i < 0 ? kinds.length : i;
+};
+
+/**
+ * Ordena los destinos. Empates (y los que no están en el orden manual): por llegada.
+ * Manual: según la lista guardada; los nuevos van al final.
+ */
+export function sortTargets(list: TargetView[], sort: DeviceSort, manual: readonly string[]): TargetView[] {
+  const byArrival = (a: TargetView, b: TargetView) => a.id - b.id;
+  if (sort.key === 'manual') {
+    const pos = new Map(manual.map((k, i) => [k, i]));
+    const at = (t: TargetView) => pos.get(orderKey(t)) ?? Number.MAX_SAFE_INTEGER;
+    return [...list].sort((a, b) => at(a) - at(b) || byArrival(a, b));
+  }
+  const name = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
+  const compare: (a: TargetView, b: TargetView) => number = {
+    arrival: byArrival,
+    manual: byArrival,
+    name: (a: TargetView, b: TargetView) => name.compare(deviceName(a), deviceName(b)),
+    kind: (a: TargetView, b: TargetView) => kindRank(a) - kindRank(b),
+    free: (a: TargetView, b: TargetView) => (a.device?.freeBytes ?? 0) - (b.device?.freeBytes ?? 0),
+    capacity: (a: TargetView, b: TargetView) => (a.device?.totalBytes ?? 0) - (b.device?.totalBytes ?? 0),
+    // De más a menos prioridad: lo natural es ver arriba lo que va primero.
+    priority: (a: TargetView, b: TargetView) => b.priority - a.priority,
+  }[sort.key];
+  const sign = sort.desc ? -1 : 1;
+  return [...list].sort((a, b) => sign * compare(a, b) || byArrival(a, b));
+}
+
+/**
+ * Mueve `moving` antes (o después) de `to` en el orden manual. `all` es el orden que se ve ahora con
+ * todos los destinos (también los que oculta el filtro); devuelve la lista nueva de claves.
+ */
+export function moveInOrder(all: readonly string[], moving: readonly string[], to: string, after: boolean): string[] {
+  if (moving.includes(to)) return [...all];
+  const rest = all.filter(k => !moving.includes(k));
+  const at = rest.indexOf(to) + (after ? 1 : 0);
+  const block = all.filter(k => moving.includes(k));
+  return [...rest.slice(0, at), ...block, ...rest.slice(at)];
+}

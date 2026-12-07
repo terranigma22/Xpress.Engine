@@ -72,12 +72,14 @@ public sealed class ProgressAfterFailureTests
         for (var i = 0; i < 6; i++) src.File($"Show/e{i}.bin", 1024 * 1024, seed: i);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var probe = new FakeDeviceProbe();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
         var tb = engine.AddTarget(b.Path, isolated ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) } : null);
         var unplugged = new bool[1];
-        tb.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
+        probe.Unplug(tb, () => Volatile.Read(ref unplugged[0]));
         var writes = 0;
-        engine.TestBeforeWrite = async (_, _) =>
+        io.BeforeWrite = async (_, _) =>
         {
             await Task.Delay(5);
             if (Interlocked.Increment(ref writes) == 40) Volatile.Write(ref unplugged[0], true);   // a mitad del 3.º
@@ -111,12 +113,13 @@ public sealed class ProgressAfterFailureTests
         for (var i = 0; i < 5; i++) src.File($"Show/e{i}.bin", 1024 * 1024, seed: i);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-        engine.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { Io = io });
+        engine.Timings.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
         var tb = engine.AddTarget(b.Path, isolated ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) } : null);
         var failing = new bool[] { true };
         var writes = 0;
-        engine.TestBeforeWrite = async (_, _) =>
+        io.BeforeWrite = async (_, _) =>
         {
             await Task.Delay(3);
             // Fallan a medias dos ficheros (escrituras 10 y 50).
@@ -155,17 +158,19 @@ public sealed class ProgressAfterFailureTests
         for (var i = 0; i < 6; i++) src.File($"Show/e{i}.bin", 1024 * 1024, seed: i);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-        engine.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
+        var probe = new FakeDeviceProbe();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
+        engine.Timings.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
         var tb = engine.AddTarget(b.Path, isolated ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) } : null);
         await engine.Copy([show], [tb]).Completion.WaitAsync(Timeout, Ct);
 
         // Se borra todo en el dispositivo y se vuelve a tirar.
         Directory.Delete(Path.Combine(b.Path, "Show"), recursive: true);
         var unplugged = new bool[1];
-        tb.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
+        probe.Unplug(tb, () => Volatile.Read(ref unplugged[0]));
         var writes = 0;
-        engine.TestBeforeWrite = async (_, _) =>
+        io.BeforeWrite = async (_, _) =>
         {
             await Task.Delay(3);
             if (unplug && Interlocked.Increment(ref writes) == 40) Volatile.Write(ref unplugged[0], true);
@@ -174,11 +179,13 @@ public sealed class ProgressAfterFailureTests
         await using var watcher = new Watcher(engine);
         var job = engine.Copy([show], [tb]);
         await job.WhenPlanned.WaitAsync(Timeout, Ct);
-        // Se ve como una copia nueva de los mismos 6: el total no crece y lo hecho vuelve a empezar.
+        // Se ve como una copia nueva de los mismos 6: el total se sabe desde el principio (no crece) y
+        // lo hecho vuelve a empezar. No están en el dispositivo: no hay nada que reemplazar.
         var start = engine.GetSnapshot().Targets.Single();
         Assert.Equal(6 * 1024 * 1024, start.ProgressTotal);
+        Assert.Equal(6, start.FilesTotal);
         Assert.True(start.ProgressDone < 2 * 1024 * 1024, $"empieza casi en 0: {start.ProgressDone}");
-        Assert.Equal(6, start.FilesRecopying + start.FilesRecopied);
+        Assert.Equal(0, start.FilesRecopying);
         if (unplug)
         {
             await WaitUntilAsync(() => !tb.IsConnected, "desconectado");

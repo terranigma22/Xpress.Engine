@@ -1,9 +1,10 @@
 namespace Xpress.Engine.Copy.Tests;
 
-/// <summary>La velocidad que se muestra es la media real, no la instantánea.</summary>
+/// <summary>La media de la sesión (estadísticas y ETA) y la velocidad del momento (últimos 3 s).</summary>
 public sealed class SpeedTests
 {
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan Window = TimeSpan.FromSeconds(3);
 
     // Telemetría casi parada: los tests llaman a UpdateSpeed a mano sin que el bucle interfiera.
     private static CopyEngine QuietEngine() =>
@@ -13,8 +14,8 @@ public sealed class SpeedTests
     {
         for (var i = 0; i < count; i++)
         {
-            target.AddWritten(bytesPerTick);
-            target.UpdateSpeed(Tick, writing: true, paused: paused, idle: false);
+            target.Speed.AddWritten(bytesPerTick);
+            target.Speed.Update(Tick, writing: true, paused: paused, idle: false, Window);
         }
     }
 
@@ -28,8 +29,10 @@ public sealed class SpeedTests
         Ticks(target, 4, 25.MB());   // 1 s escribiendo 100 MB (ráfaga a la caché)
         Ticks(target, 4, 0);         // 1 s parado mientras el sistema vuelca
 
-        Assert.Equal(50.MB(), target.AverageSpeed, precision: 0);
-        Assert.True(target.CurrentSpeed < target.AverageSpeed, "La instantánea cae; la media se mantiene.");
+        Assert.Equal(50.MB(), target.Speed.Average, precision: 0);
+        Ticks(target, 12, 0);        // 3 s más sin avanzar: la del momento llega a 0; la media no
+        Assert.Equal(0, target.Speed.Current);
+        Assert.Equal(20.MB(), target.Speed.Average, precision: 0);
     }
 
     [Fact]
@@ -40,11 +43,11 @@ public sealed class SpeedTests
         var target = engine.AddTarget(dir.Path);
 
         Ticks(target, 8, 10.MB());                // 2 s a 40 MB/s
-        var before = target.AverageSpeed;
+        var before = target.Speed.Average;
         Ticks(target, 40, 0, paused: true);       // 10 s en pausa
 
         Assert.Equal(40.MB(), before, precision: 0);
-        Assert.Equal(before, target.AverageSpeed, precision: 0);
+        Assert.Equal(before, target.Speed.Average, precision: 0);
     }
 
     [Fact]
@@ -55,17 +58,17 @@ public sealed class SpeedTests
         var target = engine.AddTarget(dir.Path);
 
         Ticks(target, 3, 50.MB());                // 0,75 s: todavía sin media
-        Assert.Equal(0, target.AverageSpeed);
+        Assert.Equal(0, target.Speed.Average);
 
         Ticks(target, 1, 50.MB());                // 1 s: ya hay media
-        Assert.Equal(200.MB(), target.AverageSpeed, precision: 0);
+        Assert.Equal(200.MB(), target.Speed.Average, precision: 0);
 
         for (var i = 0; i < 40; i++)              // 10 s sin trabajo: ni baja ni se reinicia
-            target.UpdateSpeed(Tick, writing: false, paused: false, idle: true);
-        Assert.Equal(200.MB(), target.AverageSpeed, precision: 0);
+            target.Speed.Update(Tick, writing: false, paused: false, idle: true, Window);
+        Assert.Equal(200.MB(), target.Speed.Average, precision: 0);
 
         Ticks(target, 4, 5.MB());                 // más trabajo en la misma sesión: 220 MB en 2 s
-        Assert.Equal(110.MB(), target.AverageSpeed, precision: 0);
+        Assert.Equal(110.MB(), target.Speed.Average, precision: 0);
     }
 
     [Fact]
@@ -100,9 +103,46 @@ public sealed class SpeedTests
 
         Ticks(target, 8, 1.MB());                 // 2 s trabajando
         Ticks(target, 20, 0, paused: true);       // 5 s en pausa: no cuentan
-        target.UpdateSpeed(Tick, writing: false, paused: false, idle: true);   // ocioso: tampoco
+        target.Speed.Update(Tick, writing: false, paused: false, idle: true, Window);   // ocioso: tampoco
 
-        Assert.Equal(TimeSpan.FromSeconds(2), target.WorkingTime);
+        Assert.Equal(TimeSpan.FromSeconds(2), target.Speed.WorkingTime);
         Assert.Equal(TimeSpan.FromSeconds(2), engine.GetSnapshot().Targets.Single().Elapsed);
     }
+
+    [Fact]
+    public async Task The_current_speed_is_what_moved_in_the_last_three_seconds()
+    {
+        using var dir = new TempDir("speed");
+        await using var engine = QuietEngine();
+        var target = engine.AddTarget(dir.Path);
+
+        Ticks(target, 40, 10.MB());               // 10 s a 40 MB/s
+        Assert.Equal(40.MB(), target.Speed.Current, precision: 0);
+
+        Ticks(target, 12, 1.MB());                // 3 s a 4 MB/s: lo de antes ya no cuenta
+        Assert.Equal(4.MB(), target.Speed.Current, precision: 0);
+        Assert.True(target.Speed.Average > 30.MB(), "La media de la sesión no cae de golpe.");
+
+        Ticks(target, 6, 3.MB());                 // 1,5 s a 12 MB/s: la ventana mezcla las dos
+        Assert.Equal(8.MB(), target.Speed.Current, precision: 0);
+    }
+
+    [Fact]
+    public async Task Without_writing_the_current_speed_is_zero_and_starts_fresh()
+    {
+        using var dir = new TempDir("speed");
+        await using var engine = QuietEngine();
+        var target = engine.AddTarget(dir.Path);
+
+        Ticks(target, 12, 10.MB());
+        target.Speed.Update(Tick, writing: false, paused: false, idle: true, Window);
+        Assert.Equal(0, target.Speed.Current);
+
+        Ticks(target, 1, 1.MB());                 // vuelve: no arrastra los 40 MB/s de antes
+        Assert.Equal(4.MB(), target.Speed.Current, precision: 0);
+    }
+
+    [Fact]
+    public void The_speed_window_is_three_seconds_by_default() =>
+        Assert.Equal(TimeSpan.FromSeconds(3), new EngineOptions().SpeedWindow);
 }

@@ -4,8 +4,8 @@ import { Icon } from './icons';
 import { structureCategories, structureOf, structures, type StructureKey } from './model';
 
 /**
- * Estructura por categoría en un desplegable: cerrado es un solo botón; abierto, un selector por
- * categoría (Discos y red, Memorias, Celulares) con lo que hace el modo elegido.
+ * Estructura por categoría en un desplegable: cerrado es un solo botón; abierto, una fila de modos
+ * (un clic) por categoría (Discos y red, Memorias, Celulares y tablets) con lo que hace el modo elegido.
  */
 export function StructureButtons({ settings, onChange }: {
   settings?: AppSettings;
@@ -44,13 +44,19 @@ export function StructureButtons({ settings, onChange }: {
             const s = structureOf(settings[c.key]);
             const folder = s.mode === 'customFolder' ? ` · ${settings.customFolderToday ?? settings.customFolder}` : '';
             return (
-              <label className="srow" key={c.key}>
+              <div className="srow" key={c.key}>
                 <span className="scat"><Icon name={c.icon} size={14} />{c.label}</span>
-                <select value={settings[c.key]} onChange={e => onChange(c.key, e.target.value as StructureMode)}>
-                  {structures.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
-                </select>
-                <small>{s.hint}{folder}</small>
-              </label>
+                <div className="sseg" role="radiogroup" aria-label={`Estructura: ${c.label}`}>
+                  {structures.map(m => (
+                    <button key={m.mode} type="button" role="radio" aria-checked={m.mode === s.mode} aria-label={m.label}
+                      className={m.mode === s.mode ? 'on' : ''} data-tip={`${m.label}\n${m.hint}`}
+                      onClick={() => m.mode !== s.mode && onChange(c.key, m.mode)}>
+                      <Icon name={m.icon} size={14} />
+                    </button>
+                  ))}
+                </div>
+                <small><b>{s.label}</b> · {s.hint}{folder}</small>
+              </div>
             );
           })}
         </div>

@@ -21,11 +21,13 @@ public sealed class ReaderControlTests
         return (d, e, g);
     }
 
-    private static CopyEngine NewEngine(TempDir d, TempDir e, TempDir g)
+    private static CopyEngine NewEngine(TempDir d, TempDir e, TempDir g) => NewEngine(d, e, g, out _);
+
+    private static CopyEngine NewEngine(TempDir d, TempDir e, TempDir g, out FakeEngineIo io)
     {
-        var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-        engine.VolumeOf = p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path
-            : p.StartsWith(e.Path, StringComparison.Ordinal) ? e.Path : g.Path;
+        io = new FakeEngineIo();
+        var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { Io = io, VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path
+            : p.StartsWith(e.Path, StringComparison.Ordinal) ? e.Path : g.Path) });
         return engine;
     }
 
@@ -65,9 +67,9 @@ public sealed class ReaderControlTests
         using var _g = g;
         using var dst = new TempDir("dst");
 
-        await using var engine = NewEngine(d, e, g);
+        await using var engine = NewEngine(d, e, g, out var io);
         var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        engine.TestOnRead = p =>
+        io.OnRead = p =>
         {
             if (!p.StartsWith(d.Path, StringComparison.Ordinal)) return;
             reading.TrySetResult();
@@ -101,9 +103,9 @@ public sealed class ReaderControlTests
         using var dstD = new TempDir("dd");
         using var dstE = new TempDir("de");
 
-        await using var engine = NewEngine(d, e, g);
+        await using var engine = NewEngine(d, e, g, out var io);
         var opensD = 0;
-        engine.TestOnRead = p =>
+        io.OnRead = p =>
         {
             if (!p.StartsWith(d.Path, StringComparison.Ordinal)) return;
             // Se pausa mientras lee el primero: ese termina, pero no empieza ninguno más.
@@ -138,9 +140,9 @@ public sealed class ReaderControlTests
         using var _g = g;
         using var dst = new TempDir("dst");
 
-        await using var engine = NewEngine(d, e, g);
+        await using var engine = NewEngine(d, e, g, out var io);
         var reads = 0;
-        engine.TestOnRead = _ => Interlocked.Increment(ref reads);
+        io.OnRead = _ => Interlocked.Increment(ref reads);
         engine.Pause();
         var job = engine.Copy([Path.Combine(d.Path, "A")], [engine.AddTarget(dst.Path)]);
         await WaitUntilAsync(() => engine.GetSnapshot().Readers.Any(r => r.FilesTotal == 3), "todo en cola");

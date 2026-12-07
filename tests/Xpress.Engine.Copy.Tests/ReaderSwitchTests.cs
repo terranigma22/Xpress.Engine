@@ -45,9 +45,8 @@ public sealed class ReaderSwitchTests
         using var _g = g;
         using var dst = new TempDir("dst");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
         await using var log = await EventLog.StartAsync(engine);
-        engine.VolumeOf = p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path;
         var targets = new[] { engine.AddTarget(dst.Sub("a")), engine.AddTarget(dst.Sub("b")) };
 
         engine.Pause();
@@ -84,12 +83,12 @@ public sealed class ReaderSwitchTests
         using var _g = g;
         using var dst = new TempDir("dst");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 16.KB() });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 16.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path), Io = io });
         await using var log = await EventLog.StartAsync(engine);
-        engine.VolumeOf = p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path;
         var target = engine.AddTarget(dst.Path);
         // Escritura lenta: la copia sigue en marcha cuando se cambia de lector.
-        engine.TestBeforeWrite = (_, _) => Task.Delay(2, Ct);
+        io.BeforeWrite = (_, _) => Task.Delay(2, Ct);
 
         var job = engine.Copy([Path.Combine(d.Path, "Show")], [target], new CopyOptions { RetryDelays = [TimeSpan.FromMilliseconds(200)] });
         await log.WaitForAsync(e => e is FileCompleted, Timeout);
@@ -111,8 +110,7 @@ public sealed class ReaderSwitchTests
         using var _g = g;
         using var dst = new TempDir("dst");
 
-        await using var engine = CopyEngine.Create();
-        engine.VolumeOf = p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path;
+        await using var engine = CopyEngine.Create(null, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
         var target = engine.AddTarget(dst.Path);
         engine.Pause();
         var job = engine.Copy([Path.Combine(d.Path, "Show")], [target]);
@@ -139,9 +137,8 @@ public sealed class ReaderSwitchTests
         // Uno está pero con otro tamaño: tampoco vale.
         g.File("Copias/Show/e2.bin", 1_000, seed: 2);
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
         await using var log = await EventLog.StartAsync(engine);
-        engine.VolumeOf = p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path;
         var target = engine.AddTarget(dst.Path);
 
         engine.Pause();
@@ -167,8 +164,7 @@ public sealed class ReaderSwitchTests
         using var _g = g;
         using var dst = new TempDir("dst");
 
-        await using var engine = CopyEngine.Create();
-        engine.VolumeOf = p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path;
+        await using var engine = CopyEngine.Create(null, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
         var target = engine.AddTarget(dst.Path);
         engine.Pause();
         var job = engine.Copy([Path.Combine(d.Path, "Show")], [target]);

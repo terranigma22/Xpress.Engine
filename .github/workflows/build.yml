@@ -1,9 +1,12 @@
 # En cada subida a main: los tests del engine en Windows y la app (Xpress Copy) para Windows,
 # macOS (Apple Silicon e Intel) y Linux. Los instaladores se descargan desde la ejecución, en «Artifacts».
+# En cada PR a main: los tests y la comprobación de la app, para que nada llegue roto a main.
 name: Build
 
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -38,8 +41,29 @@ jobs:
           path: diag
           if-no-files-found: ignore
 
+  # La app compila (TypeScript y Vite) antes de gastar 45 min en los instaladores. Falla en un minuto.
+  app-check:
+    name: App · comprobar tipos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: samples/Xpress.Engine.Desktop/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: npm
+          cache-dependency-path: samples/Xpress.Engine.Desktop/app/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
   installer:
     name: App · ${{ matrix.name }}
+    # Los instaladores solo en main (o a mano): en un PR basta con los tests y la comprobación.
+    if: github.event_name != 'pull_request'
+    needs: app-check
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:

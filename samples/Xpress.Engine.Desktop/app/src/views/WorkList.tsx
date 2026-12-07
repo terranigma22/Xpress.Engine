@@ -8,13 +8,12 @@ import { FilterMenu } from '../FilterMenu';
 import { Marquee } from '../Marquee';
 import { useMarquee } from '../useMarquee';
 
-const filters: { key: WorkState | 'all'; label: string; icon: 'files' | 'clock' | 'copying' | 'check' | 'alert' | 'x' }[] = [
+const filters: { key: WorkState | 'all'; label: string; icon: 'files' | 'clock' | 'copying' | 'check' | 'alert' }[] = [
   { key: 'all', label: 'Todo', icon: 'files' },
   { key: 'queued', label: 'Por copiar', icon: 'clock' },
   { key: 'copying', label: 'Copiando', icon: 'copying' },
   { key: 'done', label: 'Copiado', icon: 'check' },
   { key: 'failed', label: 'Con error', icon: 'alert' },
-  { key: 'cancelled', label: 'Cancelado', icon: 'x' },
 ];
 
 /** Una fila de la lista con su clave fija. */
@@ -28,8 +27,11 @@ interface Row { w: WorkItem; key: string }
 function keepOrder(prev: Row[] | undefined, next: WorkItem[]): Row[] {
   const seen = new Set<string>();
   const rows = next.map(w => {
-    // La misma ruta dos veces (copiado y otra vez en cola): la segunda, aparte.
-    const key = seen.has(w.path) ? `${w.path}|${w.state}` : w.path;
+    // La misma ruta dos veces (copiado y otra vez en cola): la segunda, aparte. La clave nunca se
+    // repite: si hay dos filas iguales, se seleccionarían las dos a la vez.
+    let key = seen.has(w.path) ? `${w.path}|${w.state}` : w.path;
+    for (let n = 2; seen.has(key); n++) key = `${w.path}|${w.state}|${n}`;
+    seen.add(w.path);
     seen.add(key);
     return { w, key };
   });
@@ -141,7 +143,8 @@ export function WorkList({ target, canDelete, onBack, fail }: {
     const keys = shown.map(x => x.key);
     const mod = ev.metaKey || ev.ctrlKey;
     if (mod && ev.key.toLowerCase() === 'a') { ev.preventDefault(); setSelection(keys); }
-    else if (ev.key === 'Escape') setSelection([]);
+    // Escape: quita la selección; si no hay nada seleccionado, sale del explorador.
+    else if (ev.key === 'Escape') { if (menu) setMenu(null); else if (selection.length) setSelection([]); else onBack(); }
     else if ((ev.key === 'Delete' || (ev.metaKey && ev.key === 'Backspace')) && toEliminate) { ev.preventDefault(); setAskDelete(true); }
     else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
       ev.preventDefault();

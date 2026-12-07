@@ -30,10 +30,13 @@ español.
 | `samples/Xpress.Engine.Copy.Tui` | Copiador de terminal (Spectre.Console) para probar el engine a mano |
 | `docs/` | Diseño y estudio |
 
-Dentro del engine:
-- API pública en la raíz de `src/Xpress.Engine.Copy`: `CopyEngine`, `Target`, `CopyJob`,
-  opciones, eventos y snapshots.
-- Piezas internas en `Internal/`.
+Dentro del engine, una carpeta por área (mapa completo en `docs/arquitectura.md`):
+- `CopyEngine.cs` en la raíz es la fachada; cada área tiene su parcial `<Área>/CopyEngine.<Área>.cs`.
+- Los servicios con estado propio (`MemoryManager`, `ReconnectMonitor`, `ExplorerService`,
+  `TelemetryService`…) reciben sus dependencias por constructor e interfaces, nunca el engine entero.
+- Las piezas enchufables están en `Abstractions/` y se pasan con `EngineServices`.
+- Namespaces: lo público en `Xpress.Engine.Copy`, lo interno en `Xpress.Engine.Copy.Internal`,
+  sea cual sea la carpeta.
 
 ## Principios (no negociables)
 
@@ -76,10 +79,14 @@ Dentro del engine:
   dispositivo sin certeza (marca de sesión, o identidad con todas las claves comunes iguales más
   ficheros ya completados presentes). Ante la duda, no se reengancha y se avisa.
 - El engine nunca crea la raíz de un destino: si no existe, el dispositivo no está.
-- **Los contadores de un destino son de sesión** (bytes, ficheros, %, velocidad media): acumulan
-  todo lo tirado y **nunca se reinician mientras el destino exista**, aunque se quede sin trabajo
-  entre una tirada y otra. Las estadísticas y los pagos dependen de ese histórico. El tiempo en
-  pausa o sin trabajo no cuenta para la velocidad media, pero tampoco la reinicia.
+- **Los contadores de un destino dicen lo que hay en el dispositivo** (ficheros, bytes, %): lo
+  entregado en la sesión que sigue allí más lo pendiente. Si algo entregado se borra (desde la app o
+  desde fuera), deja de contar; si vuelve a copiarse, cuenta otra vez, pero **una ruta nunca se cobra
+  dos veces en la sesión** (vuelve como recopia). Los contadores cuadran con el disco sea cual sea el
+  orden en que lleguen el borrado y la copia. La velocidad media es de sesión: el tiempo en pausa o
+  sin trabajo no cuenta, pero tampoco la reinicia.
+- El núcleo no lleva código de una sola plataforma (P/Invoke, APIs de Windows): eso va a
+  `Xpress.Engine.Copy.Windows`.
 
 Cualquier cambio en el engine pasa la batería completa varias veces seguidas antes de darse por
 bueno.
@@ -93,7 +100,9 @@ bueno.
   se completa una tarea sin `RunContinuationsAsynchronously` **con un candado cogido**. Quien
   espera puede continuar en ese mismo hilo; si necesita otro candado, los dos hilos se bloquean
   (ya pasó: cuelgues intermitentes en `StressTests`). Se decide bajo el candado y se dispara
-  fuera de él, como en `PauseGate`, `CopyEngine.Kick` y `CopyEngine.CancelAll`.
+  fuera de él, como en `PauseGate`, `CopyEngine.Kick` y `CopyEngine.CancelAll`. Orden de
+  candados: uno propio puede coger el del núcleo dentro, nunca al revés; con el del núcleo cogido
+  solo se cogen candados hoja (explorador, índice, pool).
 - **Esperas:** pausa con `PauseGate` y esperas con `CancellationToken`; nada de sondeo con
   `Task.Delay` en los bucles de copia. Única excepción: la reserva de RAM libre del sistema
   (`KeepFreeRam`).
@@ -102,7 +111,7 @@ bueno.
 - **Errores:** ningún `catch` vacío. Un error de un fichero se convierte en reintento
   (`FileRetrying`) o en fallo (`FileFailed`). Nunca tumba el engine ni a los demás destinos.
 - **Estado compartido:** las colas y los estados de transferencia se tocan solo bajo
-  `CopyEngine.Sync`, y los contadores de bytes con `Interlocked`.
+  `CopyEngine.Sync` (el candado de `EngineState`), y los contadores de bytes con `Interlocked`.
 - **Identidad:** una transferencia se identifica por su `Id`, nunca por un hash de la ruta.
 - **API pública:** cualquier cambio a la API pública actualiza el "Ejemplo mínimo" de
   `docs/diseno-engine.html` si le afecta.

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { formatBytes, type AppSettings, type IndexDepthMode, type Snapshot, type StructureMode } from '../api';
+import { formatBytes, type AppSettings, type IndexDepthMode, type MemoryPreset, type Snapshot } from '../api';
 import { Confirm } from '../Confirm';
+import { Dropdown } from '../Dropdown';
 import { Icon, type IconName } from '../icons';
 import { structureCategories, structureOf, structures } from '../model';
 
@@ -51,27 +52,52 @@ export function ConfigView({ settings, onSave, snapshot }: {
 }
 
 function StructureTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
+  type Key = typeof structureCategories[number]['key'];
+  const [key, setKey] = useState<Key>(() => {
+    const saved = localStorage.getItem('structureCategory');
+    return structureCategories.some(c => c.key === saved) ? saved as Key : structureCategories[0].key;
+  });
+  const choose = (k: Key) => { setKey(k); localStorage.setItem('structureCategory', k); };
+  const c = structureCategories.find(x => x.key === key)!;
   return (
     <div className="page wide" role="tabpanel">
-      <h2>Estructura</h2>
-      <p className="mute">Dónde quedan los ficheros dentro de cada dispositivo. Cada categoría tiene la suya, como en el Copier.</p>
+      <div className="ramhead">
+        <h2>Estructura</h2>
+        <div className="segmini" role="group" aria-label="Tipo de dispositivo">
+          {structureCategories.map(x => (
+            <button key={x.key} type="button" className={x.key === key ? 'chip on' : 'chip'}
+              aria-pressed={x.key === key} onClick={() => choose(x.key)}>{x.label}</button>
+          ))}
+        </div>
+      </div>
+      <p className="mute">Dónde quedan los ficheros en {c.label.toLowerCase()}. Cada tipo de dispositivo tiene la suya.</p>
       <div className="devlist">
-        {structureCategories.map(c => (
-          <label className="dev" key={c.key}>
-            <Icon name={c.icon} size={16} />
-            <div className="dinfo">
-              <span>{c.label}</span>
-              <small>{structureOf(settings[c.key]).hint}</small>
-            </div>
-            <select value={settings[c.key]} onChange={e => onSave({ [c.key]: e.target.value as StructureMode })}>
-              {structures.map(s => <option key={s.mode} value={s.mode}>{s.label}</option>)}
-            </select>
-          </label>
-        ))}
+        <label className="dev">
+          <Icon name={c.icon} size={16} />
+          <div className="dinfo">
+            <span>Al tirar en Destinos</span>
+            <small>{structureOf(settings[c.key]).hint}</small>
+          </div>
+          <Dropdown label={`Estructura: ${c.label}`} value={settings[c.key]} onChange={v => onSave({ [c.key]: v })}
+            options={structures.map(s => ({ value: s.mode, label: s.label, icon: s.icon }))} />
+        </label>
+        <label className="dev">
+          <Icon name="search" size={16} />
+          <div className="dinfo">
+            <span>Al soltar en el explorador, usar esta estructura</span>
+            <small>{settings[c.explorerKey] ? `Sí: «${structureOf(settings[c.key]).label}» dentro de la carpeta abierta` : 'No: como un explorador (un fichero queda suelto y una carpeta, con lo suyo)'}</small>
+          </div>
+          <button className="switch" role="switch" aria-checked={settings[c.explorerKey]} aria-label={`Usar la estructura en el explorador: ${c.label}`}
+            onClick={e => { e.preventDefault(); onSave({ [c.explorerKey]: !settings[c.explorerKey] }); }} />
+        </label>
+      </div>
+      <h2 className="sp">Carpeta personalizada</h2>
+      <p className="mute">La misma para todos los dispositivos que usen «Carpeta personalizada».</p>
+      <div className="devlist">
         <label className="dev">
           <Icon name="folderStar" size={16} />
           <div className="dinfo">
-            <span>Carpeta personalizada</span>
+            <span>Nombre</span>
             <small>Hoy se usará: {settings.customFolderToday ?? settings.customFolder}</small>
           </div>
           <input autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} className="txtin" key={settings.customFolder} defaultValue={settings.customFolder}
@@ -81,14 +107,14 @@ function StructureTab({ settings, onSave }: { settings: AppSettings; onSave: (ch
         <label className="dev">
           <Icon name="clock" size={16} />
           <div className="dinfo">
-            <span>Añadir la fecha a la carpeta personalizada</span>
+            <span>Añadir la fecha</span>
             <small>Queda como «{settings.customFolder} (dd-mm-aaaa)», con la fecha del día</small>
           </div>
           <button className="switch" role="switch" aria-checked={settings.addDateToCustomFolder} aria-label="Añadir la fecha"
             onClick={e => { e.preventDefault(); onSave({ addDateToCustomFolder: !settings.addDateToCustomFolder }); }} />
         </label>
       </div>
-      <p className="mute note">«Solo ficheros» en una tirada: el botón del documento en la barra de abajo, o Alt pulsada al soltar. Con Carpeta personalizada, los ficheros quedan sueltos dentro de esa carpeta.</p>
+      <p className="mute note">«Solo ficheros» en una tirada: el botón del documento en la barra de arriba de Destinos, junto a la búsqueda, o Alt pulsada al soltar.</p>
     </div>
   );
 }
@@ -141,19 +167,13 @@ const freeRamRow: RamRowDef = {
 type MemoryMode = 'bounded' | 'throughput';
 
 const memoryModes: { mode: MemoryMode; label: string; hint: string }[] = [
-  { mode: 'bounded', label: 'Acotada (como el Copier)', hint: 'Cola acotada por dispositivo: si el fichero cabe en la RAM libre (y «Limitar RAM» está apagado) se encola entero y el lector sigue; si no, la cola es la RAM por dispositivo + extra y espera al más lento de ese fichero' },
+  { mode: 'bounded', label: 'Acotada', hint: 'Cola acotada por dispositivo: si el fichero cabe en la RAM libre (y «Limitar RAM» está apagado) se encola entero y el lector sigue; si no, la cola es la RAM por dispositivo + extra y espera al más lento de ese fichero' },
   { mode: 'throughput', label: 'Con adelantamiento', hint: 'La cola no tiene tope: los dispositivos rápidos se adelantan a los lentos, hasta el techo de toda la copia' },
 ];
 
-/** Valores del preset Básico; el servidor los fuerza igualmente. */
-const basicMemory: Pick<AppSettings, 'memoryMode' | 'sharedRamMb' | 'processRamMb' | 'extraRamMb' | 'freeRamGb' | 'limitRam'> = {
-  memoryMode: 'bounded',
-  sharedRamMb: 0,
-  processRamMb: 512,
-  extraRamMb: 0,
-  freeRamGb: 1,
-  limitRam: false,
-};
+/** Etiqueta corta del reparto. */
+const memoryModeLabel = (mode: 'bounded' | 'throughput' | null | undefined) =>
+  mode === 'throughput' ? 'Con adelantamiento' : 'Acotada';
 
 function RamRow({ row, settings, onSave }: {
   row: RamRowDef;
@@ -167,9 +187,8 @@ function RamRow({ row, settings, onSave }: {
         <span>{row.label}</span>
         <small>{row.hint}</small>
       </div>
-      <select value={settings[row.key]} onChange={e => onSave({ [row.key]: Number(e.target.value) })} aria-label={row.label}>
-        {row.values.map(v => <option key={v} value={v}>{v === 0 ? (row.zeroLabel ?? 'Nada') : formatBytes(v * row.unit)}</option>)}
-      </select>
+      <Dropdown label={row.label} value={settings[row.key]} onChange={v => onSave({ [row.key]: v })}
+        options={row.values.map(v => ({ value: v, label: v === 0 ? (row.zeroLabel ?? 'Nada') : formatBytes(v * row.unit) }))} />
     </label>
   );
 }
@@ -179,8 +198,9 @@ function RamTab({ settings, onSave, snapshot }: {
   onSave: (change: Partial<AppSettings>) => void;
   snapshot?: Snapshot;
 }) {
+  const memory = settings.memory;
   const advanced = settings.memoryPreset === 'advanced';
-  const [askBasic, setAskBasic] = useState(false);
+  const [pendingPreset, setPendingPreset] = useState<MemoryPreset>();
   const bounded = settings.memoryMode === 'bounded';
   const mode = memoryModes.find(m => m.mode === settings.memoryMode) ?? memoryModes[0];
   // El techo manual puede llegar a la RAM del equipo: nada de un tope fijo de 4 GB.
@@ -209,29 +229,55 @@ function RamTab({ settings, onSave, snapshot }: {
     ? settings.sharedRamMb * MB
     : Math.max(7 * MB, (snapshot?.systemRamTotal ?? 0) - settings.freeRamGb * GB);
   const ceilingPending = !!snapshot && Math.abs(expectedCeiling - snapshot.sharedRamCapacity) > MB;
+  const restartPending = (memory?.restartRequired ?? false) || ceilingPending;
 
-  const chooseBasic = () => {
-    const differs = settings.memoryMode !== basicMemory.memoryMode
-      || settings.sharedRamMb !== basicMemory.sharedRamMb
-      || settings.processRamMb !== basicMemory.processRamMb
-      || settings.extraRamMb !== basicMemory.extraRamMb
-      || settings.freeRamGb !== basicMemory.freeRamGb
-      || settings.limitRam !== basicMemory.limitRam;
-    if (differs && !window.confirm('Básico aplica los valores recomendados y descarta los ajustes actuales de memoria. ¿Continuar?')) return;
-    onSave({ memoryPreset: 'basic', ...basicMemory });
+  const choices: { id: MemoryPreset; label: string }[] = memory?.presets ?? [
+    { id: 'basic', label: 'Básico' },
+    { id: 'balanced', label: 'Intermedio' },
+    { id: 'advanced', label: 'Avanzado' },
+  ];
+  const preset = memory?.presets.find(p => p.id === settings.memoryPreset);
+  const recommended = memory?.presets.find(p => p.id === memory?.recommended);
+
+  // El nivel lo aplica el engine. Si venimos de Avanzado y hay valores propios, se avisa antes
+  // de descartarlos; entre niveles el cambio es la propia elección del usuario.
+  const choosePreset = (id: MemoryPreset) => {
+    if (id === settings.memoryPreset) return;
+    const target = memory?.presets.find(p => p.id === id);
+    if (settings.memoryPreset === 'advanced' && target && target.sharedRamMb != null) {
+      const differs = settings.memoryMode !== target.mode
+        || settings.sharedRamMb !== target.sharedRamMb
+        || settings.processRamMb !== target.processRamMb
+        || settings.extraRamMb !== target.extraRamMb
+        || settings.freeRamGb !== target.freeRamGb
+        || settings.limitRam !== target.limitRam;
+      if (differs) { setPendingPreset(id); return; }
+    }
+    onSave({ memoryPreset: id });
   };
-  const chooseAdvanced = () => onSave({ memoryPreset: 'advanced' });
+  const pending = pendingPreset ? memory?.presets.find(p => p.id === pendingPreset) : undefined;
 
-  const ceiling = settings.sharedRamMb === 0 ? autoLabel : formatBytes(settings.sharedRamMb * MB);
-  const perDevice = `${formatBytes(settings.processRamMb * MB)}${settings.extraRamMb > 0 ? ` + ${formatBytes(settings.extraRamMb * MB)} extra` : ', sin extra'}`;
+  const ceiling = preset?.sharedRamMb
+    ? formatBytes(preset.sharedRamMb * MB)
+    : settings.sharedRamMb === 0 ? autoLabel : formatBytes(settings.sharedRamMb * MB);
+  const perDevice = preset?.processRamMb != null
+    ? `${formatBytes(preset.processRamMb * MB)}${preset.extraRamMb ? ` + ${formatBytes(preset.extraRamMb * MB)} extra` : ', sin extra'}`
+    : `${formatBytes(settings.processRamMb * MB)}${settings.extraRamMb > 0 ? ` + ${formatBytes(settings.extraRamMb * MB)} extra` : ', sin extra'}`;
+  const reserve = preset?.freeRamGb != null ? formatBytes(preset.freeRamGb * GB) : formatBytes(settings.freeRamGb * GB);
+  const trimmed = !!preset && preset.nominalSharedRamMb > 0
+    && preset.sharedRamMb != null && preset.sharedRamMb < preset.nominalSharedRamMb;
 
   return (
     <div className="page wide" role="tabpanel">
       <div className="ramhead">
         <h2>Memoria</h2>
         <div className="segmini" role="group" aria-label="Nivel de ajustes de memoria">
-          <button type="button" className={advanced ? 'chip' : 'chip on'} aria-pressed={!advanced} onClick={chooseBasic}>Básico</button>
-          <button type="button" className={advanced ? 'chip on' : 'chip'} aria-pressed={advanced} onClick={chooseAdvanced}>Avanzado</button>
+          {choices.map(p => (
+            <button key={p.id} type="button"
+              className={settings.memoryPreset === p.id ? 'chip on' : 'chip'}
+              aria-pressed={settings.memoryPreset === p.id}
+              onClick={() => choosePreset(p.id)}>{p.label}</button>
+          ))}
         </div>
       </div>
       {snapshot && (
@@ -242,8 +288,14 @@ function RamTab({ settings, onSave, snapshot }: {
           {snapshot.process?.workingSet ? <> · proceso: {formatBytes(snapshot.process.workingSet)}</> : null}
         </p>
       )}
-      {ceilingPending && (
-        <p className="mute note">El techo guardado cambia al reiniciar: ahora sigue en {formatBytes(snapshot!.sharedRamCapacity)}.</p>
+      {restartPending && snapshot && (
+        <p className="mute note">El techo guardado cambia al reiniciar: ahora sigue en {formatBytes(snapshot.sharedRamCapacity)}.</p>
+      )}
+      {recommended && memory && recommended.id !== settings.memoryPreset && (
+        <p className="mute note">
+          Este equipo tiene {formatBytes(memory.systemRamTotal)} de RAM: se recomienda <b>{recommended.label}</b>
+          {recommended.targetPcRamGb > 0 ? ` (para PCs de ~${recommended.targetPcRamGb} GB)` : ''}.
+        </p>
       )}
 
       {advanced ? (
@@ -256,9 +308,8 @@ function RamTab({ settings, onSave, snapshot }: {
                 <span>Modo</span>
                 <small>{mode.hint}</small>
               </div>
-              <select value={settings.memoryMode} onChange={e => onSave({ memoryMode: e.target.value as MemoryMode })} aria-label="Reparto de la memoria">
-                {memoryModes.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
-              </select>
+              <Dropdown label="Reparto de la memoria" value={settings.memoryMode} onChange={v => onSave({ memoryMode: v })}
+                options={memoryModes.map(m => ({ value: m.mode, label: m.label }))} />
             </label>
           </div>
 
@@ -281,20 +332,32 @@ function RamTab({ settings, onSave, snapshot }: {
             <RamRow row={sharedRow} settings={settings} onSave={onSave} />
             <RamRow row={freeRamRow} settings={settings} onSave={onSave} />
           </div>
-          <p className="mute note">El techo total se aplica al reiniciar; los topes por dispositivo, al momento. Al volver a Básico se aplican los valores recomendados.</p>
+          <p className="mute note">El techo total se aplica al reiniciar; los topes por dispositivo, al momento. Al volver a un nivel se aplican sus valores.</p>
         </>
       ) : (
         <>
-          <h2 className="sp">Valores recomendados</h2>
+          <h2 className="sp">{preset ? `${preset.label} · valores del nivel` : 'Valores del nivel'}</h2>
           <div className="presetbox">
-            <span>Modo</span><b>{settings.memoryMode === 'bounded' ? 'Acotada' : 'Con adelantamiento'}</b>
+            <span>Pensado para</span><b>{preset?.targetPcRamGb ? `PCs de ~${preset.targetPcRamGb} GB` : '—'}</b>
+            <span>Modo</span><b>{memoryModeLabel(preset?.mode ?? settings.memoryMode)}</b>
             <span>Techo</span><b>{ceiling}</b>
             <span>Por dispositivo</span><b>{perDevice}</b>
-            <span>Reserva del sistema</span><b>{formatBytes(settings.freeRamGb * 1024 * MB)}</b>
-            <span>Limitar RAM</span><b>{settings.limitRam ? 'Sí' : 'No'}</b>
+            <span>Reserva del sistema</span><b>{reserve}</b>
+            <span>Limitar RAM</span><b>{(preset?.limitRam ?? settings.limitRam) ? 'Sí' : 'No'}</b>
           </div>
-          <p className="mute note">Básico aplica estos valores. Para cambiar el modo o cualquier tope, pasa a Avanzado.</p>
+          {trimmed && <p className="mute note">El techo se recortó a la RAM de este equipo: {ceiling}.</p>}
+          <p className="mute note">Este nivel lo aplica el engine. Para cambiar el modo o cualquier tope, pasa a Avanzado.</p>
         </>
+      )}
+
+      {pending && pendingPreset && (
+        <Confirm
+          text={`Se aplica ${pending.label}`}
+          detail="Se descartan los ajustes actuales de memoria y se usan los valores del nivel."
+          yes="Aplicar"
+          onYes={() => { const id = pendingPreset; setPendingPreset(undefined); onSave({ memoryPreset: id }); }}
+          onNo={() => setPendingPreset(undefined)}
+        />
       )}
     </div>
   );
@@ -305,7 +368,7 @@ type IndexKey = 'indexDisk' | 'indexMemory' | 'indexCell';
 const indexRows: { key: IndexKey; icon: IconName; label: string }[] = [
   { key: 'indexDisk', icon: 'disk', label: 'Discos y red' },
   { key: 'indexMemory', icon: 'usb', label: 'Memorias' },
-  { key: 'indexCell', icon: 'phone', label: 'Celulares' },
+  { key: 'indexCell', icon: 'phone', label: 'Celulares y tablets' },
 ];
 
 const indexModes: { mode: IndexDepthMode; label: string; hint: string }[] = [
@@ -330,9 +393,8 @@ function IndexTab({ settings, onSave }: { settings: AppSettings; onSave: (change
                 <span>{r.label}</span>
                 <small>{mode.hint}</small>
               </div>
-              <select value={settings[r.key]} onChange={e => onSave({ [r.key]: e.target.value as IndexDepthMode })} aria-label={`Indexado: ${r.label}`}>
-                {indexModes.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
-              </select>
+              <Dropdown label={`Indexado: ${r.label}`} value={settings[r.key]} onChange={v => onSave({ [r.key]: v })}
+                options={indexModes.map(m => ({ value: m.mode, label: m.label }))} />
             </label>
           );
         })}

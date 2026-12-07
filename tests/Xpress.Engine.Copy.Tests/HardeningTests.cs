@@ -78,13 +78,14 @@ public sealed class HardeningTests
         for (var i = 1; i <= 6; i++) src.File($"Show/e{i}.bin", 200_000, seed: i);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { Io = io });
         var tf = engine.AddTarget(fast.Path);
         var tp = engine.AddTarget(paused.Path);           // MaxLag por defecto (64 MB): su cola nunca se llena
 
         // Se pausa justo al empezar su primer fichero: el escritor se queda esperando con un bloque.
         var pausedOnce = 0;
-        engine.TestOnStarted = info =>
+        io.OnStarted = info =>
         {
             if (info.TargetId == tp.Id && Interlocked.Exchange(ref pausedOnce, 1) == 0) tp.Pause();
         };
@@ -113,7 +114,8 @@ public sealed class HardeningTests
 
         // Limitar RAM: el lector compartido no se adelanta más de 128 KB al escritor, así el cambio
         // llega seguro con el fichero a medio leer (si no, podría haberlo leído entero antes).
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB(), LimitRam = true, ExtraRam = 0 });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB(), LimitRam = true, ExtraRam = 0 }, new EngineServices { Io = io });
         await using var log = await EventLog.StartAsync(engine);
         var target = engine.AddTarget(dst.Path, isolated
             ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 128.KB()) }
@@ -121,7 +123,7 @@ public sealed class HardeningTests
 
         // Primer intento: el fichero cambia justo después de empezar a copiarlo.
         var changed = 0;
-        engine.TestOnStarted = _ =>
+        io.OnStarted = _ =>
         {
             if (Interlocked.Exchange(ref changed, 1) != 0) return;
             using var stream = new FileStream(file, FileMode.Append);
@@ -291,9 +293,8 @@ public sealed class HardeningTests
             src.File($"volB/b{i}.bin", 700_000, seed: 10 + i);
         }
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(path => path.Contains("volA", StringComparison.Ordinal) ? "A" : "B") });
         // Simula dos discos: lo que está bajo "volA" es un volumen y lo demás otro.
-        engine.VolumeOf = path => path.Contains("volA", StringComparison.Ordinal) ? "A" : "B";
         var target = engine.AddTarget(dst.Path);
 
         var jobs = new[]

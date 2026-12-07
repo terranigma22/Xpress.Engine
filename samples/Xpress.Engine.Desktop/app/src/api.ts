@@ -34,12 +34,47 @@ export interface AppSettings {
   sharedRamMb: number;
   /** `bounded` acota al dispositivo lento (como el Copier); `throughput` deja adelantar a los rápidos. */
   memoryMode: 'bounded' | 'throughput';
-  /** Nivel de los ajustes de memoria: `basic` aplica el preset recomendado; `advanced` deja tocarlo todo. */
-  memoryPreset: 'basic' | 'advanced';
+  /** Nivel de los ajustes de memoria: `basic` e `balanced` aplican el preset del engine; `advanced` deja tocarlo todo. */
+  memoryPreset: MemoryPreset;
+  /** Catálogo de niveles resuelto por el engine para este equipo (solo lectura). */
+  memory?: MemoryInfo;
   /** Indexado por categoría: discos y red, memorias, celulares. */
   indexDisk: IndexDepthMode;
   indexMemory: IndexDepthMode;
   indexCell: IndexDepthMode;
+  /** Al soltar en el explorador, usar la estructura de la categoría (si no, como un explorador). */
+  explorerStructureDisk: boolean;
+  explorerStructureMemory: boolean;
+  explorerStructureCell: boolean;
+}
+
+/** Nivel de memoria que define el engine. */
+export type MemoryPreset = 'basic' | 'balanced' | 'advanced';
+
+/** Un nivel con sus valores ya resueltos para este equipo; `null` en Avanzado: manda lo que haya. */
+export interface MemoryPresetInfo {
+  id: MemoryPreset;
+  label: string;
+  /** RAM del PC para el que está pensado el nivel (0 en Avanzado). */
+  targetPcRamGb: number;
+  /** Techo nominal del nivel (0 en Avanzado), para saber si se recortó a este equipo. */
+  nominalSharedRamMb: number;
+  /** Avanzado no impone valores: el servidor omite estos campos. */
+  mode?: 'bounded' | 'throughput' | null;
+  sharedRamMb?: number | null;
+  processRamMb?: number | null;
+  extraRamMb?: number | null;
+  freeRamGb?: number | null;
+  limitRam?: boolean | null;
+}
+
+/** Lo que el engine da al cliente: los tres niveles, el recomendado y si el techo espera reinicio. */
+export interface MemoryInfo {
+  preset: MemoryPreset;
+  recommended: MemoryPreset;
+  systemRamTotal: number;
+  restartRequired: boolean;
+  presets: MemoryPresetInfo[];
 }
 
 /** Copiar, o dejar el destino igual que lo tirado. */
@@ -56,6 +91,18 @@ export interface SyncPreview {
   moveCount: number;
   copyCount: number;
   copyBytes: number;
+}
+
+/** Lo que quitaría de un destino una tirada con Ctrl (quitar tirando). */
+export interface RemovePreview {
+  targetId: number;
+  name: string;
+  refused?: string | null;
+  removeCount: number;
+  removeBytes: number;
+  differentCount: number;
+  different: string[];
+  missing: number;
 }
 
 export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'errors' | 'idle' | 'cancelled';
@@ -122,7 +169,10 @@ export interface TargetView {
   filesCancelledRecent: number;
   elapsedSeconds: number;
   device?: { id: string; format: string; freeBytes: number; totalBytes: number; kind: DeviceKind; detectedKind: DeviceKind; bus: string };
+  /** Media de la sesión: estadísticas y tiempo que queda. */
   speed: number;
+  /** La del momento: lo escrito en los últimos 3 s. */
+  currentSpeed: number;
   /** Lo leído que espera en RAM a escribirse aquí, y su tope. */
   ramInUse: number;
   ramLimit: number;
@@ -216,6 +266,8 @@ export interface Snapshot {
   sharedRamAuto?: boolean;
   /** Modo del lector compartido. */
   memoryMode: 'bounded' | 'throughput';
+  /** Nivel con el que está corriendo el engine. */
+  memoryPreset?: MemoryPreset;
   /** Memoria real del proceso (lo que ve el sistema), no la contabilidad del engine. */
   process: ProcessMemoryView;
   systemRamTotal: number;
@@ -409,9 +461,15 @@ export const api = {
   cancelReader: (root: string) =>
     call<{ cancelled: number }>('/readers/cancel', { method: 'POST', body: JSON.stringify({ root }) }),
   exportToday: () => call<{ path: string }>('/today/export', { method: 'POST' }),
-  /** «folder»: soltado en una carpeta del explorador (un solo destino). */
-  copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy', folder?: string) =>
-    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode, folder }) }),
+  /** «explorer»: soltado en el explorador de un destino, en «folder» (vacía: la raíz). */
+  copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy', folder?: string, explorer?: boolean) =>
+    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode, folder, explorer }) }),
+  /** Quitar tirando (Ctrl al soltar): lo que se quitaría de cada destino, sin tocar nada. */
+  removePreview: (paths: string[], targetIds: number[] | undefined, onlyFiles: boolean, folder?: string, explorer?: boolean) =>
+    call<RemovePreview[]>('/remove/preview', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode: 'copy', folder, explorer }) }),
+  /** Quitar tirando: quita de verdad (en segundo plano; el resultado va al registro). */
+  remove: (paths: string[], targetIds: number[] | undefined, onlyFiles: boolean, folder?: string, explorer?: boolean) =>
+    call<{ started: number }>('/remove', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode: 'copy', folder, explorer }) }),
   /** Lo que haría una tirada en cada destino, sin tocar nada. */
   copyPreview: (paths: string[], targetIds: number[] | undefined, onlyFiles: boolean, mode: CopyMode) =>
     call<SyncPreview[]>('/copy/preview', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode }) }),
@@ -428,6 +486,18 @@ export function formatBytes(bytes: number): string {
   while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
   return unit === 0 ? `${bytes} B` : `${value.toFixed(unit >= 3 ? 1 : 0)} ${units[unit]}`;
 }
+
+/** Copiando se ve la velocidad del momento (últimos 3 s); si no, la media de la sesión. */
+export const shownSpeed = (t: { state: string; speed: number; currentSpeed: number }) =>
+  t.state === 'copy' ? t.currentSpeed : t.speed;
+
+export const speedTip = (t: { state: string; speed: number; currentSpeed: number; elapsedSeconds?: number; etaSeconds?: number }) =>
+  ['Velocidad',
+    ...(t.state === 'copy' ? [`Ahora (últimos 3 s)\t${formatSpeed(t.currentSpeed)}`] : []),
+    `Media de la sesión\t${formatSpeed(t.speed)}`,
+    ...(t.elapsedSeconds ? [`Tiempo trabajando\t${formatClock(t.elapsedSeconds)}`] : []),
+    ...(t.state === 'copy' && t.etaSeconds != null ? [`Queda\t${formatEta(t.etaSeconds)}`] : []),
+  ].join('\n');
 
 export function formatSpeed(bytesPerSecond: number): string {
   return bytesPerSecond > 0 ? `${formatBytes(bytesPerSecond)}/s` : '—';

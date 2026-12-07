@@ -7,27 +7,94 @@ pueden romper. Si vas a tocar contadores, borrados o el explorador, empieza por 
 
 | Quiero entender… | Leo |
 |---|---|
-| Cómo se tira una copia y se planifica | `CopyEngine.cs` (`Copy`, `RunPlannerAsync`, `Plan`) |
-| Qué es un destino y su estado | `Target.cs` |
-| Qué cuenta como entregado y cuántos bytes hay | `TargetDeliveries.cs` |
-| Un fichero que va hacia un destino | `Internal/Transfer.cs` |
-| Una tirada completa | `CopyJob.cs` |
-| Cómo se lee el origen | `Internal/SharedReader.cs` (compartido), `Internal/IsolatedWorker.cs` (aislado) |
-| Cómo se reparte y se devuelve la RAM | `docs/memoria.md` (`MemoryMode`, `Internal/RamBudget.cs`, `Internal/BlockPool.cs`) |
-| Cómo se escribe sin dejar basura | `Internal/FileWriter.cs` |
-| Cómo se decide qué copiar, omitir, mover o borrar | `Internal/Planner.cs`, `Internal/SyncPlanner.cs` |
-| La lista de trabajo y «Clonar lista» | `CopyEngine.WorkList.cs` |
-| El explorador y el índice del dispositivo | `CopyEngine.Explorer.cs`, `Internal/DeviceIndex.cs` |
-| El historial del día | `History.cs` |
-| Lo que se guarda para reanudar | `Journal.cs` |
-| La foto para la interfaz | `Snapshot.cs` |
+| La API y cómo se tira una copia | `CopyEngine.cs` (fachada), `Abstractions/ICopyEngine.cs` |
+| Cómo se planifica una tirada | `Planning/CopyEngine.Planning.cs` (`RunPlannerAsync`, `Plan`), `Planning/Planner.cs` |
+| Sincronizar, mover y borrar antes de copiar | `Planning/CopyEngine.Sync.cs`, `Planning/SyncPlanner.cs` |
+| Qué es un destino y su estado | `Targets/Target.cs` (cara pública), `Targets/TargetWork.cs` (lo que lleva el núcleo) |
+| Qué cuenta como entregado y cuántos bytes hay | `Delivery/TargetDeliveries.cs` |
+| Un fichero que va hacia un destino | `Core/Transfer.cs` |
+| Colas, cancelar y despertar | `Core/CopyEngine.Queue.cs` |
+| Empezar, completar, reintentar o fallar un fichero | `Core/CopyEngine.Lifecycle.cs` |
+| Una tirada completa | `Jobs/CopyJob.cs` |
+| Cómo se lee el origen | `Reading/SharedReader*.cs` (compartido), `Reading/IsolatedWorker.cs` (aislado), `Reading/ReaderRegistry.cs` |
+| Cómo se reparte y se devuelve la RAM | `docs/memoria.md`, `Memory/MemoryManager.cs`, `Memory/RamBudget.cs`, `Memory/BlockPool.cs` |
+| Cómo se escribe sin dejar basura | `Writing/FileWriter.cs` |
+| Desconexión, reconexión y marca de sesión | `Devices/ReconnectMonitor.cs`, `Devices/SessionMarkerService.cs`, `Devices/CopyEngine.Devices.cs` |
+| La lista de trabajo y «Clonar lista» | `Jobs/CopyEngine.WorkList.cs` |
+| El explorador y el índice del dispositivo | `Explorer/ExplorerService*.cs`, `Explorer/DeviceIndex*.cs` |
+| Velocidad, ETA y el pulso del engine | `Telemetry/TelemetryService.cs`, `Telemetry/TargetSpeed.cs` |
+| El historial del día | `History/History.cs`, `History/HistoryLog.cs` |
+| Lo que se guarda para reanudar | `Journal/Journal.cs`, `Journal/SessionJournal.cs`, `Journal/CopyEngine.Journal.cs` |
+| La foto para la interfaz | `Telemetry/Snapshot.cs`, `Telemetry/CopyEngine.Snapshot.cs` |
+| Salud de los servicios de fondo | `Health/HealthMonitor.cs` |
+| Piezas que el cliente puede cambiar | `Abstractions/EngineServices.cs` |
+
+## Mapa de carpetas
+
+Cada carpeta es un área. Los tipos públicos están en el namespace `Xpress.Engine.Copy` y los
+internos en `Xpress.Engine.Copy.Internal`, estén en la carpeta que estén: así la API no cambia
+al mover un fichero.
+
+| Carpeta | Qué hay |
+|---|---|
+| raíz | `CopyEngine.cs`: la fachada (creación, `Copy`, `Clone`, pausa, cierre) |
+| `Abstractions/` | Interfaces enchufables (`IClock`, `IVolumeResolver`, `IDeviceProbe`, `IFileFilter`, `IHistorySink`, `IJournalStore`, `IPriorityStrategy`, `ICopyEngine`), `EngineServices` y costuras internas (`IEngineIo`, `EngineTimings`) |
+| `Configuration/` | Opciones públicas: `EngineOptions`, `TargetConfig`, `CopyOptions`, presets de memoria |
+| `Core/` | `EngineState` (estado y candado del núcleo), `Transfer`, `PauseGate`, colas y ciclo de vida |
+| `Delivery/` | `TargetDeliveries`: lo que hay en cada dispositivo |
+| `Devices/` | Reconexión, marca de sesión, `TargetMarker` |
+| `Diagnostics/` | Contadores de solo lectura para tests |
+| `Events/` | Eventos públicos y `EventHub` |
+| `Explorer/` | `ExplorerService`, `DeviceIndex`, `FolderWatch`, reglas de rutas |
+| `Health/` | `HealthMonitor`, `BackgroundWork` |
+| `History/` | Historial del día y su sumidero |
+| `Jobs/` | `CopyJob`, lista de trabajo, `CopyPipe` |
+| `Journal/` | Diario de la sesión y reanudar |
+| `Memory/` | `MemoryManager`, presupuestos, pool de bloques |
+| `Planning/` | Planificar, sincronizar, quitar tirando, estructura |
+| `Reading/` | Lectores compartido y aislado, registro de lectores, volúmenes |
+| `Targets/` | `Target`, `TargetWork`, identidad del dispositivo |
+| `Telemetry/` | `TelemetryService`, velocidad, foto |
+| `Writing/` | `FileWriter`, escritura sin caché, volcado |
+
+`CopyEngine` es una clase parcial: cada área tiene su trozo (`<Área>/CopyEngine.<Área>.cs`) con
+la parte de la fachada que le toca. La lógica con estado propio vive en servicios aparte, que
+reciben lo que necesitan por constructor e interfaces (`IReconnectHost`, `IExplorerHost`,
+`ITelemetryHost`), nunca el engine entero.
+
+## Servicios y candados
+
+| Servicio | Qué hace | Candado |
+|---|---|---|
+| `EngineState` | destinos, transferencias, rutas ocupadas, ids | **el del núcleo** (`CopyEngine.Sync`) |
+| `ReaderRegistry` | lectores vivos, estadísticas, lecturas a la vez | el del núcleo |
+| `MemoryManager` | perfil, topes, reserva de RAM libre, devolver búferes | ninguno (lee presupuestos con el del núcleo) |
+| `SessionJournal` | guardar el diario cuando toca | propio |
+| `HistoryLog` | líneas del historial | el del sumidero |
+| `HealthMonitor` | fallos de los servicios de fondo y reinicios | propio |
+| `SessionMarkerService` | dejar y quitar la marca de sesión | el de cada destino (`TargetMarker.Lock`) |
+| `ReconnectMonitor` | sondas con plazo y reenganche | propio (solo esperas de sondas) |
+| `ExplorerService` | índice, carpetas vigiladas, mirar, buscar, borrar | propio, **hoja** |
+| `TelemetryService` | velocidades, sonda de atasco, RAM, diario | el del núcleo para leer |
+
+Reglas:
+
+- **Orden fijo:** un candado propio puede coger el del núcleo dentro (diario → núcleo, marca →
+  núcleo). Con el del núcleo cogido solo se cogen candados hoja (explorador, índice, pool).
+  Nunca al revés.
+- Se decide bajo el candado y se dispara fuera: nunca `Cancel()`, `Release()` ni completar una
+  tarea con un candado cogido.
+- Completar, cancelar o reencolar un fichero es una sola operación bajo el candado del núcleo:
+  por eso colas, transferencias, entregas y contadores lo comparten.
 
 ## Conceptos
 
-- **CopyEngine**: el motor. Tiene un candado (`Sync`) que protege el estado compartido: destinos,
-  transferencias y contadores. La E/S (leer, escribir, borrar) se hace fuera del candado.
+- **CopyEngine**: la fachada del motor. El estado compartido (destinos, transferencias y
+  contadores) es de `EngineState`, con un candado (`Sync`). La E/S (leer, escribir, borrar) se
+  hace fuera del candado.
 - **Target** (destino): una carpeta raíz donde se copia. Tiene su configuración (compartido o
-  aislado, prioridad, pausa), su conexión y su estado de sesión.
+  aislado, prioridad, pausa) y su conexión. Su estado de sesión lo lleva el núcleo en
+  `TargetWork`, su velocidad `TargetSpeed` y su marca `TargetMarker`.
 - **Transfer**: un fichero concreto camino de un destino concreto. Guarda el origen, el destino
   final, los bytes escritos y si es una recopia.
 - **CopyJob** (tirada): lo que devuelve `Copy`. Agrupa las transferencias y termina cuando no queda
@@ -57,7 +124,7 @@ pueden romper. Si vas a tocar contadores, borrados o el explorador, empieza por 
    `TargetDeliveries.Record`: apunta la ruta, de dónde vino, su tamaño y su fecha. Después publica
    el evento y anota la línea del historial.
 
-Borrar y mover siguen el mismo camino: `Target.Deliveries.Forget` y `Move` son los únicos que
+Borrar y mover siguen el mismo camino: `TargetWork.Deliveries.Forget` y `Move` son los únicos que
 tocan el registro y los contadores.
 
 ## Invariantes
@@ -89,8 +156,8 @@ En `TargetDeliveries`:
 - `Sample`: unos pocos ficheros ya completados, como prueba para reconocer el dispositivo cuando
   vuelve con otra ruta.
 
-En `Target`, fuera de las entregas: `FilesFailed`, `FilesSkipped`, `FilesDeleted`, `FilesMoved`,
-recopias (`FilesRecopied`, `RepeatsOpen`) y velocidad. No son «lo que hay en el dispositivo»; son
+En `TargetWork`, fuera de las entregas: `FilesFailed`, `FilesSkipped`, `FilesDeleted`, `FilesMoved`,
+recopias (`FilesRecopied`, `RepeatsOpen`); la velocidad está en `TargetSpeed`. No son «lo que hay en el dispositivo»; son
 historia de la sesión.
 
 ## Qué está verificado y qué no

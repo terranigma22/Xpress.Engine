@@ -1,10 +1,10 @@
 import { NowFile, RamRing } from '../FileRing';
-import { formatBytes, formatEta, formatSpeed } from '../api';
+import { formatEta, formatSpeed, shownSpeed, speedTip } from '../api';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
 import { Icon } from '../icons';
 import { revealTip } from '../platform';
-import { deliveredTip, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, type ViewProps } from '../model';
+import { deliveredTip, ramTip, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, type ViewProps } from '../model';
 
 /** Una línea por dispositivo: caben más, con lo justo a la vista. */
 export function CompactList(p: ViewProps) {
@@ -38,8 +38,8 @@ export function CompactList(p: ViewProps) {
                     <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b>
                   </div>
                 </td>
-                <td className="cram" data-tip={`RAM: ${formatBytes(t.ramInUse)} de ${formatBytes(t.ramLimit)} leídos esperando a escribirse aquí`}><RamRing used={t.ramInUse} limit={t.ramLimit} /></td>
-                <td className="r">{formatSpeed(t.speed)}</td>
+                <td className="cram" data-tip={ramTip(t)}><RamRing used={t.ramInUse} limit={t.ramLimit} /></td>
+                <td className="r" data-tip={speedTip(t)}>{formatSpeed(shownSpeed(t))}</td>
                 <td className="r">{t.state === 'copy' ? formatEta(t.etaSeconds) : '—'}</td>
                 <td className="r" data-tip={deliveredTip(t)}>{t.filesTotal ? `${shownFiles(t).done}/${shownFiles(t).total}` : '—'}</td>
               </tr>

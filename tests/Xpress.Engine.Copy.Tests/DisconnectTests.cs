@@ -34,12 +34,12 @@ public sealed class DisconnectTests
     /// ahí la raíz «no está»; cuando el engine lo da por desconectado, la carpeta se mueve de verdad a
     /// <paramref name="movedTo"/>.
     /// </summary>
-    private static void UnplugOnNthFile(CopyEngine engine, Target target, int nth, string movedTo)
+    private static void UnplugOnNthFile(FakeEngineIo io, FakeDeviceProbe probe, Target target, int nth, string movedTo)
     {
         var started = 0;
         var unplugged = new bool[1];
-        target.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
-        engine.TestOnStarted = info =>
+        probe.Unplug(target, () => Volatile.Read(ref unplugged[0]));
+        io.OnStarted = info =>
         {
             if (info.TargetId != target.Id || Interlocked.Increment(ref started) != nth) return;
             Volatile.Write(ref unplugged[0], true);
@@ -62,14 +62,15 @@ public sealed class DisconnectTests
         using var src = new TempDir("src");
         using var dst = new TempDir("dst");
         var show = MakeShow(src, files: 2);
-        await using var engine = CopyEngine.Create();
+        var probe = new FakeDeviceProbe();
+        await using var engine = CopyEngine.Create(null, new EngineServices { DeviceProbe = probe });
         var identity = DeviceIdentity.Of(("SerialNumber", "IDLE"), ("VolumeSerial", "1234"));
         var target = engine.AddTarget(dst.Path, null, identity);
         Assert.Equal(new JobResult(2, 0, 0, 0), await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct));
 
         // Sin trabajo, la raíz deja de estar: el engine lo nota solo.
         var unplugged = true;
-        target.TestUnplugged = () => Volatile.Read(ref unplugged);
+        probe.Unplug(target, () => Volatile.Read(ref unplugged));
         await WaitUntilAsync(() => !target.IsConnected, "desconectado sin trabajo");
         Assert.Equal(2, target.GetDelivered().Count);   // su sesión sigue
 
@@ -91,11 +92,13 @@ public sealed class DisconnectTests
         var show = MakeShow(src);
         var away = b.Path + ".fuera";
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var probe = new FakeDeviceProbe();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
         await using var log = await EventLog.StartAsync(engine);
         var ta = engine.AddTarget(a.Path);
         var tb = engine.AddTarget(b.Path);
-        UnplugOnNthFile(engine, tb, 3, away);
+        UnplugOnNthFile(io, probe, tb, 3, away);
 
         var job = engine.Copy([show], [ta, tb]);
 
@@ -127,13 +130,15 @@ public sealed class DisconnectTests
         using var b = new TempDir("b");
         var show = MakeShow(src);
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var probe = new FakeDeviceProbe();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
         await using var log = await EventLog.StartAsync(engine);
         var tb = engine.AddTarget(b.Path);
         var unplugged = new bool[1];
         var failed = 0;
-        tb.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
-        engine.TestBeforeWrite = (target, size) =>
+        probe.Unplug(tb, () => Volatile.Read(ref unplugged[0]));
+        io.BeforeWrite = (target, size) =>
         {
             if (target != tb || Volatile.Read(ref unplugged[0]) || Interlocked.Increment(ref failed) != 6) return Task.CompletedTask;
             // El error llega ya; la unidad «desaparece» medio segundo después.
@@ -164,14 +169,16 @@ public sealed class DisconnectTests
         using var b = new TempDir("b");
         var show = MakeShow(src, files: 3);
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-        engine.DeviceProbeWindow = TimeSpan.FromMilliseconds(100);
+        var probe = new FakeDeviceProbe();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
+        engine.Timings.DeviceProbeWindow = TimeSpan.FromMilliseconds(100);
         await using var log = await EventLog.StartAsync(engine);
         var tb = engine.AddTarget(b.Path);
         var unplugged = new bool[1];
         var failed = 0;
-        tb.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
-        engine.TestBeforeWrite = (target, _) =>
+        probe.Unplug(tb, () => Volatile.Read(ref unplugged[0]));
+        io.BeforeWrite = (target, _) =>
             target == tb && Interlocked.Increment(ref failed) == 2 ? throw new IOException("Error de E/S.") : Task.CompletedTask;
 
         var job = engine.Copy([show], [tb], new CopyOptions { Retries = 0 });
@@ -221,7 +228,7 @@ public sealed class DisconnectTests
         b.Sub("Show/e1.bin");                                // un directorio con su nombre final: no se puede terminar
 
         await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-        engine.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
+        engine.Timings.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
         var tb = engine.AddTarget(b.Path);
         Assert.Equal(new JobResult(2, 0, 1, 0), await engine.Copy([show], [tb], new CopyOptions { Retries = 0 }).Completion.WaitAsync(Timeout, Ct));
         Assert.Equal(1, engine.GetSnapshot().Targets.Single().FilesFailed);
@@ -240,13 +247,15 @@ public sealed class DisconnectTests
         using var b = new TempDir("b");
         var show = MakeShow(src, files: 2);
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var probe = new FakeDeviceProbe();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
         var tb = engine.AddTarget(b.Path);
         var unplugged = new bool[1];
         var failed = 0;
-        tb.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
+        probe.Unplug(tb, () => Volatile.Read(ref unplugged[0]));
         var diskFull = OperatingSystem.IsWindows() ? unchecked((int)0x80070070) : 28;
-        engine.TestBeforeWrite = (target, _) =>
+        io.BeforeWrite = (target, _) =>
             target == tb && Interlocked.Increment(ref failed) == 1 ? throw new IOException("Disco lleno.", diskFull) : Task.CompletedTask;
 
         var job = engine.Copy([show], [tb]);
@@ -268,10 +277,12 @@ public sealed class DisconnectTests
         var show = MakeShow(src);
         var newRoot = Path.Combine(other.Path, "H");        // otra letra / otro punto de montaje
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var probe = new FakeDeviceProbe();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
         await using var log = await EventLog.StartAsync(engine);
         var tb = engine.AddTarget(b.Path);
-        UnplugOnNthFile(engine, tb, 2, newRoot);
+        UnplugOnNthFile(io, probe, tb, 2, newRoot);
 
         var job = engine.Copy([show], [tb]);
         await WaitUntilAsync(() => !tb.IsConnected && !Directory.Exists(tb.Root), "b queda desconectado");
@@ -295,9 +306,11 @@ public sealed class DisconnectTests
         var show = MakeShow(src);
         var away = b.Path + ".fuera";
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var probe = new FakeDeviceProbe();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
         var tb = engine.AddTarget(b.Path);
-        UnplugOnNthFile(engine, tb, 2, away);
+        UnplugOnNthFile(io, probe, tb, 2, away);
 
         var job = engine.Copy([show], [tb]);
         await WaitUntilAsync(() => !tb.IsConnected && !Directory.Exists(tb.Root), "b queda desconectado");
@@ -329,10 +342,12 @@ public sealed class DisconnectTests
         var noMarker = new TargetConfig { SessionMarker = false };
         var identity = DeviceIdentity.Of(("SerialNumber", "AAA"), ("VolumeSerial", "1111"));
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var probe = new FakeDeviceProbe();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
         await using var log = await EventLog.StartAsync(engine);
         var tb = engine.AddTarget(b.Path, noMarker, identity);
-        UnplugOnNthFile(engine, tb, 3, newRoot);              // ya hay 2 completados: sirven de prueba
+        UnplugOnNthFile(io, probe, tb, 3, newRoot);              // ya hay 2 completados: sirven de prueba
 
         var job = engine.Copy([show], [tb]);
         await WaitUntilAsync(() => !tb.IsConnected && !Directory.Exists(tb.Root), "b queda desconectado");
@@ -362,10 +377,12 @@ public sealed class DisconnectTests
         var newRoot = Path.Combine(other.Path, "H");
         var noMarker = new TargetConfig { SessionMarker = false };
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var probe = new FakeDeviceProbe();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
         await using var log = await EventLog.StartAsync(engine);
         var tb = engine.AddTarget(b.Path, noMarker, DeviceIdentity.Of(("DeviceId", "usb3-id"), ("VolumeSerial", "1111")));
-        UnplugOnNthFile(engine, tb, 3, newRoot);
+        UnplugOnNthFile(io, probe, tb, 3, newRoot);
 
         var job = engine.Copy([show], [tb]);
         await WaitUntilAsync(() => !tb.IsConnected && !Directory.Exists(tb.Root), "b queda desconectado");
@@ -435,12 +452,13 @@ public sealed class DisconnectTests
         using var without = new TempDir("without");
         var show = MakeShow(src, files: 3);
 
-        await using var engine = CopyEngine.Create();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(null, new EngineServices { Io = io });
         var t1 = engine.AddTarget(withMarker.Path);
         var t2 = engine.AddTarget(without.Path, new TargetConfig { SessionMarker = false });
 
         var seenWhileCopying = new List<bool>();
-        engine.TestOnStarted = info =>
+        io.OnStarted = info =>
         {
             if (info.TargetId == t1.Id) lock (seenWhileCopying) seenWhileCopying.Add(File.Exists(SessionMarker.PathIn(t1.Root)));
         };

@@ -130,13 +130,14 @@ public sealed class ExplorerTests
         using var dst = new TempDir("dst");
         dst.File("Show/e1.mp4", 1_000, seed: 1);
         dst.File("Show/._e1.mp4", 100, seed: 2);
-        await using var engine = CopyEngine.Create();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(null, new EngineServices { Io = io });
         var target = engine.AddTarget(dst.Path);
         // Como macOS en FAT/exFAT: al borrar «e1.mp4» desaparece con él «._e1.mp4».
         // Sea cual sea el primero que se borra, el otro desaparece con él.
         var both = new[] { Path.Combine(dst.Path, "Show", "e1.mp4"), Path.Combine(dst.Path, "Show", "._e1.mp4") };
         var first = true;
-        engine.TestOnDelete = file =>
+        io.OnDelete = file =>
         {
             if (!first) return;
             first = false;
@@ -179,7 +180,7 @@ public sealed class ExplorerTests
         var t = engine.GetSnapshot().Targets.Single();
         Assert.Equal((3, 150_000L), (t.FilesDone, t.BytesDone));
         Assert.Equal((3, 150_000L), (t.FilesTotal, t.BytesTotal));
-        Assert.Equal(0, t.FilesRecopied);
+        Assert.Equal(1, t.FilesRecopied);                       // ya se entregó en la sesión: no se cobra otra vez
 
         var folder = target.Delete(["Show"]);
         Assert.Equal(3, folder.Files);
@@ -223,6 +224,39 @@ public sealed class ExplorerTests
         Assert.True(File.Exists(Path.Combine(dst.Path, "Serie", "T2", "e1.bin")));
         Assert.True(File.Exists(Path.Combine(dst.Path, "Serie", "T2", "Show", "e10.bin")));
         Assert.False(Directory.Exists(Path.Combine(dst.Path, "Serie", "T2", "Show", "Show")));
+    }
+
+    [Fact]
+    public async Task Dropping_on_the_root_works_like_an_explorer()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = Show(src);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        var root = new CopyOptions { Structure = Structure.Inside("") };
+
+        await engine.Copy([Path.Combine(show, "e1.bin"), show], [target], root).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.True(File.Exists(Path.Combine(dst.Path, "e1.bin")));              // fichero: suelto
+        Assert.True(File.Exists(Path.Combine(dst.Path, "Show", "e10.bin")));     // carpeta: con lo suyo
+    }
+
+    [Fact]
+    public async Task A_configured_structure_can_be_applied_inside_a_folder()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = Show(src);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        var within = new CopyOptions { Structure = Structure.Custom("Xpress").Within(Path.Combine("Serie", "T2")) };
+
+        await engine.Copy([show], [target], within).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.True(File.Exists(Path.Combine(dst.Path, "Serie", "T2", "Xpress", "Show", "e1.bin")));
+        Assert.Throws<ArgumentException>(() => Structure.KeepFolder.Within(".."));
+        Assert.Equal(Structure.KeepFolder, Structure.KeepFolder.Within(""));
     }
 
     [Fact]
@@ -364,17 +398,17 @@ public sealed class ExplorerTests
 
         // Desde la raíz: la raíz y A (un nivel más), pero no B.
         await Until(() => target.IndexState is { Complete: true, Folders: >= 1 }, "raíz y A indexadas");
-        Assert.NotNull(target.Index!.Info("A", []).Items);
-        Assert.Null(target.Index.Info(Path.Combine("A", "B"), []).Items);
+        Assert.NotNull(engine.Explorer.IndexOf(target)!.Info("A", []).Items);
+        Assert.Null(engine.Explorer.IndexOf(target)!.Info(Path.Combine("A", "B"), []).Items);
 
         // Entrar en A: se indexa A y un nivel más (B). C queda para cuando se entre en B.
         Assert.Equal(["B"], target.Browse("A").Entries.Select(e => e.Name));
-        await Until(() => target.Index!.Info(Path.Combine("A", "B"), []).Items is not null, "B indexada al entrar en A");
-        Assert.Null(target.Index.Info(Path.Combine("A", "B", "C"), []).Items);
+        await Until(() => engine.Explorer.IndexOf(target)!.Info(Path.Combine("A", "B"), []).Items is not null, "B indexada al entrar en A");
+        Assert.Null(engine.Explorer.IndexOf(target)!.Info(Path.Combine("A", "B", "C"), []).Items);
 
         // Entrar en B: ahora el nivel siguiente es C.
         Assert.Equal(["C"], target.Browse(Path.Combine("A", "B")).Entries.Select(e => e.Name));
-        await Until(() => target.Index!.Info(Path.Combine("A", "B", "C"), []).Items is not null, "C indexada al entrar en B");
+        await Until(() => engine.Explorer.IndexOf(target)!.Info(Path.Combine("A", "B", "C"), []).Items is not null, "C indexada al entrar en B");
     }
 
     [Fact]
@@ -388,7 +422,7 @@ public sealed class ExplorerTests
 
         await Until(() => target.IndexState is { Complete: true, Folders: >= 3 }, "recorrido completo");
         Assert.Equal(IndexDepth.Full, target.IndexState!.Depth);
-        Assert.Equal(2, target.Index!.Info(Path.Combine("Fotos", "2024"), []).Items);
+        Assert.Equal(2, engine.Explorer.IndexOf(target)!.Info(Path.Combine("Fotos", "2024"), []).Items);
     }
 
     [Fact]
@@ -433,7 +467,7 @@ public sealed class ExplorerTests
         var target = engine.AddTarget(dst.Path, new TargetConfig { IndexDepth = IndexDepth.Full });
 
         await Until(() => target.IndexState is { Complete: true, Folders: <= 3 }, "tope de caché");
-        Assert.Equal(10, target.Index!.Info("", []).Items);
+        Assert.Equal(10, engine.Explorer.IndexOf(target)!.Info("", []).Items);
     }
 
     private static async Task Until(Func<bool> condition, string what)
@@ -466,11 +500,11 @@ public sealed class ExplorerTests
         await Until(() => target.Browse().Entries.Single().Size == 3_500, "tamaño de Series desde la raíz");
 
         // Entrar en lo ya leído no lee el disco.
-        var reads = target.Index!.DiskReads;
+        var reads = engine.Explorer.IndexOf(target)!.DiskReads;
         var again = target.Browse(Path.Combine("Series", "Show"));
         Assert.True(again.FromCache);
         Assert.Equal(["e1.bin", "e2.bin"], again.Entries.Select(e => e.Name));
-        Assert.Equal(reads, target.Index.DiskReads);
+        Assert.Equal(reads, engine.Explorer.IndexOf(target)!.DiskReads);
 
         // Lo que hace el explorador actualiza la memoria sin releer.
         target.Rename(Path.Combine("Series", "Show", "e2.bin"), "e3.bin");
@@ -478,7 +512,7 @@ public sealed class ExplorerTests
         target.CreateFolder("Series", "Nueva");
         Assert.Equal(["Nueva", "Show"], target.Browse("Series").Entries.Select(e => e.Name));
         Assert.Equal(["e1.bin", "e3.bin"], target.Browse(Path.Combine("Series", "Show")).Entries.Select(e => e.Name));
-        Assert.Equal(reads, target.Index.DiskReads);
+        Assert.Equal(reads, engine.Explorer.IndexOf(target)!.DiskReads);
     }
 
     [Fact]
@@ -500,7 +534,7 @@ public sealed class ExplorerTests
 
         // Lo entregado aparece sin leer el disco, y quien mira la carpeta se entera.
         var before = watch.Version;
-        var reads = target.Index!.DiskReads;
+        var reads = engine.Explorer.IndexOf(target)!.DiskReads;
         await engine.Copy([show], [target], new CopyOptions { Structure = Structure.KeepFolder }).Completion.WaitAsync(Timeout, Ct);
         Assert.True(watch.Version > before);
         var listing = target.Browse("Show");
@@ -508,11 +542,33 @@ public sealed class ExplorerTests
         Assert.Equal(["e1.bin", "e2.bin", "e10.bin", "viejo.bin"], listing.Entries.Select(e => e.Name));
         Assert.All(listing.Entries.Take(3), e => Assert.Equal(EntryState.Delivered, e.State));
         // Como mucho, el revalidador de fondo relee la carpeta una vez si había pasado el margen.
-        Assert.InRange(target.Index.DiskReads, reads, reads + 1);
+        Assert.InRange(engine.Explorer.IndexOf(target)!.DiskReads, reads, reads + 1);
 
         // Un cambio de fuera (lo avisa el sistema): la siguiente visita lee el disco.
         File.WriteAllText(Path.Combine(dst.Path, "Show", "fuera.bin"), "x");
         await Until(() => target.Browse("Show").Entries.Any(e => e.Name == "fuera.bin"), "fuera.bin");
+    }
+
+    [Fact]
+    public async Task A_late_notice_about_an_unchanged_file_does_not_reread_the_folder()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("Show/a.bin", 1_000, seed: 1);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        target.Browse("Show");
+        var index = engine.Explorer.IndexOf(target)!;
+
+        // Aviso del sistema sobre un fichero que sigue igual (tarde o repetido): nada que releer.
+        index.OutsideChange("Show", "a.bin");
+        Assert.True(target.Browse("Show").FromCache);
+
+        // Si de verdad cambió (otro tamaño), la próxima visita lee el disco.
+        File.WriteAllText(Path.Combine(dst.Path, "Show", "a.bin"), "distinto");
+        index.OutsideChange("Show", "a.bin");
+        var listing = target.Browse("Show");
+        Assert.False(listing.FromCache);
+        Assert.Equal(8, Assert.Single(listing.Entries).Length);
     }
 
     [Fact]
@@ -525,7 +581,7 @@ public sealed class ExplorerTests
         var listing = target.Browse();
         Assert.False(listing.FromCache);
         Assert.Null(listing.Entries.Single().Items);
-        Assert.Null(target.Index);
+        Assert.Null(engine.Explorer.IndexOf(target));
         File.WriteAllText(Path.Combine(dst.Path, "b.bin"), "x");
         Assert.Contains(target.Browse().Entries, e => e.Name == "b.bin");
     }

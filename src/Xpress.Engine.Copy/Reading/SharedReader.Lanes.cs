@@ -1,0 +1,176 @@
+using System.Threading.Channels;
+
+namespace Xpress.Engine.Copy.Internal;
+
+/// <summary>El carril de cada destino: su cola de bloques y el escritor que la vacía.</summary>
+internal sealed partial class SharedReader
+{
+    private async Task WriteLaneAsync(Lane lane)
+    {
+        var t = lane.Transfer;
+        try
+        {
+            await Task.Yield();
+            // Su turno: el destino termina antes el fichero anterior. Si se pausa mientras espera,
+            // se suelta (se copiará entero al continuar) para no retener RAM.
+            lane.Stage = "esperando turno";
+            await WaitTurnAsync(lane).ConfigureAwait(false);
+            lane.Stage = "escribiendo";
+
+            _engine.Markers.Ensure(t.Target);   // marca de sesión antes de escribir nada
+            lane.Writer = FileWriter.Open(t, partial => _engine.NoteLeftover(t, partial));
+            _engine.OnStarted(t);
+
+            await foreach (var block in lane.Channel.Reader.ReadAllAsync(lane.Token).ConfigureAwait(false))
+            {
+                try
+                {
+                    // Pausado a mitad: se suelta el carril (y su RAM) en lugar de quedarse esperando.
+                    if (t.Target.IsPaused)
+                    {
+                        lane.Detach();
+                        lane.Token.ThrowIfCancellationRequested();
+                    }
+                    await _engine.Io.BeforeWriteAsync(t.Target, block.Length).ConfigureAwait(false);
+                    await lane.Writer!.WriteAsync(block.Data, block.Offset, lane.Token).ConfigureAwait(false);
+                    _engine.OnProgress(t, block.Length);
+                }
+                finally
+                {
+                    Release(lane, block);
+                }
+            }
+
+            lane.Token.ThrowIfCancellationRequested();
+            if (lane.Failure is { } failure) throw failure;
+            lane.Writer!.Complete(t);
+            _engine.OnCompleted(t);
+        }
+        catch (Exception e)
+        {
+            lane.MarkFailedIfAlive(e);
+            // Primero se cierra la cola (lo que el lector publique después se suelta allí) y luego se vacía.
+            lane.Channel.Writer.TryComplete();
+            while (lane.Channel.Reader.TryRead(out var block)) Release(lane, block);
+            if (lane.Writer is { } writer) _engine.NoteLeftover(t, writer, writer.Abort());
+
+            if (lane.IsDetached) _engine.Requeue(t, "Destino pausado: se copiará entero al continuar.");
+            else if (t.IsCancelled || lane.EngineToken.IsCancellationRequested) _engine.OnCancelled(t);
+            else _engine.OnAttemptFailed(t, lane.Failure ?? e);
+        }
+        finally
+        {
+            lock (_engine.Sync) { _lanes.Remove(lane.Done.Task); _active.Remove(lane); }
+            lane.Dispose();
+            lane.Done.TrySetResult();
+            Kick();   // este destino tiene sitio otra vez: el lector puede darle lo siguiente
+        }
+    }
+
+    /// <summary>Espera a que el destino termine su fichero anterior. Si se pausa mientras, suelta el carril.</summary>
+    private static async Task WaitTurnAsync(Lane lane)
+    {
+        if (lane.Previous.IsCompleted) return;
+        var target = lane.Transfer.Target;
+        using var wake = CancellationTokenSource.CreateLinkedTokenSource(lane.Token, target.Gate.PausedToken);
+        try
+        {
+            await lane.Previous.WaitAsync(wake.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!lane.Token.IsCancellationRequested)
+        {
+            lane.Detach();   // pausado esperando su turno
+            throw;
+        }
+    }
+
+    /// <summary>Suelta un bloque de un carril y descuenta la RAM que este destino tenía esperando.</summary>
+    private static void Release(Lane lane, Block block)
+    {
+        lane.Transfer.Target.Work.AddSharedQueued(-block.Length);
+        block.Release();
+    }
+
+    /// <summary>Un destino dentro de la lectura de un fichero: su cola de bloques y su escritor.</summary>
+    private sealed class Lane : IDisposable
+    {
+        private const int Alive = 0, Detached = 1, Failed = 2;
+        private readonly CancellationTokenSource _cts;
+        private int _state;
+
+        public Lane(Transfer transfer, CancellationToken engineToken, CancellationToken offline, int boundedCapacity)
+        {
+            Transfer = transfer;
+            EngineToken = engineToken;
+            // Si el dispositivo se da por desconectado, se corta también la escritura que espera.
+            _cts = CancellationTokenSource.CreateLinkedTokenSource(transfer.Cts.Token, engineToken, offline);
+            // El lector puede seguir mirando el carril (en la lista que copió) cuando su escritor ya lo
+            // cerró: el token se guarda, así leerlo nunca choca con el CTS ya liberado.
+            Token = _cts.Token;
+            // Bounded: cola acotada al fichero (el lector espera al lento). Throughput: sin tope.
+            Bounded = boundedCapacity > 0;
+            Channel = Bounded
+                ? System.Threading.Channels.Channel.CreateBounded<Block>(new BoundedChannelOptions(boundedCapacity)
+                {
+                    SingleReader = true,
+                    SingleWriter = true,
+                    FullMode = BoundedChannelFullMode.Wait,
+                })
+                : System.Threading.Channels.Channel.CreateUnbounded<Block>(new UnboundedChannelOptions
+                {
+                    SingleReader = true,
+                    SingleWriter = true,
+                });
+        }
+
+        public volatile string Stage = "creado";
+
+        /// <summary>El fichero anterior de este destino: se escribe después de él.</summary>
+        public Task Previous { get; set; } = Task.CompletedTask;
+
+        /// <summary>Se completa cuando este carril termina, pase lo que pase (para encadenar el siguiente).</summary>
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Transfer Transfer { get; }
+        public CancellationToken EngineToken { get; }
+        public Channel<Block> Channel { get; }
+        /// <summary>La cola está acotada (Bounded): el lector espera a que este destino tenga sitio.</summary>
+        public bool Bounded { get; }
+        public FileWriter? Writer { get; set; }
+        public Task Task { get; set; } = Task.CompletedTask;
+        public Exception? Failure { get; private set; }
+        public CancellationToken Token { get; }
+
+        public bool IsAlive => Volatile.Read(ref _state) == Alive && !_cts.IsCancellationRequested;
+        public bool IsDetached => Volatile.Read(ref _state) == Detached;
+
+        public void Detach()
+        {
+            if (Interlocked.CompareExchange(ref _state, Detached, Alive) == Alive) CancelLane();
+        }
+
+        public void Fail(Exception e)
+        {
+            if (Interlocked.CompareExchange(ref _state, Failed, Alive) != Alive) return;
+            Failure = e;
+            CancelLane();
+        }
+
+        private void CancelLane()
+        {
+            try { _cts.Cancel(); }
+            catch (ObjectDisposedException)
+            {
+                // El carril ya terminó y su escritor lo cerró: no queda nada que cortar.
+            }
+        }
+
+        public void MarkFailedIfAlive(Exception e)
+        {
+            if (Interlocked.CompareExchange(ref _state, Failed, Alive) == Alive && e is not OperationCanceledException)
+                Failure = e;
+        }
+
+        public void Dispose() => _cts.Dispose();
+    }
+}
