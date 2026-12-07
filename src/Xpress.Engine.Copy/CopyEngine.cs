@@ -10,25 +10,17 @@ namespace Xpress.Engine.Copy;
 /// </summary>
 public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetryHost
 {
+    // El estado transaccional (destinos, transferencias, rutas ocupadas) y su candado.
+    private readonly EngineState _state = new();
     private readonly CancellationTokenSource _shutdown = new();
     private readonly EventHub _hub = new();
     private readonly HistoryLog _history;
     private readonly SessionJournal _journal;
-    private readonly List<Target> _targets = [];
-    // Lectores vivos, uno por volumen de origen. Nacen con el primer fichero y mueren al quedarse sin trabajo.
-    private readonly List<Task> _finishedLoops = [];
-    // Transferencias no terminadas, por id (para cancelar). Las terminadas se quitan.
-    private readonly Dictionary<long, Transfer> _transfers = [];
-    // Destinos con una transferencia no terminada: nunca dos copias hacia el mismo fichero.
-    private readonly Dictionary<string, Transfer> _activeDestinations = new(Planner.PathComparer);
     // Peticiones de copia: se planifican en segundo plano, en orden de llegada.
     private readonly Channel<PlanRequest> _plans = Channel.CreateUnbounded<PlanRequest>(new() { SingleReader = true });
     private readonly Task _telemetry;
     private readonly Task _planner;
     private readonly Task _watch;
-    private long _transferIds;
-    private long _jobIds;
-    private int _targetIds;
 
     // Salud de los servicios de fondo y tareas sueltas que el cierre espera.
     private readonly HealthMonitor _health;
@@ -121,7 +113,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
 
     public IReadOnlyList<Target> Targets
     {
-        get { lock (Sync) return [.. _targets]; }
+        get { lock (Sync) return [.. _state.Targets]; }
     }
 
     /// <summary>
@@ -167,7 +159,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         lock (Sync)
         {
             // 1. La marca de sesión manda: es ese dispositivo, con certeza.
-            var owner = marker is Guid id ? _targets.FirstOrDefault(t => t.SessionId == id) : null;
+            var owner = marker is Guid id ? _state.Targets.FirstOrDefault(t => t.SessionId == id) : null;
             if (owner is { IsConnected: false })
             {
                 Reattach(owner, full, "marca");
@@ -180,7 +172,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
             else
             {
                 // 2. Ya hay un destino conectado en esa ruta.
-                var existing = _targets.FirstOrDefault(t => t.IsConnected && Planner.PathComparer.Equals(t.Root, full));
+                var existing = _state.Targets.FirstOrDefault(t => t.IsConnected && Planner.PathComparer.Equals(t.Root, full));
                 if (existing is not null && owner is null)
                 {
                     if (config is not null && config != existing.Config)
@@ -191,7 +183,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
                 // 3. Sin marca: por identidad, solo con sesiones desconectadas, todas las claves
                 //    comunes iguales y algún fichero ya completado presente en la nueva ruta.
                 var candidates = owner is null && !identity.IsEmpty
-                    ? _targets.Where(t => !t.IsConnected && t.Identity.Matches(identity) && ReconnectMonitor.HasEvidence(t, full)).ToList()
+                    ? _state.Targets.Where(t => !t.IsConnected && t.Identity.Matches(identity) && ReconnectMonitor.HasEvidence(t, full)).ToList()
                     : [];
                 if (candidates.Count == 1)
                 {
@@ -202,14 +194,14 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
                 {
                     config ??= new TargetConfig();
                     Validate(config);
-                    created = new Target(this, ++_targetIds, full, config, identity);
-                    _targets.Add(created);
+                    created = new Target(this, _state.NextTargetId(), full, config, identity);
+                    _state.Targets.Add(created);
 
                     if (candidates.Count > 1)
                         _hub.Publish(new ReconnectAmbiguous(created.Id, [.. candidates.Select(c => c.Id)]));
                     // Mismos datos que un dispositivo conectado (o una marca clonada): se acepta y se avisa.
                     var twin = owner ?? (identity.IsEmpty ? null
-                        : _targets.FirstOrDefault(t => t != created && t.IsConnected && t.Identity.Matches(identity)));
+                        : _state.Targets.FirstOrDefault(t => t != created && t.IsConnected && t.Identity.Matches(identity)));
                     if (twin is not null) _hub.Publish(new DuplicateIdentity(created.Id, twin.Id));
                     return created;
                 }
@@ -247,7 +239,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         if (targets.Count == 0) throw new ArgumentException("Hace falta al menos un destino.", nameof(to));
         lock (Sync)
         {
-            if (targets.Any(t => !_targets.Contains(t)))
+            if (targets.Any(t => !_state.Targets.Contains(t)))
                 throw new ArgumentException("Todos los destinos deben estar registrados en este engine.", nameof(to));
         }
         options ??= new CopyOptions();
@@ -255,7 +247,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         if (options.RetryDelays is null || options.RetryDelays.Any(d => d < TimeSpan.Zero))
             throw new ArgumentException("RetryDelays no puede tener valores negativos.", nameof(options));
 
-        var job = new CopyJob(this, Interlocked.Increment(ref _jobIds), targets, options);
+        var job = new CopyJob(this, _state.NextJobId(), targets, options);
         Enqueue(job, paths, fixedItems);
         return job;
     }
@@ -276,11 +268,11 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         List<(string Source, string Relative)> items;
         lock (Sync)
         {
-            if (!_targets.Contains(from)) throw new ArgumentException("El origen debe estar registrado en este engine.", nameof(from));
+            if (!_state.Targets.Contains(from)) throw new ArgumentException("El origen debe estar registrado en este engine.", nameof(from));
             var list = new Dictionary<string, string>(Planner.PathComparer);
             foreach (var d in from.Deliveries.All) list[d.RelativePath] = d.SourcePath;
             // Lo que tiene en cola o copiándose (lo cancelado y lo fallido ya no está aquí).
-            foreach (var t in _transfers.Values.Where(t => t.Target == from)) list[RelativeOf(t)] = t.File.FullPath;
+            foreach (var t in _state.Transfers.Values.Where(t => t.Target == from)) list[RelativeOf(t)] = t.File.FullPath;
             items = [.. list.Select(e => (e.Value, e.Key))];
         }
         if (items.Count == 0) throw new InvalidOperationException("El origen no tiene ficheros que clonar.");
@@ -298,8 +290,8 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         EngineHealthInfo health;
         lock (Sync)
         {
-            indexes = new List<DeviceIndex?>(_targets.Count);
-            targets = _targets.Select(t =>
+            indexes = new List<DeviceIndex?>(_state.Targets.Count);
+            targets = _state.Targets.Select(t =>
             {
                 indexes.Add(_explorer.IndexOf(t));
                 var deliveries = t.Deliveries;
@@ -331,12 +323,12 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
             }
             readers = [
                 .. _readers.Live.Select(r => WithPending(r.Stats, r.Pending)),
-                .. _targets.Where(t => t.Isolated is not null).Select(t => WithPending(t.Isolated!.Stats, t.Isolated!.Pending))];
+                .. _state.Targets.Where(t => t.Isolated is not null).Select(t => WithPending(t.Isolated!.Stats, t.Isolated!.Pending))];
 
             ramInUse = Memory.Shared.InUse;
             ramCapacity = Memory.Shared.Capacity;
             ramRetained = Memory.Shared.Pool.RetainedBytes
-                + _targets.Sum(t => t.IsolatedBudget?.Pool.RetainedBytes ?? 0);
+                + _state.Targets.Sum(t => t.IsolatedBudget?.Pool.RetainedBytes ?? 0);
             paused = IsPaused;
             health = Health;
         }
@@ -370,9 +362,9 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
             lock (Sync)
             {
                 loops = [.. _readers.Live.Select(r => r.Loop),
-                    .. _targets.Where(t => t.Isolated is not null).Select(t => t.Isolated!.Loop),
-                    .. _finishedLoops];
-                _finishedLoops.Clear();
+                    .. _state.Targets.Where(t => t.Isolated is not null).Select(t => t.Isolated!.Loop),
+                    .. _state.FinishedLoops];
+                _state.FinishedLoops.Clear();
             }
             if (loops.Count == 0) break;
             try { await Task.WhenAll(loops).ConfigureAwait(false); }
@@ -389,7 +381,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         // Lo que quedó en cola o esperando un reintento se cierra como cancelado.
         lock (Sync)
         {
-            foreach (var t in _transfers.Values.ToList()) OnCancelled(t);
+            foreach (var t in _state.Transfers.Values.ToList()) OnCancelled(t);
         }
         await _history.DisposeAsync().ConfigureAwait(false);
         _hub.Complete();
@@ -398,8 +390,8 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
 
     // ───────────────────────── interno ─────────────────────────
 
-    /// <summary>Protege colas, estados de transferencia y estadísticas de destinos.</summary>
-    internal Lock Sync { get; } = new();
+    /// <summary>El candado del núcleo: colas, estados de transferencia y estadísticas de destinos.</summary>
+    internal Lock Sync => _state.Sync;
 
     /// <summary>La memoria del engine: presupuestos, topes por destino y reserva del sistema.</summary>
     internal MemoryManager Memory { get; }
@@ -407,7 +399,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     // Los presupuestos de los destinos aislados vivos, leídos con el candado del núcleo.
     private IReadOnlyList<RamBudget> IsolatedBudgets()
     {
-        lock (Sync) return [.. _targets.Select(t => t.IsolatedBudget).OfType<RamBudget>()];
+        lock (Sync) return [.. _state.Targets.Select(t => t.IsolatedBudget).OfType<RamBudget>()];
     }
 
     /// <summary>RAM compartida efectiva (la configurada al crear el engine, o la automática).</summary>
@@ -594,14 +586,14 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
                         : StructureResolver.Relative(file, structure, job.Options.OnlyFiles);
                     var destination = Path.GetFullPath(Path.Combine(target.Root, relative));
                     var volume = file.VolumeRoot;
-                    var t = new Transfer(Interlocked.Increment(ref _transferIds), job, target, volume, file, destination);
+                    var t = new Transfer(_state.NextTransferId(), job, target, volume, file, destination);
                     job.Transfers.Add(t);
 
                     if (file.Length == 0 && !Options.CopyEmptyFiles)
                         Skip(t, Errors.EmptyFile);
                     else if (Planner.PathComparer.Equals(destination, file.FullPath))
                         Skip(t, "Origen y destino son el mismo fichero.");
-                    else if (_activeDestinations.ContainsKey(destination))
+                    else if (_state.ActiveDestinations.ContainsKey(destination))
                         Skip(t, "Ya está en cola hacia este destino.");
                     else if (moved is not null && moved.Contains(destination))
                         Skip(t, "Movido a su sitio en el destino.");
@@ -623,8 +615,8 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
                         target.CancelledRecentBytes = 0;
                         Count(t, +1);
                         job.Open++;
-                        _transfers[t.Id] = t;
-                        _activeDestinations[destination] = t;
+                        _state.Transfers[t.Id] = t;
+                        _state.ActiveDestinations[destination] = t;
                         Enqueue(t);
                     }
                 }
@@ -673,7 +665,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
             if (!target.IsConnected) return SyncRefused(target, "El destino no está conectado.");
             root = target.Root;
             // Lo que otro trabajo está copiando ahí no se toca.
-            busy = _activeDestinations.Keys.ToHashSet(Planner.PathComparer);
+            busy = _state.ActiveDestinations.Keys.ToHashSet(Planner.PathComparer);
         }
         try
         {
@@ -766,7 +758,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         lock (Sync)
         {
             kicks = [.. _readers.Live.Select(r => (Action)r.Kick),
-                .. _targets.Where(t => t.Isolated is not null).Select(t => (Action)t.Isolated!.Kick)];
+                .. _state.Targets.Where(t => t.Isolated is not null).Select(t => (Action)t.Isolated!.Kick)];
         }
         foreach (var kick in kicks) kick();
     }
@@ -1012,7 +1004,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     internal void CancelTarget(Target target)
     {
         List<long> ids;
-        lock (Sync) ids = [.. _transfers.Values.Where(t => t.Target == target).Select(t => t.Id)];
+        lock (Sync) ids = [.. _state.Transfers.Values.Where(t => t.Target == target).Select(t => t.Id)];
         CancelAll(ids);
     }
 
@@ -1044,14 +1036,14 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
             target.Failed.Remove(t);
             target.FilesFailed--;
             // Si otra copia ya va a ese mismo fichero, esa manda: este deja de contar como fallido.
-            if (_activeDestinations.ContainsKey(t.DestinationPath)) continue;
+            if (_state.ActiveDestinations.ContainsKey(t.DestinationPath)) continue;
             t.State = TransferState.Pending;
             t.Attempts = 0;
             t.Transient = false;
             Count(t, +1);
             t.Job.Open++;   // si el trabajo ya había terminado, el fichero se copia igual
-            _transfers[t.Id] = t;
-            _activeDestinations[t.DestinationPath] = t;
+            _state.Transfers[t.Id] = t;
+            _state.ActiveDestinations[t.DestinationPath] = t;
             Enqueue(t);
             _journal.MarkDirty();
             _hub.Publish(new FileRequeued(t.Info, all ? "Copiar ficheros con errores." : "Falló con el dispositivo: se vuelve a copiar."));
@@ -1083,7 +1075,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         lock (Sync)
         {
             if (!target.IsConnected) return;
-            var writing = _transfers.Values.Where(t => t.Target == target && t.State == TransferState.Running)
+            var writing = _state.Transfers.Values.Where(t => t.Target == target && t.State == TransferState.Running)
                 .Select(t => t.DestinationPath + FileWriter.PartialExtension).ToHashSet(Planner.PathComparer);
             paths = [.. target.Leftovers.Select(r => Path.Combine(target.Root, r)).Where(p => !writing.Contains(p))];
             target.Leftovers.Clear();
@@ -1107,14 +1099,14 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         var oldRoot = target.Root;
         if (!Planner.PathComparer.Equals(oldRoot, newRoot))
         {
-            foreach (var t in _transfers.Values.Where(x => x.Target == target).ToList())
+            foreach (var t in _state.Transfers.Values.Where(x => x.Target == target).ToList())
             {
                 var relative = Path.GetRelativePath(oldRoot, t.DestinationPath);
                 var moved = Path.GetFullPath(Path.Combine(newRoot, relative));
-                if (_activeDestinations.TryGetValue(t.DestinationPath, out var active) && ReferenceEquals(active, t))
+                if (_state.ActiveDestinations.TryGetValue(t.DestinationPath, out var active) && ReferenceEquals(active, t))
                 {
-                    _activeDestinations.Remove(t.DestinationPath);
-                    _activeDestinations[moved] = t;
+                    _state.ActiveDestinations.Remove(t.DestinationPath);
+                    _state.ActiveDestinations[moved] = t;
                 }
                 t.DestinationPath = moved;
             }
@@ -1145,12 +1137,12 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         {
             if (target.IsConnected) return;
             // Si el dispositivo ya entró como destino nuevo (caso ambiguo) y no tiene nada, ese sobra.
-            var other = _targets.FirstOrDefault(t => t != target && t.IsConnected && Planner.PathComparer.Equals(t.Root, full));
+            var other = _state.Targets.FirstOrDefault(t => t != target && t.IsConnected && Planner.PathComparer.Equals(t.Root, full));
             if (other is not null)
             {
                 if (other.Deliveries.FilesTotal + other.FilesSkipped + other.FilesFailed > 0 || other.Running.Count > 0)
                     throw new InvalidOperationException($"En '{full}' ya hay otro destino con trabajo.");
-                _targets.Remove(other);
+                _state.Targets.Remove(other);
                 other.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene
             }
             Reattach(target, full, "manual");
@@ -1165,10 +1157,10 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
 
     Lock IReconnectHost.Sync => Sync;
     Lock ITelemetryHost.Sync => Sync;
-    IReadOnlyCollection<Target> ITelemetryHost.RegisteredTargets => _targets;
+    IReadOnlyCollection<Target> ITelemetryHost.RegisteredTargets => _state.Targets;
     IReadOnlyCollection<ReaderStats> ITelemetryHost.ReaderStats => _readers.AllStats;
     void ITelemetryHost.MarkDisconnected(Target target) => MarkDisconnected(target);
-    IReadOnlyCollection<Target> IReconnectHost.RegisteredTargets => _targets;
+    IReadOnlyCollection<Target> IReconnectHost.RegisteredTargets => _state.Targets;
     void IReconnectHost.MarkDisconnected(Target target) => MarkDisconnected(target);
     void IReconnectHost.Reattach(Target target, string newRoot, string how) => Reattach(target, newRoot, how);
     void IReconnectHost.AfterReattach(Target target) => AfterReattach(target);
@@ -1189,7 +1181,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         {
             foreach (var id in transferIds)
             {
-                if (!_transfers.TryGetValue(id, out var t) || t.IsTerminal) continue;
+                if (!_state.Transfers.TryGetValue(id, out var t) || t.IsTerminal) continue;
                 t.Cancelling = true;
                 // Pendiente (en cola o esperando un reintento): se cierra ya.
                 if (t.State == TransferState.Pending) OnCancelled(t);
@@ -1245,7 +1237,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     /// </summary>
     internal void ReaderFinished(SharedReader reader)
     {
-        if (_readers.Retire(reader)) _finishedLoops.Add(reader.Loop);
+        if (_readers.Retire(reader)) _state.FinishedLoops.Add(reader.Loop);
     }
 
     /// <summary>Un escritor aislado se queda sin trabajo: desaparece. Bajo <see cref="Sync"/>.</summary>
@@ -1254,7 +1246,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         if (ReferenceEquals(target.Isolated, worker))
         {
             target.Isolated = null;
-            _finishedLoops.Add(worker.Loop);
+            _state.FinishedLoops.Add(worker.Loop);
             // El escritor terminó: su RAM guardada se suelta ya, sin esperar a que el engine entero
             // se quede sin trabajo. Así varios dispositivos no acumulan búferes ociosos.
             worker.Budget.Pool.Clear();
@@ -1270,9 +1262,9 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     /// <summary>Una transferencia terminó: libera su destino y deja de seguirla.</summary>
     private void Forget(Transfer t)
     {
-        _transfers.Remove(t.Id);
-        if (_activeDestinations.TryGetValue(t.DestinationPath, out var active) && ReferenceEquals(active, t))
-            _activeDestinations.Remove(t.DestinationPath);
+        _state.Transfers.Remove(t.Id);
+        if (_state.ActiveDestinations.TryGetValue(t.DestinationPath, out var active) && ReferenceEquals(active, t))
+            _state.ActiveDestinations.Remove(t.DestinationPath);
     }
 
     private void LeaveRunning(Transfer t)
@@ -1406,9 +1398,9 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         lock (Sync)
         {
             var targets = new List<JournalTarget>();
-            foreach (var target in _targets)
+            foreach (var target in _state.Targets)
             {
-                var open = _transfers.Values.Where(t => t.Target == target).Concat(target.Failed.Where(f => f.Transient))
+                var open = _state.Transfers.Values.Where(t => t.Target == target).Concat(target.Failed.Where(f => f.Transient))
                     .OrderBy(t => t.Id).Select(FileOf).ToList();
                 var failed = target.Failed.Where(f => !f.Transient).OrderBy(t => t.Id).Select(FileOf).ToList();
                 if (open.Count + failed.Count == 0) continue;
@@ -1439,7 +1431,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         // Dónde está ahora cada dispositivo: su marca lo dice. Puede que el cliente ya lo registrara
         // al arrancar como destino nuevo (vacío), en su ruta de antes o en otra.
         List<string> roots;
-        lock (Sync) roots = [.. session.Targets.Select(e => NormalizeRoot(e.Root)), .. _targets.Where(IsEmptyConnected).Select(t => t.Root)];
+        lock (Sync) roots = [.. session.Targets.Select(e => NormalizeRoot(e.Root)), .. _state.Targets.Where(IsEmptyConnected).Select(t => t.Root)];
         var markers = roots.Distinct(Planner.PathComparer)
             .Select(r => (Root: r, Marker: Directory.Exists(r) ? SessionMarker.Read(r) : null))
             .Where(m => m.Marker is not null).ToList();
@@ -1457,7 +1449,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         // Lo que ya está completo en el dispositivo (se terminó justo antes del apagón, sin tiempo de
         // anotarlo) no se vuelve a copiar. Se mira antes de encolar: un lector lo cogería al instante.
         Dictionary<Guid, string> present;
-        lock (Sync) present = _targets.Where(t => t.IsConnected).ToDictionary(t => t.SessionId, t => t.Root);
+        lock (Sync) present = _state.Targets.Where(t => t.IsConnected).ToDictionary(t => t.SessionId, t => t.Root);
         var complete = new HashSet<(Guid, string)>();
         foreach (var entry in session.Targets)
         {
@@ -1477,7 +1469,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
             {
                 var root = NormalizeRoot(entry.Root);
                 var identity = new DeviceIdentity(entry.Identity);
-                var target = _targets.FirstOrDefault(t => t.SessionId == entry.SessionId);
+                var target = _state.Targets.FirstOrDefault(t => t.SessionId == entry.SessionId);
                 if (target is null)
                 {
                     var config = entry.ToConfig();
@@ -1487,42 +1479,42 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
                     if (found is not null)
                     {
                         root = found;
-                        var empty = _targets.FirstOrDefault(t => Planner.PathComparer.Equals(t.Root, found) && IsEmptyConnected(t));
+                        var empty = _state.Targets.FirstOrDefault(t => Planner.PathComparer.Equals(t.Root, found) && IsEmptyConnected(t));
                         if (empty is not null)
                         {
-                            _targets.Remove(empty);
+                            _state.Targets.Remove(empty);
                             empty.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene
                         }
                     }
-                    target = new Target(this, ++_targetIds, root, config, identity, entry.SessionId)
+                    target = new Target(this, _state.NextTargetId(), root, config, identity, entry.SessionId)
                     {
                         MarkerFailed = entry.MarkerFailed,
                         MarkerOnDisk = found is not null,   // su marca está ahí: se quita al terminar
                         Labels = entry.Labels ?? new Dictionary<string, string>(),
                     };
                     target.SetConnected(found is not null);
-                    _targets.Add(target);
+                    _state.Targets.Add(target);
                 }
                 foreach (var d in entry.Delivered) target.Deliveries.Restore(d);
                 target.Deliveries.TrimSample();
                 restored.Add((entry, target));
             }
 
-            job = new CopyJob(this, Interlocked.Increment(ref _jobIds), [.. restored.Select(r => r.Target).Distinct()], options);
+            job = new CopyJob(this, _state.NextJobId(), [.. restored.Select(r => r.Target).Distinct()], options);
             foreach (var (entry, target) in restored)
             {
                 foreach (var f in entry.Pending)
                 {
                     var t = RestoredTransfer(job, target, f, VolumeFor);
-                    if (_activeDestinations.ContainsKey(t.DestinationPath)) continue;   // ya va hacia ahí
+                    if (_state.ActiveDestinations.ContainsKey(t.DestinationPath)) continue;   // ya va hacia ahí
                     job.Transfers.Add(t);
                     t.Repeat = IsDelivered(target, f.Destination);
                     t.Returning = t.Repeat && !target.Deliveries.Contains(f.Destination);
                     t.Restored = true;
                     Count(t, +1);
                     job.Open++;
-                    _transfers[t.Id] = t;
-                    _activeDestinations[t.DestinationPath] = t;
+                    _state.Transfers[t.Id] = t;
+                    _state.ActiveDestinations[t.DestinationPath] = t;
                     if (target.IsConnected && complete.Contains((entry.SessionId, f.Destination))) CompleteAlreadyThere(t, finish: false);
                     else Enqueue(t);
                 }
@@ -1546,7 +1538,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     /// <summary>Un destino conectado sin nada hecho ni pendiente (recién registrado). Bajo <see cref="Sync"/>.</summary>
     private bool IsEmptyConnected(Target t) =>
         t.IsConnected && t.Deliveries.FilesTotal + t.FilesSkipped + t.FilesFailed + t.RepeatsOpen == 0 && t.Running.Count == 0
-        && t.Deliveries.Count == 0 && !_transfers.Values.Any(x => x.Target == t);
+        && t.Deliveries.Count == 0 && !_state.Transfers.Values.Any(x => x.Target == t);
 
     private Transfer RestoredTransfer(CopyJob job, Target target, JournalFile f, Func<string, string> volumeOf)
     {
@@ -1554,7 +1546,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         var volume = volumeOf(source);
         var file = new SourceFile(source, f.Length, f.LastWriteUtc, volume, null);
         var destination = Path.GetFullPath(Path.Combine(target.Root, f.Destination));
-        return new Transfer(Interlocked.Increment(ref _transferIds), job, target, volume, file, destination);
+        return new Transfer(_state.NextTransferId(), job, target, volume, file, destination);
     }
 
     /// <summary>
@@ -1568,7 +1560,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         lock (Sync)
         {
             if (!target.IsConnected) return;
-            restored = [.. _transfers.Values.Where(t => t.Target == target && t.Restored)];
+            restored = [.. _state.Transfers.Values.Where(t => t.Target == target && t.Restored)];
             foreach (var t in restored) t.Restored = false;   // se mira una sola vez
         }
         var done = restored.Where(t => IsComplete(t.File, t.DestinationPath)).ToList();

@@ -14,7 +14,7 @@ public sealed partial class CopyEngine
         {
             List<WorkItem> items = [];
             // Lo vivo, en el orden en que se copiará: primero lo pedido primero, luego por llegada.
-            var open = _transfers.Values.Where(t => t.Target == target && !t.IsTerminal && !t.IsCancelled)
+            var open = _state.Transfers.Values.Where(t => t.Target == target && !t.IsTerminal && !t.IsCancelled)
                 .OrderByDescending(t => t.State == TransferState.Running)
                 .ThenByDescending(t => t.First)
                 .ThenBy(t => t.First ? t.FirstOrder : 0)
@@ -43,7 +43,7 @@ public sealed partial class CopyEngine
     {
         lock (Sync)
         {
-            var live = _transfers.Values.Where(t => t.Target == target && !t.IsTerminal && !t.IsCancelled)
+            var live = _state.Transfers.Values.Where(t => t.Target == target && !t.IsTerminal && !t.IsCancelled)
                 .Select(t => t.DestinationPath).ToList();
             return live.Count
                 + FailedShown(target, new HashSet<string>(live, Planner.PathComparer)).Count()
@@ -53,7 +53,7 @@ public sealed partial class CopyEngine
 
     /// <summary>Los fallos que salen en la lista: los que no se están reintentando ni vuelven a estar en marcha.</summary>
     private IEnumerable<Transfer> FailedShown(Target target, HashSet<string> live) =>
-        target.Failed.Where(f => !_transfers.ContainsKey(f.Id) && !live.Contains(f.DestinationPath));
+        target.Failed.Where(f => !_state.Transfers.ContainsKey(f.Id) && !live.Contains(f.DestinationPath));
 
     /// <summary>Su sitio en la cola de su lector (los aislados copian en ese orden).</summary>
     private int QueuePosition(Transfer t)
@@ -66,7 +66,7 @@ public sealed partial class CopyEngine
     internal bool CancelFile(Target target, long transferId)
     {
         lock (Sync)
-            if (!_transfers.TryGetValue(transferId, out var t) || t.Target != target || t.IsTerminal) return false;
+            if (!_state.Transfers.TryGetValue(transferId, out var t) || t.Target != target || t.IsTerminal) return false;
         CancelAll([transferId]);
         return true;
     }
@@ -80,7 +80,7 @@ public sealed partial class CopyEngine
         {
             foreach (var id in ids)
             {
-                if (_transfers.TryGetValue(id, out var t))
+                if (_state.Transfers.TryGetValue(id, out var t))
                 {
                     if (t.Target != target || t.IsTerminal) continue;
                     t.RemovedFromWork = true;
@@ -112,7 +112,7 @@ public sealed partial class CopyEngine
     {
         lock (Sync)
         {
-            if (!_transfers.TryGetValue(transferId, out var t) || t.Target != target || t.IsTerminal || t.IsCancelled
+            if (!_state.Transfers.TryGetValue(transferId, out var t) || t.Target != target || t.IsTerminal || t.IsCancelled
                 || t.State == TransferState.Running) return false;
             t.First = true;
             t.FirstOrder = ++_firstOrder;

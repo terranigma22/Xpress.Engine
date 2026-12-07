@@ -20,19 +20,19 @@ public sealed partial class CopyEngine : IExplorerHost
 
     IReadOnlyList<Target> IExplorerHost.TargetsSnapshot()
     {
-        lock (Sync) return [.. _targets];
+        lock (Sync) return [.. _state.Targets];
     }
 
     bool IExplorerHost.IsRegistered(Target target)
     {
-        lock (Sync) return _targets.Contains(target);
+        lock (Sync) return _state.Targets.Contains(target);
     }
 
     ExplorerView IExplorerHost.ViewUnder(Target target, string prefix)
     {
         lock (Sync)
         {
-            List<LiveEntry> live = [.. _transfers.Values
+            List<LiveEntry> live = [.. _state.Transfers.Values
                 .Where(t => t.Target == target && !t.IsTerminal && t.DestinationPath.StartsWith(prefix, PathCase))
                 .Select(t => new LiveEntry(t.DestinationPath,
                     t.Writing ? EntryState.Copying : EntryState.Queued,
@@ -52,14 +52,14 @@ public sealed partial class CopyEngine : IExplorerHost
 
     bool IExplorerHost.IsWriting(Target target)
     {
-        lock (Sync) return _transfers.Values.Any(t => t.Target == target && t.Writing);
+        lock (Sync) return _state.Transfers.Values.Any(t => t.Target == target && t.Writing);
     }
 
     bool IExplorerHost.HasLiveAt(Target target, string full)
     {
         var inside = WithSeparator(full);
         lock (Sync)
-            return _transfers.Values.Any(t => t.Target == target && !t.IsTerminal
+            return _state.Transfers.Values.Any(t => t.Target == target && !t.IsTerminal
                 && (Planner.PathComparer.Equals(t.DestinationPath, full) || t.DestinationPath.StartsWith(inside, PathCase)));
     }
 
@@ -113,7 +113,7 @@ public sealed partial class CopyEngine : IExplorerHost
         lock (Sync)
             foreach (var (rel, length) in gone)
             {
-                if (back.Contains(rel) || _activeDestinations.ContainsKey(Path.GetFullPath(Path.Combine(root, rel)))) continue;
+                if (back.Contains(rel) || _state.ActiveDestinations.ContainsKey(Path.GetFullPath(Path.Combine(root, rel)))) continue;
                 // Ya no está: una tirada nueva lo vuelve a copiar y deja de contar en el dispositivo.
                 target.Deliveries.Forget(rel);
                 _history.Device(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
@@ -137,7 +137,7 @@ public sealed partial class CopyEngine : IExplorerHost
     private bool IsBusy(Target target, string full)
     {
         var inside = WithSeparator(full);
-        return _transfers.Values.Any(t => t.Target == target && !t.IsTerminal
+        return _state.Transfers.Values.Any(t => t.Target == target && !t.IsTerminal
             && (Planner.PathComparer.Equals(t.DestinationPath, full)
                 || t.DestinationPath.StartsWith(inside, PathCase)
                 || full.StartsWith(t.DestinationPath + ".", PathCase) && full.EndsWith(FileWriter.PartialExtension, PathCase)));

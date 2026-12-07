@@ -53,8 +53,8 @@ public sealed partial class CopyEngine
         List<(Transfer T, string Path)> work;
         lock (Sync)
         {
-            work = [.. _transfers.Values
-                .Concat(_targets.SelectMany(t => t.Failed.Where(f => f.Transient)))
+            work = [.. _state.Transfers.Values
+                .Concat(_state.Targets.SelectMany(t => t.Failed.Where(f => f.Transient)))
                 .Distinct()
                 .Where(t => !t.IsCancelled && Planner.PathComparer.Equals(t.Volume, volume))
                 .Select(t => (t, t.File.FullPath))];
@@ -138,7 +138,7 @@ public sealed partial class CopyEngine
 
         List<string> paths;
         lock (Sync)
-            paths = [.. _transfers.Values
+            paths = [.. _state.Transfers.Values
                 .Where(t => !t.IsCancelled && !t.IsTerminal && Planner.PathComparer.Equals(t.Volume, volume))
                 .Select(t => t.File.FullPath).Distinct(Planner.PathComparer)];
         if (paths.Count == 0) return Fail("Este lector no tiene nada pendiente.");
@@ -201,7 +201,7 @@ public sealed partial class CopyEngine
         ArgumentException.ThrowIfNullOrWhiteSpace(volume);
         List<long> ids;
         lock (Sync)
-            ids = [.. _transfers.Values
+            ids = [.. _state.Transfers.Values
                 .Where(t => !t.IsTerminal && !t.IsCancelled && Planner.PathComparer.Equals(t.Volume, volume))
                 .Select(t => t.Id)];
         CancelAll(ids);
