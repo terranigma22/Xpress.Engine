@@ -21,8 +21,17 @@ public sealed partial class CopyEngine
                 targets.Add(new JournalTarget(target.SessionId, target.Root, target.Identity.Values, JournalConfig.Of(target.Config),
                     target.Marker.Failed, [.. target.Work.Deliveries.All], open, failed, target.Labels));
             }
-            return targets.Count == 0 ? null : new JournalSession(Clock.UtcNow, targets);
+            if (targets.Count == 0) return null;
+            var moves = _moves.Open.Select(MoveOf).ToList();
+            return new JournalSession(Clock.UtcNow, targets, moves.Count == 0 ? null : moves);
         }
+
+        static JournalMove MoveOf(MoveEntry e) => new(e.Source, e.Read.Length, e.Read.LastWriteUtc, e.Options.Removal,
+            e.Options.RemoveEmptyFolders, e.Read.DropFolder, [.. e.Legs.Values
+                .Where(l => !e.Dropped.Contains(l.Session))   // un destino cancelado entero ya no cuenta
+                .Select(l => new JournalMoveLeg(l.Session, l.Relative,
+                    l.Done || l.Transfer is { State: TransferState.Completed } or { State: TransferState.Skipped, SkipCode: ReasonCode.AlreadyThere },
+                    l.Root))]);
 
         static JournalFile FileOf(Transfer t) =>
             new(t.File.FullPath, t.File.Length, t.File.LastWriteUtc, Path.GetRelativePath(t.Target.Root, t.DestinationPath));
@@ -128,6 +137,7 @@ public sealed partial class CopyEngine
                     Count(t, +1);
                     job.Open++;
                     _state.Transfers[t.Id] = t;
+                    _state.Use(t);
                     _state.ActiveDestinations[t.DestinationPath] = t;
                     if (target.IsConnected && complete.Contains((entry.SessionId, f.Destination))) CompleteAlreadyThere(t, finish: false);
                     else Enqueue(t);
@@ -139,14 +149,45 @@ public sealed partial class CopyEngine
                     t.State = TransferState.Failed;
                     target.Work.FilesFailed++;
                     target.Work.Failed.Add(t);
+                    _state.Use(t);   // se puede reintentar: aún leerá su origen
                 }
             }
+            RestoreMoves(session, job, VolumeFor);
             _journal.MarkDirty();
             job.TryFinish(_hub);
             foreach (var target in job.Targets.Where(t => !t.Work.HasOpenWork)) _markers.ReleaseLater(target);
         }
         Kick();
         return job;
+    }
+
+    /// <summary>
+    /// Rehace lo que se estaba moviendo: cada destino con su transferencia restaurada o ya entregado.
+    /// Un destino que no se puede seguir (no está en el diario) deja el origen donde está. Bajo <see cref="Sync"/>.
+    /// </summary>
+    private void RestoreMoves(JournalSession session, CopyJob job, Func<string, string> volumeOf)
+    {
+        var touched = new List<MoveEntry>();
+        foreach (var m in session.Moves ?? [])
+        {
+            var source = Path.GetFullPath(m.Source);
+            var file = new SourceFile(source, m.Length, m.LastWriteUtc, volumeOf(source), m.DropFolder);
+            var entry = _moves.EntryFor(file, job, new MoveOptions { Removal = m.Removal, RemoveEmptyFolders = m.RemoveEmptyFolders });
+            job.MoveSources.Add(source);
+            var lost = m.Removal == SourceRemoval.Recycle && _recycleBin is null;
+            foreach (var leg in m.Legs)
+            {
+                var target = _state.Targets.FirstOrDefault(t => t.SessionId == leg.SessionId);
+                // Un destino que ya terminó no vuelve con el diario: lo entregado se comprueba en su raíz.
+                if (target is null && (!leg.Done || leg.Root is null)) { lost = true; break; }
+                var transfer = leg.Done || target is null ? null : job.Transfers.FirstOrDefault(t => t.Target == target
+                    && Planner.PathComparer.Equals(RelativeOf(t), leg.Destination));
+                _moves.AddLeg(entry, leg.SessionId, target, target?.Root ?? leg.Root!, leg.Destination, transfer, leg.Done);
+            }
+            if (lost) KeepSource(entry, Texts.Reason(ReasonCode.MoveIncomplete));
+            else touched.Add(entry);
+        }
+        foreach (var entry in touched) EvaluateMove(entry);
     }
 
     /// <summary>Un destino conectado sin nada hecho ni pendiente (recién registrado). Bajo <see cref="Sync"/>.</summary>

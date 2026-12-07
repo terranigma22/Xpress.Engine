@@ -11,7 +11,9 @@ namespace Xpress.Engine.Copy;
 /// </summary>
 /// <param name="SavedUtc">Cuándo se escribió.</param>
 /// <param name="Targets">Los destinos con trabajo pendiente o ficheros con errores.</param>
-public sealed record JournalSession(DateTime SavedUtc, IReadOnlyList<JournalTarget> Targets)
+/// <param name="Moves">Los orígenes que se están moviendo y aún no se han quitado: al continuar, se
+/// quitan solo cuando todos sus destinos los tengan (nunca antes por haberse ido la luz).</param>
+public sealed record JournalSession(DateTime SavedUtc, IReadOnlyList<JournalTarget> Targets, IReadOnlyList<JournalMove>? Moves = null)
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -108,3 +110,21 @@ public sealed record JournalConfig(bool Isolated, long? Chunk, long? MaxRam, Wri
 /// <param name="LastWriteUtc">Fecha del origen cuando se tiró.</param>
 /// <param name="Destination">Ruta dentro del destino (ya con su estructura).</param>
 public sealed record JournalFile(string Source, long Length, DateTime LastWriteUtc, string Destination);
+
+/// <summary>Un origen que se está moviendo.</summary>
+/// <param name="Source">Ruta completa del origen.</param>
+/// <param name="Length">Tamaño del origen cuando se tiró.</param>
+/// <param name="LastWriteUtc">Fecha del origen cuando se tiró.</param>
+/// <param name="Removal">Cómo se quita.</param>
+/// <param name="RemoveEmptyFolders">Si se quitan las carpetas que queden vacías.</param>
+/// <param name="DropFolder">La carpeta tirada (hasta dónde se quitan carpetas vacías), o null.</param>
+/// <param name="Legs">Sus destinos.</param>
+public sealed record JournalMove(string Source, long Length, DateTime LastWriteUtc, SourceRemoval Removal, bool RemoveEmptyFolders,
+    string? DropFolder, IReadOnlyList<JournalMoveLeg> Legs);
+
+/// <summary>Un destino de un origen que se mueve.</summary>
+/// <param name="SessionId">La sesión del destino (<see cref="JournalTarget.SessionId"/>).</param>
+/// <param name="Destination">Ruta dentro del destino.</param>
+/// <param name="Done">Ya lo tiene completo.</param>
+/// <param name="Root">La raíz del destino al guardar: para comprobar lo entregado aunque ese destino ya no tenga trabajo.</param>
+public sealed record JournalMoveLeg(Guid SessionId, string Destination, bool Done, string? Root = null);

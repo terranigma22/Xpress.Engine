@@ -10,4 +10,5 @@ internal sealed record ResolvedServices(
     IHistorySink? HistorySink,
     IJournalStore? JournalStore,
     EngineTimings Timings,
-    IEngineIo Io);
+    IEngineIo Io,
+    IRecycleBin? RecycleBin);

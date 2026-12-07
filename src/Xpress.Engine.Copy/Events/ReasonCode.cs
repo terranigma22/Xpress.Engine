@@ -41,4 +41,14 @@ public enum ReasonCode
     MoveFailed,
     DeleteFailed,
     NoLongerExists,
+    /// <summary>El origen ya se movió (se quitó tras llegar a todos sus destinos).</summary>
+    SourceMoved,
+    /// <summary>Mover: algún destino no lo tiene completo; el origen se queda.</summary>
+    MoveIncomplete,
+    /// <summary>Mover: el origen cambió desde que se leyó; se queda.</summary>
+    SourceChangedBeforeRemoval,
+    /// <summary>Mover: no se pudo quitar el origen.</summary>
+    RemoveFailed,
+    /// <summary>Mover: se canceló hacia algún destino; el origen se queda.</summary>
+    MoveCancelled,
 }

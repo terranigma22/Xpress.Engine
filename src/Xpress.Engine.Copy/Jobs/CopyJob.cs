@@ -57,6 +57,11 @@ public sealed class CopyJob
     internal List<Transfer> Transfers { get; } = [];
     internal int Open { get; set; }
     internal int PlanFailures { get; set; }
+    /// <summary>Orígenes que este trabajo mueve.</summary>
+    internal HashSet<string> MoveSources { get; } = new(Planner.PathComparer);
+    internal int SourcesRemoved { get; set; }
+    /// <summary>Orígenes que se están comprobando y quitando: el trabajo espera a saber cómo acaban.</summary>
+    internal int Removing { get; set; }
     internal bool IsFinished => _completion.Task.IsCompleted;
 
     internal void BeginPlan()
@@ -72,12 +77,14 @@ public sealed class CopyJob
 
     internal void TryFinish(EventHub hub)
     {
-        if (Open > 0 || _pendingPlans > 0 || _completion.Task.IsCompleted) return;
+        if (Open > 0 || _pendingPlans > 0 || Removing > 0 || _completion.Task.IsCompleted) return;
         var result = new JobResult(
             Transfers.Count(t => t.State == TransferState.Completed),
             Transfers.Count(t => t.State == TransferState.Skipped),
             Transfers.Count(t => t.State == TransferState.Failed) + PlanFailures,
-            Transfers.Count(t => t.State == TransferState.Cancelled));
+            Transfers.Count(t => t.State == TransferState.Cancelled),
+            SourcesRemoved,
+            MoveSources.Count - SourcesRemoved);
         hub.Publish(new JobFinished(Id, result));
         _completion.TrySetResult(result);
     }

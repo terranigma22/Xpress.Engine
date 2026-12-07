@@ -32,6 +32,8 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     // Lectores compartidos vivos y sus estadísticas (parte del núcleo, bajo Sync).
     private readonly ReaderRegistry _readers;
     private readonly TelemetryService _telemetryService;
+    private readonly MoveLedger _moves;
+    private readonly IRecycleBin? _recycleBin;
 
     private CopyEngine(EngineOptions options, ResolvedServices services)
     {
@@ -42,6 +44,8 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         Io = services.Io;
         VolumeResolver = services.VolumeResolver;
         DeviceProbe = services.DeviceProbe;
+        _recycleBin = services.RecycleBin;
+        _moves = new MoveLedger(_state);
         Texts = Texts.For(options.Culture);
         // Un preset manda: se resuelve para la RAM del equipo y sustituye a los valores sueltos.
         Memory = MemoryManager.Create(options, Timings, IsolatedBudgets, Texts);
@@ -198,6 +202,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         if (options.Retries < 0) throw Texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.RetriesNegative);
         if (options.RetryDelays is null || options.RetryDelays.Any(d => d < TimeSpan.Zero))
             throw Texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.RetryDelaysNegative);
+        ValidateMove(options);
 
         var job = new CopyJob(this, _state.NextJobId(), targets, options);
         Enqueue(job, paths, fixedItems);
@@ -208,7 +213,8 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
     /// «Clonar lista»: da a otros destinos lo mismo que tiene <paramref name="from"/> en la sesión (lo
     /// entregado y lo que tiene en cola), en la misma ruta dentro de cada destino, sin mirar su
     /// estructura. Se lee siempre del origen original; si ya no existe, ese fichero falla
-    /// (<see cref="ItemFailed"/>): nunca se lee del dispositivo <paramref name="from"/>.
+    /// (<see cref="ItemFailed"/>; <see cref="ReasonCode.SourceMoved"/> si se movió): nunca se lee del
+    /// dispositivo <paramref name="from"/>. Clonar solo copia: no admite <see cref="CopyOptions.Move"/>.
     /// Lo cancelado y lo fallido no se clona.
     /// </summary>
     public CopyJob Clone(Target from, IEnumerable<Target> to, CopyOptions? options = null)
@@ -217,6 +223,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         var targets = to.Distinct().ToList();
         if (targets.Contains(from)) throw Texts.Error(m => new ArgumentException(m, nameof(to)), MessageCode.CloneSourceIsTarget);
         if (options is { Mode: not CopyMode.Copy }) throw Texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.CloneOnlyCopy);
+        if (options is { Move: not null }) throw Texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.CloneNoMove);
         List<(string Source, string Relative)> items;
         lock (Sync)
         {

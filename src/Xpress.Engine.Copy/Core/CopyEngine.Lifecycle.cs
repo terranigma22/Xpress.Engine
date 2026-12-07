@@ -64,6 +64,7 @@ public sealed partial class CopyEngine
             deliveries.Sample.Add((RelativeOf(t), t.File.Length));
             deliveries.TrimSample();
             Forget(t);
+            Finished(t);
             _journal.MarkDirty();
             _history.File(t, HistoryEvent.Copied);
             _hub.Publish(new FileCompleted(t.Info, t.Repeat));
@@ -97,6 +98,7 @@ public sealed partial class CopyEngine
             }
             t.Job.Open--;
             Forget(t);
+            Finished(t);
             _journal.MarkDirty();
             _hub.Publish(new FileCancelled(t.Info));
             t.Job.TryFinish(_hub);
@@ -301,12 +303,22 @@ public sealed partial class CopyEngine
     /// Olvida los fallos anteriores hacia la misma ruta que <paramref name="t"/>: en la lista de trabajo
     /// cada ruta sale una vez por estado. Bajo <see cref="Sync"/>.
     /// </summary>
-    private static void ForgetFailed(Transfer t) =>
-        t.Target.Work.Failed.RemoveAll(f => f != t && Planner.PathComparer.Equals(f.DestinationPath, t.DestinationPath));
+    private void ForgetFailed(Transfer t)
+    {
+        var failed = t.Target.Work.Failed;
+        for (var i = failed.Count - 1; i >= 0; i--)
+        {
+            var f = failed[i];
+            if (f == t || !Planner.PathComparer.Equals(f.DestinationPath, t.DestinationPath)) continue;
+            failed.RemoveAt(i);
+            Finished(f);   // ya no se reintentará: deja de leer su origen
+        }
+    }
 
     private void Skip(Transfer t, ReasonCode code)
     {
         t.State = TransferState.Skipped;
+        t.SkipCode = code;
         t.Target.Work.FilesSkipped++;
         var why = Texts.Reason(code);
         _hub.Publish(new FileSkipped(t.Info, why.Text) { Code = why.Code });
@@ -345,6 +357,7 @@ public sealed partial class CopyEngine
         Deliver(t);
         t.Job.Open--;
         Forget(t);
+        Finished(t);
         _journal.MarkDirty();
         _hub.Publish(new FileCompleted(t.Info, t.Repeat));
         if (!finish) return;

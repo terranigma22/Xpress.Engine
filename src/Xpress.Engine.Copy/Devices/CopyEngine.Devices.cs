@@ -31,13 +31,14 @@ public sealed partial class CopyEngine
             target.Work.Failed.Remove(t);
             target.Work.FilesFailed--;
             // Si otra copia ya va a ese mismo fichero, esa manda: este deja de contar como fallido.
-            if (_state.ActiveDestinations.ContainsKey(t.DestinationPath)) continue;
+            if (_state.ActiveDestinations.ContainsKey(t.DestinationPath)) { Finished(t); continue; }
             t.State = TransferState.Pending;
             t.Attempts = 0;
             t.Transient = false;
             Count(t, +1);
             t.Job.Open++;   // si el trabajo ya había terminado, el fichero se copia igual
             _state.Transfers[t.Id] = t;
+            _state.Use(t);
             _state.ActiveDestinations[t.DestinationPath] = t;
             Enqueue(t);
             _journal.MarkDirty();

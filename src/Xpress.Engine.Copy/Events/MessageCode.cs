@@ -69,4 +69,7 @@ public enum MessageCode
     PresetBasic,
     PresetBalanced,
     PresetAdvanced,
+    MoveOnlyCopy,
+    MoveNeedsRecycleBin,
+    CloneNoMove,
 }

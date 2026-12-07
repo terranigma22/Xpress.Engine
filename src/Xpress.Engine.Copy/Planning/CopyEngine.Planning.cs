@@ -70,7 +70,7 @@ public sealed partial class CopyEngine
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 failures.Add((path, e is FileNotFoundException or DirectoryNotFoundException
-                    ? Texts.Reason(ReasonCode.SourceMissing) : new Reason(ReasonCode.Other, e.Message)));
+                    ? Missing(path) : new Reason(ReasonCode.Other, e.Message)));
             }
         }
         // Clonar lista: cada fichero ya trae su ruta en el destino; se lee solo del original.
@@ -78,7 +78,7 @@ public sealed partial class CopyEngine
         foreach (var (source, relative) in request.Fixed ?? [])
         {
             var info = new FileInfo(source);
-            if (!info.Exists) { failures.Add((source, Texts.Reason(ReasonCode.SourceMissing))); continue; }
+            if (!info.Exists) { failures.Add((source, Missing(source))); continue; }
             var file = new SourceFile(info.FullName, info.Length, info.LastWriteTimeUtc, VolumeFor(info.FullName), null);
             files.Add(file);
             fixedRelative[file] = relative;
@@ -94,6 +94,8 @@ public sealed partial class CopyEngine
                 ? (Work: SyncRefused(t, Texts.Reason(ReasonCode.SourceIncomplete)), Done: default)
                 : SyncTarget(t, request.Paths, files, job.Options, VolumeFor));
 
+        var move = job.Options.Move is not null;
+        var touched = new HashSet<MoveEntry>();
         lock (Sync)
         {
             foreach (var (path, reason) in failures)
@@ -130,6 +132,8 @@ public sealed partial class CopyEngine
                     var volume = file.VolumeRoot;
                     var t = new Transfer(_state.NextTransferId(), job, target, volume, file, destination);
                     job.Transfers.Add(t);
+                    // Al mover, la copia que ya va hacia ese fichero de destino se espera antes de quitar el origen.
+                    var waitFor = move && _state.ActiveDestinations.TryGetValue(destination, out var active) ? active : null;
 
                     if (file.Length == 0 && !Options.CopyEmptyFiles)
                         Skip(t, ReasonCode.EmptyFile);
@@ -158,11 +162,15 @@ public sealed partial class CopyEngine
                         Count(t, +1);
                         job.Open++;
                         _state.Transfers[t.Id] = t;
+                        _state.Use(t);
                         _state.ActiveDestinations[destination] = t;
                         Enqueue(t);
                     }
+                    if (move) NoteMoveLeg(job, file, t, relative, t.SkipCode == ReasonCode.AlreadyQueued ? waitFor : null, touched);
                 }
             }
+            // Lo que ya está en todos los destinos se puede quitar ya (y lo imposible se queda ya).
+            foreach (var entry in touched) EvaluateMove(entry);
             job.EndPlan();
             job.TryFinish(_hub);
             _journal.MarkDirty();
@@ -177,6 +185,12 @@ public sealed partial class CopyEngine
             job.EndPlan();
             job.TryFinish(_hub);
         }
+    }
+
+    /// <summary>Un origen que no existe: si se movió en la sesión, se dice así.</summary>
+    private Reason Missing(string path)
+    {
+        lock (Sync) return Texts.Reason(_moves.WasMoved(Path.GetFullPath(path)) ? ReasonCode.SourceMoved : ReasonCode.SourceMissing);
     }
 
     /// <summary>La estructura de un destino en un trabajo: la que diga el cliente para él, o la general.</summary>

@@ -23,7 +23,12 @@ public sealed partial class CopyEngine
     internal void CancelTarget(Target target)
     {
         List<long> ids;
-        lock (Sync) ids = [.. _state.Transfers.Values.Where(t => t.Target == target).Select(t => t.Id)];
+        lock (Sync)
+        {
+            ids = [.. _state.Transfers.Values.Where(t => t.Target == target).Select(t => t.Id)];
+            // Al mover, un destino cancelado entero deja de contar: lo demás decide si el origen se quita.
+            foreach (var entry in _moves.Drop(target)) EvaluateMove(entry);
+        }
         CancelAll(ids);
     }
 

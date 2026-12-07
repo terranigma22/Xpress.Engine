@@ -99,4 +99,12 @@
   <data name="PresetBasic" xml:space="preserve"><value>Básico</value></data>
   <data name="PresetBalanced" xml:space="preserve"><value>Intermedio</value></data>
   <data name="PresetAdvanced" xml:space="preserve"><value>Avanzado</value></data>
+  <data name="Reason_SourceMoved" xml:space="preserve"><value>El origen ya se movió.</value></data>
+  <data name="Reason_MoveIncomplete" xml:space="preserve"><value>No todos los destinos lo tienen completo: el origen se queda.</value></data>
+  <data name="Reason_SourceChangedBeforeRemoval" xml:space="preserve"><value>El origen cambió después de leerse: se queda.</value></data>
+  <data name="Reason_RemoveFailed" xml:space="preserve"><value>No se pudo quitar el origen: {0}</value></data>
+  <data name="Reason_MoveCancelled" xml:space="preserve"><value>Se canceló en algún destino: el origen se queda.</value></data>
+  <data name="MoveOnlyCopy" xml:space="preserve"><value>Mover solo funciona con el modo Copy.</value></data>
+  <data name="MoveNeedsRecycleBin" xml:space="preserve"><value>Mover a la papelera necesita EngineServices.RecycleBin.</value></data>
+  <data name="CloneNoMove" xml:space="preserve"><value>Clonar solo copia: no puede mover.</value></data>
 </root>

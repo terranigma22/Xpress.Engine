@@ -150,4 +150,10 @@ public sealed record CopyOptions
     /// aguantar cortes breves, como una memoria USB que se reinicia.
     /// </summary>
     public IReadOnlyList<TimeSpan> RetryDelays { get; init; } = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)];
+
+    /// <summary>
+    /// Mover en vez de copiar: el origen se quita cuando todos los destinos lo tienen (ver
+    /// <see cref="MoveOptions"/>). Por defecto null: se copia. Solo con <see cref="CopyMode.Copy"/>.
+    /// </summary>
+    public MoveOptions? Move { get; init; }
 }

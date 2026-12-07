@@ -163,5 +163,22 @@ public sealed record SyncPlan(int TargetId, string Root, IReadOnlyList<string> S
 
 public sealed record JobFinished(long JobId, JobResult Result) : CopyEvent;
 
-/// <summary>Resumen de un trabajo terminado. <c>Failed</c> incluye las rutas que no se pudieron recorrer.</summary>
-public sealed record JobResult(int Completed, int Skipped, int Failed, int Cancelled);
+/// <summary>
+/// Resumen de un trabajo terminado. <c>Failed</c> incluye las rutas que no se pudieron recorrer.
+/// Al mover: <c>SourcesRemoved</c>, los orígenes ya quitados; <c>SourcesKept</c>, los que se quedan
+/// (o esperan a un destino: si luego se completa, se quitan y llega <see cref="SourceRemoved"/>).
+/// </summary>
+public sealed record JobResult(int Completed, int Skipped, int Failed, int Cancelled, int SourcesRemoved = 0, int SourcesKept = 0);
+
+/// <summary>Mover: el origen ya estaba en todos sus destinos y se quitó.</summary>
+/// <param name="JobId">El trabajo que lo movió.</param>
+/// <param name="Path">La ruta del origen.</param>
+/// <param name="Recycled">Fue a la papelera (si no, se borró del todo).</param>
+public sealed record SourceRemoved(long JobId, string Path, bool Recycled) : CopyEvent;
+
+/// <summary>Mover: el origen se queda (algún destino no lo tiene, se canceló, cambió o no se pudo quitar).</summary>
+public sealed record SourceKept(long JobId, string Path, string Reason) : CopyEvent
+{
+    /// <summary>Código estable de <c>Reason</c>.</summary>
+    public ReasonCode Code { get; init; }
+}

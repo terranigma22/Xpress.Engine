@@ -44,6 +44,12 @@ public sealed class EngineServices
     /// </summary>
     public IJournalStore? JournalStore { get; init; }
 
+    /// <summary>
+    /// La papelera del sistema, para mover con <see cref="SourceRemoval.Recycle"/>. Por defecto,
+    /// ninguna: el núcleo solo borra del todo.
+    /// </summary>
+    public IRecycleBin? RecycleBin { get; init; }
+
     /// <summary>Puntos de observación de la E/S. Solo para pruebas.</summary>
     internal IEngineIo? Io { get; init; }
 
@@ -57,5 +63,6 @@ public sealed class EngineServices
         HistorySink,
         JournalStore ?? (options.JournalPath is { } path ? new FileJournalStore(path) : null),
         Timings ?? new EngineTimings(),
-        Io ?? NoEngineIo.Instance);
+        Io ?? NoEngineIo.Instance,
+        RecycleBin);
 }

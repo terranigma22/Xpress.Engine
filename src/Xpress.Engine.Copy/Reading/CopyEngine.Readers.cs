@@ -88,6 +88,8 @@ public sealed partial class CopyEngine
                 var info = found[path];
                 var queued = t.Queued;
                 if (queued) Dequeue(t);
+                _state.Release(t);
+                var old = t.File.FullPath;
                 t.File = t.File with
                 {
                     FullPath = info.FullName,
@@ -96,6 +98,8 @@ public sealed partial class CopyEngine
                     DropFolder = t.File.DropFolder is { } drop && Under(drop, from!) ? Moved(drop, from!, toFolder) : toFolder,
                 };
                 t.Volume = toVolume;
+                _state.Use(t);
+                _moves.Repoint(old, t.File);   // lo que se mueve sigue al origen nuevo
                 if (queued) Enqueue(t);
             }
             foreach (var path in paths)
