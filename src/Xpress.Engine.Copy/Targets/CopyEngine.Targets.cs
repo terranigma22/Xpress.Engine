@@ -9,7 +9,7 @@ public sealed partial class CopyEngine
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         var full = NormalizeRoot(root);
-        if (!Directory.Exists(full)) throw new DirectoryNotFoundException($"No existe el destino '{root}'.");
+        if (!Directory.Exists(full)) throw Texts.Error(m => new DirectoryNotFoundException(m), MessageCode.TargetNotFound, root);
         identity ??= DeviceIdentity.Empty;
         var marker = SessionMarker.Read(full);
 
@@ -35,7 +35,7 @@ public sealed partial class CopyEngine
                 if (existing is not null && owner is null)
                 {
                     if (config is not null && config != existing.Config)
-                        throw new InvalidOperationException($"El destino '{full}' ya existe con otra configuración.");
+                        throw Texts.Error(m => new InvalidOperationException(m), MessageCode.TargetOtherConfig, full);
                     return existing;
                 }
 
@@ -86,19 +86,18 @@ public sealed partial class CopyEngine
         {
             var chunk = config.Read is IsolatedRead own ? own.Chunk : Options.SharedChunk;
             if (chunk % Internal.Unbuffered.Alignment != 0)
-                throw new ArgumentException(
-                    $"WriteMode.Unbuffered: el trozo ({chunk} bytes) tiene que ser múltiplo de {Internal.Unbuffered.Alignment}.");
+                throw Texts.Error(m => new ArgumentException(m), MessageCode.UnbufferedChunkAlignment, chunk, Internal.Unbuffered.Alignment);
         }
         switch (config.Read)
         {
             case SharedRead { MaxRam: <= 0 }:
-                throw new ArgumentException("Read.Shared: MaxRam debe ser mayor que 0.");
+                throw Texts.Error(m => new ArgumentException(m), MessageCode.SharedMaxRamPositive);
             case IsolatedRead isolated when isolated.Chunk <= 0 || isolated.Chunk > int.MaxValue / 2:
-                throw new ArgumentException("Read.Isolated: el trozo está fuera de rango.");
+                throw Texts.Error(m => new ArgumentException(m), MessageCode.IsolatedChunkOutOfRange);
             case IsolatedRead isolated when isolated.Chunk > isolated.MaxRam:
-                throw new ArgumentException("Read.Isolated: el trozo no cabe en su MaxRam.");
+                throw Texts.Error(m => new ArgumentException(m), MessageCode.IsolatedChunkTooBig);
             case null:
-                throw new ArgumentException("TargetConfig.Read es obligatorio.");
+                throw Texts.Error(m => new ArgumentException(m), MessageCode.ReadRequired);
         }
     }
 }

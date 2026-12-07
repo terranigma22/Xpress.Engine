@@ -19,14 +19,14 @@ public sealed partial class CopyEngine
         var list = paths.ToList();
         var volumes = VolumeResolver.Snapshot();
         string VolumeFor(string path) => volumes.VolumeOf(path);
-        var files = Planner.Expand(list, VolumeFor, FileFilter);
+        var files = Planner.Expand(list, VolumeFor, FileFilter, Texts);
         return [.. from.Distinct().Select(target => PlanRemovalFor(target, files, options))];
     }
 
-    private static RemovalPlan PlanRemovalFor(Target target, List<SourceFile> files, CopyOptions options)
+    private RemovalPlan PlanRemovalFor(Target target, List<SourceFile> files, CopyOptions options)
     {
         if (!target.IsConnected || !target.RootExists)
-            return new RemovalPlan(target.Id, target.Root, [], [], 0, [], "El dispositivo no está conectado.");
+            return new RemovalPlan(target.Id, target.Root, [], [], 0, [], Texts.Get(MessageCode.DeviceNotConnected)) { RefusedCode = MessageCode.DeviceNotConnected };
         var structure = StructureFor(options, target);
         var root = Path.GetFullPath(target.Root);
         // La carpeta donde cae la tirada (la del explorador, o la base de la estructura) no es de la

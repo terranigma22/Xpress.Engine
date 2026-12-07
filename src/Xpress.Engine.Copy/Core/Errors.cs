@@ -16,11 +16,11 @@ internal static class Errors
     private const int Efbig = 27;
     private const int Enospc = 28;
 
-    /// <summary>Mensaje para el cliente si el error es definitivo; null si merece reintento.</summary>
-    public static string? Permanent(Exception error)
+    /// <summary>El código si el error es definitivo; null si merece reintento.</summary>
+    public static ReasonCode? Permanent(Exception error)
     {
         if (error is PathTooLongException)
-            return "La ruta es demasiado larga para el destino.";
+            return ReasonCode.PathTooLong;
         if (error is not IOException io)
             return null;
 
@@ -30,23 +30,18 @@ internal static class Errors
             if ((uint)code >> 16 != 0x8007) return null;
             return (code & 0xFFFF) switch
             {
-                ErrorDiskFull or ErrorHandleDiskFull => DiskFull,
-                ErrorFileTooLarge => TooLarge,
-                ErrorInvalidName => "El nombre del fichero no es válido en el destino.",
+                ErrorDiskFull or ErrorHandleDiskFull => ReasonCode.DiskFull,
+                ErrorFileTooLarge => ReasonCode.FileTooLarge,
+                ErrorInvalidName => ReasonCode.InvalidName,
                 _ => null,
             };
         }
 
         return code switch
         {
-            Enospc => DiskFull,
-            Efbig => TooLarge,
+            Enospc => ReasonCode.DiskFull,
+            Efbig => ReasonCode.FileTooLarge,
             _ => null,
         };
     }
-
-    public const string DiskFull = "No hay espacio en el destino.";
-    public const string TooLarge = "El fichero es demasiado grande para el sistema de ficheros del destino.";
-    public const string SourceChanged = "El origen cambió durante la copia.";
-    public const string EmptyFile = "Fichero vacío (0 bytes): no se copia.";
 }

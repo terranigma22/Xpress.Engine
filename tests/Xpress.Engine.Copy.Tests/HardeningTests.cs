@@ -38,7 +38,7 @@ public sealed class HardeningTests
         target.Resume();
         Assert.Equal(new JobResult(1, 1, 0, 0), await first.Completion.WaitAsync(Timeout, Ct));
 
-        Assert.Equal(2, log.Of<FileSkipped>().Count(s => s.Reason.Contains("cola")));
+        Assert.Equal(2, log.Of<FileSkipped>().Count(s => s.Code == ReasonCode.AlreadyQueued));
         Assertions.SameFile(file, Path.Combine(dst.Path, "a.bin"));
         Assert.Equal(0, engine.ActiveDestinationCount);
         Assert.Equal(0, engine.ActiveTransferCount);
@@ -135,7 +135,7 @@ public sealed class HardeningTests
 
         Assert.Equal(new JobResult(1, 0, 0, 0), result);
         await log.WaitForAsync(e => e is JobFinished);
-        Assert.Contains(log.Of<FileRetrying>(), r => r.Reason == Errors.SourceChanged);
+        Assert.Contains(log.Of<FileRetrying>(), r => r.Code == ReasonCode.SourceChanged);
         Assertions.SameFile(file, Path.Combine(dst.Path, "growing.bin"));   // la versión nueva, entera
     }
 
@@ -180,14 +180,14 @@ public sealed class HardeningTests
     {
         if (OperatingSystem.IsWindows())
         {
-            Assert.Equal(Errors.DiskFull, Errors.Permanent(new IOException("x", unchecked((int)0x80070070))));
-            Assert.Equal(Errors.TooLarge, Errors.Permanent(new IOException("x", unchecked((int)0x800700DF))));
+            Assert.Equal(ReasonCode.DiskFull, Errors.Permanent(new IOException("x", unchecked((int)0x80070070))));
+            Assert.Equal(ReasonCode.FileTooLarge, Errors.Permanent(new IOException("x", unchecked((int)0x800700DF))));
             Assert.Null(Errors.Permanent(new IOException("x", unchecked((int)0x80070020))));   // fichero en uso
         }
         else
         {
-            Assert.Equal(Errors.DiskFull, Errors.Permanent(new IOException("x", 28)));       // ENOSPC
-            Assert.Equal(Errors.TooLarge, Errors.Permanent(new IOException("x", 27)));       // EFBIG
+            Assert.Equal(ReasonCode.DiskFull, Errors.Permanent(new IOException("x", 28)));       // ENOSPC
+            Assert.Equal(ReasonCode.FileTooLarge, Errors.Permanent(new IOException("x", 27)));       // EFBIG
             Assert.Null(Errors.Permanent(new IOException("x", 5)));                          // EIO: se reintenta
         }
         Assert.NotNull(Errors.Permanent(new PathTooLongException()));

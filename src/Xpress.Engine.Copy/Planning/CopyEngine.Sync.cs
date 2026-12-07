@@ -5,7 +5,7 @@ namespace Xpress.Engine.Copy;
 /// <summary>Sincronizar: lo que sobra en el destino se borra y lo movido se mueve, antes de copiar.</summary>
 public sealed partial class CopyEngine
 {
-    private SyncPlanner.Work SyncRefused(Target target, string reason) => new(target.Root, [], [], [], [], [], reason);
+    private SyncPlanner.Work SyncRefused(Target target, Reason reason) => new(target.Root, [], [], [], [], [], reason);
 
     /// <summary>Calcula y hace el borrado y el movido de un destino. Fuera del candado.</summary>
     private (SyncPlanner.Work Work, SyncDone Done) SyncTarget(Target target, IReadOnlyList<string> paths,
@@ -18,7 +18,7 @@ public sealed partial class CopyEngine
         string Rel(string path) => Path.GetRelativePath(work.Root, path);
         var touched = work.Delete.Select(d => Rel(d.Path)).Concat(work.Move.SelectMany(m => new[] { Rel(m.From), Rel(m.To) })).ToList();
         foreach (var rel in touched) index?.Expect(rel);
-        var (moved, deleted, failed) = SyncPlanner.Apply(work);
+        var (moved, deleted, failed) = SyncPlanner.Apply(work, Texts);
         if (index is not null)
         {
             foreach (var (path, _) in deleted ?? []) index.Removed(Rel(path));
@@ -39,7 +39,7 @@ public sealed partial class CopyEngine
         HashSet<string> busy;
         lock (Sync)
         {
-            if (!target.IsConnected) return SyncRefused(target, "El destino no está conectado.");
+            if (!target.IsConnected) return SyncRefused(target, Texts.Reason(ReasonCode.TargetNotConnected));
             root = target.Root;
             // Lo que otro trabajo está copiando ahí no se toca.
             busy = _state.ActiveDestinations.Keys.ToHashSet(Planner.PathComparer);
@@ -47,18 +47,18 @@ public sealed partial class CopyEngine
         try
         {
             return SyncPlanner.Compute(paths, files, root, StructureFor(options, target), options, volumeOf,
-                busy.Contains, Options.CopyEmptyFiles);
+                busy.Contains, Options.CopyEmptyFiles, Texts);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return SyncRefused(target, $"No se pudo leer el destino: {e.Message}");
+            return SyncRefused(target, Texts.Reason(ReasonCode.TargetUnreadable, e.Message));
         }
     }
 
     private readonly record struct SyncDone(
         List<(string From, string To, long Length)>? Moved,
         List<(string Path, long Length)>? Deleted,
-        List<(string Path, string Reason)>? Failed);
+        List<(string Path, Reason Reason)>? Failed);
 
     /// <summary>Publica lo borrado y movido y lo anota. Devuelve los destinos ya puestos en su sitio. Bajo <see cref="Sync"/>.</summary>
     private HashSet<string> PublishSync(CopyJob job, Target target, SyncDone done)
@@ -87,8 +87,8 @@ public sealed partial class CopyEngine
         foreach (var (path, reason) in done.Failed ?? [])
         {
             job.PlanFailures++;
-            _history.Device(target, HistoryEvent.Failed, Rel(path), "", 0, reason);
-            _hub.Publish(new ItemFailed(job.Id, path, reason));
+            _history.Device(target, HistoryEvent.Failed, Rel(path), "", 0, reason.Text);
+            _hub.Publish(new ItemFailed(job.Id, path, reason.Text) { Code = reason.Code });
         }
         return placed;
     }
@@ -104,7 +104,7 @@ public sealed partial class CopyEngine
         var list = paths.ToList();
         var volumes = VolumeResolver.Snapshot();
         string VolumeFor(string path) => volumes.VolumeOf(path);
-        var files = Planner.Expand(list, VolumeFor, FileFilter);
+        var files = Planner.Expand(list, VolumeFor, FileFilter, Texts);
         return [.. to.Distinct().Select(target =>
         {
             var work = ComputeSync(target, list, files, options, VolumeFor);
@@ -115,7 +115,7 @@ public sealed partial class CopyEngine
             return new SyncPlan(target.Id, work.Root, [.. work.Scopes.Select(Rel)],
                 [.. work.Delete.Select(d => new SyncFile(Rel(d.Path), d.Length))],
                 [.. work.Move.Select(m => new SyncMove(Rel(m.From), Rel(m.To), m.Length))],
-                work.Refused is null ? [.. copy] : [], work.Refused);
+                work.Refused is null ? [.. copy] : [], work.Refused?.Text) { RefusedCode = work.Refused?.Code };
         })];
     }
 }

@@ -1,3 +1,4 @@
+using Xpress.Engine.Server.Hosting;
 using Preset = Xpress.Engine.Copy.MemoryPreset;
 
 namespace Xpress.Engine.Server.Services;
@@ -103,7 +104,7 @@ public sealed partial class Settings
                 return new
                 {
                     id = MemoryPresets.Name(preset),
-                    label = MemoryPresets.Label(preset),
+                    label = MemoryPresets.Label(preset, ServerCulture.Spanish),
                     targetPcRamGb = preset switch
                     {
                         Preset.Basic => MemoryPresets.BasicPcRamGb,

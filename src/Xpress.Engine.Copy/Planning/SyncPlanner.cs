@@ -22,14 +22,14 @@ internal static class SyncPlanner
         IReadOnlyList<(string From, string To, long Length)> Move,
         IReadOnlyList<SourceFile> Copy,
         IReadOnlyList<string> Expected,        // destinos de todos los ficheros tirados
-        string? Refused);
+        Reason? Refused);
 
     /// <summary>
     /// Lo que habría que hacer en un destino. <paramref name="busy"/>: rutas que otro trabajo está
     /// escribiendo (no se tocan). No cambia nada en el disco.
     /// </summary>
     public static Work Compute(IReadOnlyList<string> paths, IReadOnlyList<SourceFile> files, string root,
-        Structure structure, CopyOptions options, Func<string, string> volumeOf, Func<string, bool> busy, bool copyEmpty)
+        Structure structure, CopyOptions options, Func<string, string> volumeOf, Func<string, bool> busy, bool copyEmpty, Texts texts)
     {
         var scopes = new List<string>();
         foreach (var path in paths)
@@ -41,7 +41,7 @@ internal static class SyncPlanner
             var probe = new SourceFile(Path.Combine(drop, "probe"), 0, default, volumeOf(drop), drop);
             var scope = Path.GetDirectoryName(StructureResolver.Relative(probe, structure, options.OnlyFiles));
             if (string.IsNullOrEmpty(scope))
-                return Refuse(root, "El alcance sería la raíz del dispositivo: no se borra nada fuera de una carpeta.");
+                return Refuse(root, texts.Reason(ReasonCode.RootScope));
             var scopeFull = Path.GetFullPath(Path.Combine(root, scope));
             if (!scopes.Contains(scopeFull, Planner.PathComparer)) scopes.Add(scopeFull);
         }
@@ -92,7 +92,7 @@ internal static class SyncPlanner
         return new Work(root, scopes, extra, moves, copy, [.. expected.Keys], null);
     }
 
-    private static Work Refuse(string root, string reason) => new(root, [], [], [], [], [], reason);
+    private static Work Refuse(string root, Reason reason) => new(root, [], [], [], [], [], reason);
 
     /// <summary>Ficheros del propio engine: el .xpart de una copia a medias y la marca de sesión.</summary>
     private static bool IsOwn(string path) =>
@@ -100,12 +100,12 @@ internal static class SyncPlanner
         || Planner.PathComparer.Equals(Path.GetFileName(path), SessionMarker.FileName);
 
     /// <summary>Mueve y borra. Devuelve lo hecho y lo que falló (ruta completa y motivo).</summary>
-    public static (List<(string From, string To, long Length)> Moved, List<(string Path, long Length)> Deleted, List<(string Path, string Reason)> Failed)
-        Apply(Work work)
+    public static (List<(string From, string To, long Length)> Moved, List<(string Path, long Length)> Deleted, List<(string Path, Reason Reason)> Failed)
+        Apply(Work work, Texts texts)
     {
         var moved = new List<(string, string, long)>();
         var deleted = new List<(string, long)>();
-        var failed = new List<(string, string)>();
+        var failed = new List<(string, Reason)>();
         foreach (var (from, to, length) in work.Move)
         {
             try
@@ -116,7 +116,7 @@ internal static class SyncPlanner
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                failed.Add((from, $"No se pudo mover: {e.Message}"));
+                failed.Add((from, texts.Reason(ReasonCode.MoveFailed, e.Message)));
             }
         }
         foreach (var (path, length) in work.Delete)
@@ -130,7 +130,7 @@ internal static class SyncPlanner
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                failed.Add((path, $"No se pudo borrar: {e.Message}"));
+                failed.Add((path, texts.Reason(ReasonCode.DeleteFailed, e.Message)));
             }
         }
         // Las carpetas que quedaron vacías dentro del alcance (el alcance se queda).

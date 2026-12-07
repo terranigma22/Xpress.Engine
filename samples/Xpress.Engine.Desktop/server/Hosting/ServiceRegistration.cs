@@ -54,5 +54,7 @@ public static class ServiceRegistration
         Preset = MemoryPresets.Parse(settings.MemoryPreset),
         SharedRam = settings.SharedRamBytes(),
         MemoryMode = Settings.ToMemoryMode(settings.MemoryMode),
+        // La app habla español: razones, resultados y errores del engine, en español.
+        Culture = ServerCulture.Spanish,
     }, DemoMode.Services());
 }

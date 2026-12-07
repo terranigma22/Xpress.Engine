@@ -5,7 +5,7 @@ namespace Xpress.Engine.Copy.Internal;
 /// responder. Supervisa los bucles de fondo para que ninguno muera en silencio. Tiene su propio
 /// candado y no toca el estado de la copia.
 /// </summary>
-internal sealed class HealthMonitor(IClock clock, CancellationToken shutdown)
+internal sealed class HealthMonitor(IClock clock, Texts texts, CancellationToken shutdown)
 {
     // Tras un fallo, se habla de «recuperándose» durante este tiempo; después, de «degradado».
     private static readonly TimeSpan RecoveringFor = TimeSpan.FromSeconds(5);
@@ -83,7 +83,7 @@ internal sealed class HealthMonitor(IClock clock, CancellationToken shutdown)
             {
                 await body(ct).ConfigureAwait(false);
                 if (ct.IsCancellationRequested) break;
-                Fault(component, new InvalidOperationException($"{component} terminó sin que el engine se cerrara."));
+                Fault(component, new InvalidOperationException(texts.Format(MessageCode.ComponentEnded, component)));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

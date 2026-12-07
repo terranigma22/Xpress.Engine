@@ -22,7 +22,9 @@ public sealed class EmptyFileTests
         Assert.Equal(1, result.Skipped);
         Assert.False(File.Exists(Path.Combine(dst.Path, "Show", "vacio.txt")));
         await log.WaitForAsync(e => e is FileSkipped, Timeout);
-        Assert.Contains("vacío", Assert.Single(log.Of<FileSkipped>()).Reason);   // no en silencio
+        var skipped = Assert.Single(log.Of<FileSkipped>());   // no en silencio
+        Assert.Equal(ReasonCode.EmptyFile, skipped.Code);
+        Assert.Contains("Empty file", skipped.Reason);
     }
 
     [Fact]

@@ -138,7 +138,7 @@ public sealed class RemoveDroppedTests
 
         var plan = Assert.Single(engine.PlanRemoval([show], [target], new CopyOptions()));
         var refused = Assert.Throws<InvalidOperationException>(() => target.RemoveDropped(plan));
-        Assert.Contains("cancélalo", refused.Message);
+        Assert.Contains("cancel it first", refused.Message);   // por defecto, en inglés
         Assertions.SameTree(show, Path.Combine(dst.Path, "Show"));      // no se quitó nada
 
         target.Resume();

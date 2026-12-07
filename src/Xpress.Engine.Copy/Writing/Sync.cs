@@ -20,7 +20,7 @@ internal static partial class Sync
             return;
         }
         if (fsync((int)handle.DangerousGetHandle()) < 0)
-            throw new IOException($"No se pudo volcar el fichero al dispositivo (errno {Marshal.GetLastPInvokeError()}).");
+            throw new ReasonIOException(ReasonCode.FlushFailed, Marshal.GetLastPInvokeError());
     }
 
     [LibraryImport("libc", SetLastError = true)]

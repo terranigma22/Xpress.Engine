@@ -175,4 +175,15 @@ public sealed record EngineOptions
     /// <see cref="DayHistory.Read"/>. Por defecto, ninguno.
     /// </summary>
     public string? HistoryDir { get; init; }
+
+    /// <summary>
+    /// Idioma de los textos del engine: razones de los eventos, resultados y mensajes de excepción.
+    /// Hay inglés y español (<c>es</c>); otra cultura usa la más cercana o el inglés. Por defecto
+    /// (null), inglés, sea cual sea el idioma del sistema. Los eventos llevan además un
+    /// <see cref="ReasonCode"/> estable para traducir por cuenta propia. Lo que se valida sin engine
+    /// (constructores de <see cref="Structure"/>, <see cref="MemoryPresets.Label(MemoryPreset)"/>) sigue
+    /// <see cref="System.Globalization.CultureInfo.CurrentUICulture"/>, como la BCL. Una app con
+    /// <c>InvariantGlobalization</c> necesita <c>PredefinedCulturesOnly=false</c> para crear <c>es</c>.
+    /// </summary>
+    public System.Globalization.CultureInfo? Culture { get; init; }
 }

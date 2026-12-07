@@ -10,7 +10,7 @@ namespace Xpress.Engine.Copy.Internal;
 /// índice de un destino también con el candado del núcleo cogido.</para>
 /// </summary>
 internal sealed partial class ExplorerService(
-    IExplorerHost host, EngineOptions options, IClock clock, IEngineIo io, CancellationToken shutdown)
+    IExplorerHost host, EngineOptions options, IClock clock, IEngineIo io, Texts texts, CancellationToken shutdown)
 {
     private readonly Lock _sync = new();
     // La memoria de cada destino (se crea al explorarlo) y las carpetas que se miran en él.
@@ -123,9 +123,9 @@ internal sealed partial class ExplorerService(
     /// </summary>
     public FolderWatch Watch(Target target, string folder)
     {
-        EnsureConnected(target);
-        var dir = Resolve(target, folder, allowRoot: true);
-        if (!Directory.Exists(dir)) throw new DirectoryNotFoundException("La carpeta ya no existe.");
+        EnsureConnected(target, texts);
+        var dir = Resolve(target, folder, allowRoot: true, texts);
+        if (!Directory.Exists(dir)) throw texts.Error(m => new DirectoryNotFoundException(m), MessageCode.FolderGone);
         var rel = RelativeFolder(Path.GetFullPath(target.Root), dir);
         var index = IndexFor(target);
         var watch = new FolderWatch(rel, dir, options.WatchFolders,
@@ -146,6 +146,7 @@ internal sealed partial class ExplorerService(
             connected: () => target.IsConnected && target.RootExists,
             busy: () => host.IsWriting(target),
             ownLive: full => host.HasLiveAt(target, full),
+            texts,
             shutdown);
         // Lo que cambia en una carpeta se avisa a quien la mira (y a las que la contienen, por su tamaño).
         index.FolderChanged += folder =>

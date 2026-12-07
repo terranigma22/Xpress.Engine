@@ -8,8 +8,8 @@ internal sealed partial class ExplorerService
 {
     public FolderListing Browse(Target target, string folder)
     {
-        EnsureConnected(target);
-        var dir = Resolve(target, folder, allowRoot: true);
+        EnsureConnected(target, texts);
+        var dir = Resolve(target, folder, allowRoot: true, texts);
         var prefix = WithSeparator(dir);
         var root = Path.GetFullPath(target.Root);
 
@@ -25,7 +25,7 @@ internal sealed partial class ExplorerService
         {
             disk = index is not null ? index.Get(rel, out fromCache)
                 : Directory.Exists(dir) ? DeviceIndex.ReadDisk(dir)
-                : throw new DirectoryNotFoundException("La carpeta ya no existe.");
+                : throw texts.Error(m => new DirectoryNotFoundException(m), MessageCode.FolderGone);
         }
         catch (DirectoryNotFoundException) when (live.Count > 0) { disk = []; }
         var liveByPath = new Dictionary<string, (EntryState State, double Progress, long Length)>(Planner.PathComparer);
@@ -99,11 +99,11 @@ internal sealed partial class ExplorerService
 
     public SearchResult Search(Target target, string query, string folder, int limit, CancellationToken ct)
     {
-        EnsureConnected(target);
+        EnsureConnected(target, texts);
         var words = Fold(query).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (words.Length == 0) throw new ArgumentException("Falta qué buscar.");
+        if (words.Length == 0) throw texts.Error(m => new ArgumentException(m), MessageCode.SearchMissing);
         limit = Math.Clamp(limit, 1, 5000);
-        var dir = Resolve(target, folder, allowRoot: true);
+        var dir = Resolve(target, folder, allowRoot: true, texts);
         var prefix = WithSeparator(dir);
         var root = Path.GetFullPath(target.Root);
         bool Matches(string name)

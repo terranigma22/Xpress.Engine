@@ -81,6 +81,8 @@ internal sealed partial class DeviceIndex
 
     private readonly IClock _clock;
 
+    private readonly Texts _texts;
+
     /// <summary>
     /// Ficheros nuevos que no escribió el engine (copiados desde el Finder, el teléfono…), cuando ya
     /// dejaron de crecer: ruta dentro del destino y tamaño. Fuera del candado. Si no se avisa, no hay evento.
@@ -94,10 +96,12 @@ internal sealed partial class DeviceIndex
     /// <param name="connected">¿El dispositivo está conectado?</param>
     /// <param name="busy">¿El destino está escribiendo? (entonces el lector de fondo va despacio)</param>
     /// <param name="ownLive">¿Esa ruta completa (o algo dentro) la está escribiendo ahora el engine?</param>
+    /// <param name="texts">Los textos de los errores.</param>
     /// <param name="ct">Cierre del engine.</param>
-    public DeviceIndex(IClock clock, string root, IndexDepth depth, int maxFolders, Func<bool> connected, Func<bool> busy, Func<string, bool> ownLive, CancellationToken ct)
+    public DeviceIndex(IClock clock, string root, IndexDepth depth, int maxFolders, Func<bool> connected, Func<bool> busy, Func<string, bool> ownLive, Texts texts, CancellationToken ct)
     {
         _clock = clock;
+        _texts = texts;
         _ownLive = ownLive;
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         _depth = depth;
