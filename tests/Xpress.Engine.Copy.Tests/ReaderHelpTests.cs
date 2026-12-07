@@ -36,8 +36,9 @@ public sealed class ReaderHelpTests
         var dst = new[] { new TempDir("a"), new TempDir("b"), new TempDir("c") };
         try
         {
-            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
-            engine.TestOnRead = _ => Thread.Sleep(60);   // disco lento al abrir cada fichero
+            var io = new FakeEngineIo();
+            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path), Io = io });
+            io.OnRead = _ => Thread.Sleep(60);   // disco lento al abrir cada fichero
             Assert.Equal(3, engine.SetReaderParallel(d.Path, 3));
 
             var results = await CopyEachShowToItsTargetAsync(engine, d, dst);
@@ -58,8 +59,9 @@ public sealed class ReaderHelpTests
         using var _g = g;
         using var dst = new TempDir("dst");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
-        engine.TestOnRead = _ => Thread.Sleep(30);
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path), Io = io });
+        io.OnRead = _ => Thread.Sleep(30);
         // De 1 a 5 trabajadores.
         Assert.Equal(5, engine.SetReaderParallel(d.Path, 9));
         Assert.Equal(1, engine.SetReaderParallel(d.Path, 0));
@@ -80,9 +82,10 @@ public sealed class ReaderHelpTests
         var dst = new[] { new TempDir("a"), new TempDir("b"), new TempDir("c") };
         try
         {
-            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
+            var io = new FakeEngineIo();
+            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path), Io = io });
             // D es lento; G, no.
-            engine.TestOnRead = p => { if (p.StartsWith(d.Path, StringComparison.Ordinal)) Thread.Sleep(80); };
+            io.OnRead = p => { if (p.StartsWith(d.Path, StringComparison.Ordinal)) Thread.Sleep(80); };
 
             engine.Pause();
             var shows = new[] { "A", "B", "C" };
@@ -117,8 +120,9 @@ public sealed class ReaderHelpTests
         var dst = new[] { new TempDir("a"), new TempDir("b"), new TempDir("c") };
         try
         {
-            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
-            engine.TestOnRead = p => { if (p.StartsWith(d.Path, StringComparison.Ordinal)) Thread.Sleep(40); };
+            var io = new FakeEngineIo();
+            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path), Io = io });
+            io.OnRead = p => { if (p.StartsWith(d.Path, StringComparison.Ordinal)) Thread.Sleep(40); };
 
             engine.Pause();
             var shows = new[] { "A", "B", "C" };

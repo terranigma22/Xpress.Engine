@@ -46,6 +46,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     {
         Clock = services.Clock;
         Timings = services.Timings;
+        Io = services.Io;
         VolumeResolver = services.VolumeResolver;
         DeviceProbe = services.DeviceProbe;
         _healthSinceUtc = Clock.UtcNow;
@@ -121,6 +122,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     /// <summary>Tiempos internos (sondas, mantenimiento, diario).</summary>
     internal EngineTimings Timings { get; }
+
+    /// <summary>Puntos de observación de la E/S (solo las pruebas ponen uno propio).</summary>
+    internal IEngineIo Io { get; }
 
     /// <summary>A qué volumen pertenece cada ruta de origen.</summary>
     internal IVolumeResolver VolumeResolver { get; }
@@ -450,8 +454,6 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     internal RamBudget SharedBudget { get; }
 
-    /// <summary>Solo para tests: se llama antes de escribir cada bloque compartido (para frenar un destino).</summary>
-    internal Func<Target, int, Task>? TestBeforeWrite { get; set; }
 
     /// <summary>RAM compartida efectiva (la configurada al crear el engine, o la automática).</summary>
     public long SharedRam => SharedBudget.Capacity;
@@ -512,13 +514,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>«RAM libre» (ver <see cref="EngineOptions.KeepFreeRam"/>). Se puede cambiar en marcha.</summary>
     public long KeepFreeRam { get; set; }
 
-    internal Action<string>? TestOnRead { get; set; }
 
-    /// <summary>Para tests: se llama antes de borrar cada fichero desde el explorador.</summary>
-    internal Action<string>? TestOnDelete { get; set; }
 
-    /// <summary>Para pruebas: se llama antes de leer cada trozo del origen (ruta, tamaño), p. ej. para simular un disco lento.</summary>
-    internal Func<string, int, Task>? TestBeforeRead { get; set; }
 
     /// <summary>Tope de RAM compartida de un destino: su <c>MaxRam</c> o la RAM por proceso configurada.</summary>
     internal long SharedRamOf(Target target) =>
@@ -869,7 +866,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         t.Writing = true;
         t.StartedUtc = Clock.UtcNow;
         t.Target.LastProgressUtc = Clock.UtcNow;
-        TestOnStarted?.Invoke(t.Info);
+        Io.OnStarted(t.Info);
         _hub.Publish(new FileStarted(t.Info));
     }
 
@@ -1296,8 +1293,6 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
 
 
-    /// <summary>Solo para tests: ticks de reconexión completados (para probar que una sonda no lo para).</summary>
-    internal int ReconnectTicks { get; private set; }
 
     /// <summary>
     /// Comprueba una condición del dispositivo fuera del bucle de fondo y con plazo. Una ruta muerta
@@ -1658,7 +1653,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// Con trabajo en curso: si el pool retiene más de lo que se está usando, se vacía y se
     /// devuelve al sistema. Así la RAM baja cuando un destino termina aunque otro siga copiando.
     /// </summary>
-    private void MaintainMemory(long inUse)
+    internal void MaintainMemory(long inUse)
     {
         var retained = RetainedRam();
         if (retained <= Timings.MaintainMinRetained || retained <= inUse) return;
@@ -1666,8 +1661,6 @@ public sealed partial class CopyEngine : IAsyncDisposable
         BlockPool.ReleaseToSystem();
     }
 
-    /// <summary>Solo para tests: ejecuta la devolución de RAM que haría la telemetría con trabajo en curso.</summary>
-    internal void MaintainMemoryForTest(long inUse) => MaintainMemory(inUse);
 
     /// <summary>Bytes que los pools guardan libres ahora mismo (no es RAM en uso).</summary>
     internal long RetainedRam()
@@ -1896,8 +1889,6 @@ public sealed partial class CopyEngine : IAsyncDisposable
         }
     }
 
-    /// <summary>Solo para tests: se ejecuta en cada tick; si lanza, el tick se salta sin matar el bucle.</summary>
-    internal Action? TestTelemetryTick { get; set; }
 
 
 
@@ -1912,7 +1903,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
                 // Un tick malo no puede dejar al engine sin velocidad, sin ETA ni sin liberar RAM.
                 try
                 {
-                    TestTelemetryTick?.Invoke();
+                    Io.OnTelemetryTick();
                     TickTelemetry(ref idleSince);
                     ReportClear("telemetría");
                 }
@@ -2229,40 +2220,5 @@ public sealed partial class CopyEngine : IAsyncDisposable
         if (!finish) return;
         t.Job.TryFinish(_hub);
         if (!t.Target.HasOpenWork) SyncMarkerLater(t.Target);
-    }
-
-    // ── Solo para tests: ganchos y contadores internos ──
-
-    /// <summary>Se llama de forma síncrona justo antes de empezar a copiar un fichero.</summary>
-    internal Action<TransferInfo>? TestOnStarted { get; set; }
-
-
-    internal int ActiveTransferCount { get { lock (Sync) return _transfers.Count; } }
-    internal int ActiveDestinationCount { get { lock (Sync) return _activeDestinations.Count; } }
-    internal int ActiveReaderCount { get { lock (Sync) return _readers.Count; } }
-    internal int ActiveIsolatedWriterCount { get { lock (Sync) return _targets.Count(t => t.Isolated is not null); } }
-
-    /// <summary>Máximo de lecturas simultáneas observado por volumen. Debe ser siempre 1.</summary>
-    internal IReadOnlyDictionary<string, int> MaxReadsByVolume
-    {
-        get { lock (Sync) return new Dictionary<string, int>(_maxReads, Planner.PathComparer); }
-    }
-
-    /// <summary>Volcado del estado interno, para diagnosticar un test que no termina.</summary>
-    internal string DebugState()
-    {
-        lock (Sync)
-        {
-            var lines = new List<string> { $"SharedRam en uso: {SharedBudget.InUse}/{SharedBudget.Capacity}" };
-            lines.AddRange(_targets.Select(t =>
-                $"Destino {t.Id} pausado={t.IsPaused} aislado={t.IsIsolated} running={t.Running.Count} " +
-                $"hechos={t.Deliveries.FilesDone}/{t.Deliveries.FilesTotal} ram={(t.IsolatedBudget?.InUse ?? 0)} " +
-                $"escritor={(t.Isolated is null ? "no" : $"cola {t.Isolated.Pending.Count}")}"));
-            lines.AddRange(_readers.Values.Select(r => $"Lector {r.Volume} cola={r.Pending.Count} {r.DebugState}"));
-            lines.AddRange(_transfers.Values.Select(t =>
-                $"T{t.Id} job={t.Job.Id} destino={t.Target.Id} estado={t.State} enCola={t.Queued} " +
-                $"intentos={t.Attempts} cancelado={t.IsCancelled} {Path.GetFileName(t.DestinationPath)}"));
-            return string.Join(Environment.NewLine, lines);
-        }
     }
 }

@@ -34,9 +34,10 @@ public sealed class JournalTests
     /// </summary>
     private static async Task<JournalSession> CutAfterAsync(string show, string dst, string journal, int completed)
     {
-        await using var engine = CopyEngine.Create(new EngineOptions { JournalPath = journal });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { JournalPath = journal }, new EngineServices { Io = io });
         engine.Timings.JournalDelay = TimeSpan.Zero;
-        engine.TestBeforeWrite = (_, _) => Task.Delay(120);
+        io.BeforeWrite = (_, _) => Task.Delay(120);
         await using var log = await EventLog.StartAsync(engine);
         engine.Copy([show], [engine.AddTarget(dst)]);
         await log.WaitForAsync(e => log.Of<FileCompleted>().Count() >= completed, Timeout);

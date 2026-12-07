@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Xpress.Engine.Copy.Internal;
 
 namespace Xpress.Engine.Copy.Tests;
 
@@ -26,4 +27,30 @@ internal sealed class FakeDeviceProbe : IDeviceProbe
     public bool RootExists(Target target) => !IsUnplugged(target) && FileSystemDeviceProbe.Instance.RootExists(target);
 
     public bool Responds(Target target) => !IsUnplugged(target) && FileSystemDeviceProbe.Instance.Responds(target);
+}
+
+/// <summary>
+/// Observa la E/S del engine para simular discos lentos, fallos o desconexiones en un momento
+/// exacto. Cada gancho se puede poner o quitar a mitad de la prueba.
+/// </summary>
+internal sealed class FakeEngineIo : IEngineIo
+{
+    public Func<string, int, Task>? BeforeRead { get; set; }
+    public Action<string>? OnRead { get; set; }
+    public Func<Target, int, Task>? BeforeWrite { get; set; }
+    public Action<string>? OnDelete { get; set; }
+    public Action<TransferInfo>? OnStarted { get; set; }
+    public Action? TelemetryTick { get; set; }
+
+    Task IEngineIo.BeforeReadAsync(string path, int size) => BeforeRead?.Invoke(path, size) ?? Task.CompletedTask;
+
+    void IEngineIo.OnRead(string path) => OnRead?.Invoke(path);
+
+    Task IEngineIo.BeforeWriteAsync(Target target, int size) => BeforeWrite?.Invoke(target, size) ?? Task.CompletedTask;
+
+    void IEngineIo.OnDelete(string path) => OnDelete?.Invoke(path);
+
+    void IEngineIo.OnStarted(TransferInfo transfer) => OnStarted?.Invoke(transfer);
+
+    void IEngineIo.OnTelemetryTick() => TelemetryTick?.Invoke();
 }

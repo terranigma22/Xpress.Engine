@@ -280,7 +280,7 @@ internal sealed class SharedReader
                 file = Planner.Refresh(original with { FullPath = helper.Map(original.FullPath) ?? throw new FileNotFoundException(original.FullPath) });
                 if (file.Length != original.Length) throw new IOException(Errors.SourceChanged);
             }
-            _engine.TestOnRead?.Invoke(file.FullPath);
+            _engine.Io.OnRead(file.FullPath);
             source = File.OpenHandle(file.FullPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
         }
@@ -371,7 +371,7 @@ internal sealed class SharedReader
             _step = $"reservando RAM offset={offset}";
             if (!await RentAsync(size, live, ct).ConfigureAwait(false)) continue;
 
-            if (_engine.TestBeforeRead is { } slowRead) await slowRead(file.FullPath, size).ConfigureAwait(false);
+            await _engine.Io.BeforeReadAsync(file.FullPath, size).ConfigureAwait(false);
             var block = await Block.ReadAsync(source, offset, size, _engine.SharedBudget, ct).ConfigureAwait(false);
             Stats.Read(block.Length, slot);
 
@@ -483,7 +483,7 @@ internal sealed class SharedReader
                         lane.Detach();
                         lane.Token.ThrowIfCancellationRequested();
                     }
-                    if (_engine.TestBeforeWrite is { } slow) await slow(t.Target, block.Length).ConfigureAwait(false);
+                    await _engine.Io.BeforeWriteAsync(t.Target, block.Length).ConfigureAwait(false);
                     await lane.Writer!.WriteAsync(block.Data, block.Offset, lane.Token).ConfigureAwait(false);
                     _engine.OnProgress(t, block.Length);
                 }

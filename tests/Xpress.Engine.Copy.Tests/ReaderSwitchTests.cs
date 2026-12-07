@@ -83,11 +83,12 @@ public sealed class ReaderSwitchTests
         using var _g = g;
         using var dst = new TempDir("dst");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 16.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 16.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path), Io = io });
         await using var log = await EventLog.StartAsync(engine);
         var target = engine.AddTarget(dst.Path);
         // Escritura lenta: la copia sigue en marcha cuando se cambia de lector.
-        engine.TestBeforeWrite = (_, _) => Task.Delay(2, Ct);
+        io.BeforeWrite = (_, _) => Task.Delay(2, Ct);
 
         var job = engine.Copy([Path.Combine(d.Path, "Show")], [target], new CopyOptions { RetryDelays = [TimeSpan.FromMilliseconds(200)] });
         await log.WaitForAsync(e => e is FileCompleted, Timeout);

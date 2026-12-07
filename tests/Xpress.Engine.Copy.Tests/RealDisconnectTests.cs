@@ -28,16 +28,17 @@ public sealed class RealDisconnectTests
         Diag.Line($"=== {(isolated ? "aislado" : "compartido")} ===");
         await using var disk = await VirtualDisk.CreateAsync(isolated ? "XPISO" : "XPSHR");
         Diag.Line($"disco en {disk.Root}");
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 1024 * 1024 });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 1024 * 1024 }, new EngineServices { Io = io });
         await using var log = await EventLog.StartAsync(engine);
         var config = isolated ? new TargetConfig { Read = Read.Isolated(chunk: 1024 * 1024, maxRam: 8 * 1024 * 1024) } : new TargetConfig();
         var target = engine.AddTarget(disk.Root, config);
 
         // Lento a propósito (unos 7 s en total): el disco virtual escribe al instante y diskpart tarda
         // casi 2 s en desconectarlo; así la desconexión pilla la copia a medias.
-        engine.TestBeforeWrite = (_, _) => Task.Delay(100);
+        io.BeforeWrite = (_, _) => Task.Delay(100);
         var unplugged = 0;
-        engine.TestOnStarted = info =>
+        io.OnStarted = info =>
         {
             if (info.TargetId == target.Id && Interlocked.Increment(ref unplugged) == 4)
                 _ = Task.Run(async () =>

@@ -26,12 +26,13 @@ public sealed class ResilienceTests
         using var dst = new TempDir("dst");
         src.File("Show/a.bin", 256_000);
 
+        var io = new FakeEngineIo();
         await using var engine = CopyEngine.Create(new EngineOptions
         {
             TelemetryInterval = TimeSpan.FromMilliseconds(20),
             CopyEmptyFiles = true,
-        });
-        engine.TestTelemetryTick = () => throw new InvalidOperationException("tick roto");
+        }, new EngineServices { Io = io });
+        io.TelemetryTick = () => throw new InvalidOperationException("tick roto");
 
         var result = await engine.Copy(Path.Combine(src.Path, "Show"), [dst.Path])
             .Completion.WaitAsync(Timeout, Ct);
@@ -49,15 +50,16 @@ public sealed class ResilienceTests
     [Fact]
     public async Task Health_recovers_when_the_bad_tick_stops()
     {
+        var io = new FakeEngineIo();
         await using var engine = CopyEngine.Create(new EngineOptions
         {
             TelemetryInterval = TimeSpan.FromMilliseconds(20),
-        });
-        engine.TestTelemetryTick = () => throw new InvalidOperationException("tick roto");
+        }, new EngineServices { Io = io });
+        io.TelemetryTick = () => throw new InvalidOperationException("tick roto");
         await WaitUntilAsync(() => engine.GetSnapshot().Health?.State != EngineHealth.Healthy,
             "el fallo se publica");
 
-        engine.TestTelemetryTick = null;
+        io.TelemetryTick = null;
         await WaitUntilAsync(() => engine.GetSnapshot().Health?.State == EngineHealth.Healthy,
             "la salud vuelve sola");
     }

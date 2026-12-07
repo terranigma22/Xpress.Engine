@@ -65,13 +65,14 @@ public sealed class HistoryTests
         var show = Path.Combine(src.Path, "Show");
         var dir = Path.Combine(data.Path, "historial");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { HistoryDir = dir });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { HistoryDir = dir }, new EngineServices { Io = io });
         var target = engine.AddTarget(dst.Path);
         await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct);
         File.Delete(Path.Combine(dst.Path, "Show", "e0.bin"));
-        engine.TestBeforeWrite = (_, _) => throw new IOException("Error de E/S.");
+        io.BeforeWrite = (_, _) => throw new IOException("Error de E/S.");
         await engine.Copy([show], [target], new CopyOptions { Retries = 0 }).Completion.WaitAsync(Timeout, Ct);
-        engine.TestBeforeWrite = null;
+        io.BeforeWrite = null;
         target.RetryFailed();
 
         var entries = await WaitForAsync(dir, 4);

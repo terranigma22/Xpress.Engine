@@ -30,10 +30,11 @@ public sealed class PerformanceTests
         for (var i = 0; i < Files; i++) src.File($"Show/E{i:00}.mkv", FileSize, seed: i + 1);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = sharedRamMb * 1024L * 1024, SharedChunk = Chunk, MemoryMode = MemoryMode.Throughput });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = sharedRamMb * 1024L * 1024, SharedChunk = Chunk, MemoryMode = MemoryMode.Throughput }, new EngineServices { Io = io });
         var fast = engine.AddTarget(fastDir.Path);
         var slow = engine.AddTarget(slowDir.Path);
-        engine.TestBeforeWrite = (target, _) => target == slow ? Task.Delay(SlowPerBlock) : Task.CompletedTask;
+        io.BeforeWrite = (target, _) => target == slow ? Task.Delay(SlowPerBlock) : Task.CompletedTask;
 
         var clock = Stopwatch.StartNew();
         var job = engine.Copy([show], [fast, slow]);
@@ -82,12 +83,13 @@ public sealed class PerformanceTests
         for (var i = 0; i < 6; i++) src.File($"Show/E{i}.mkv", 3 * FileSize, seed: i + 1);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 4L * 1024 * 1024, SharedChunk = Chunk, LimitRam = true, ExtraRam = 0 });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 4L * 1024 * 1024, SharedChunk = Chunk, LimitRam = true, ExtraRam = 0 }, new EngineServices { Io = io });
         var cap = 256 * 1024;
         var ta = engine.AddTarget(a.Path, new TargetConfig { Read = Read.Shared(maxRam: cap) });
         var tb = engine.AddTarget(b.Path, new TargetConfig { Read = Read.Shared(maxRam: cap) });
         long worst = 0;
-        engine.TestBeforeWrite = async (target, _) =>
+        io.BeforeWrite = async (target, _) =>
         {
             worst = Math.Max(worst, target.SharedQueued);
             if (target == tb) await Task.Delay(5);
@@ -110,11 +112,12 @@ public sealed class PerformanceTests
         var show = Path.Combine(src.Path, "Show");
 
         var cap = 256 * 1024;
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8L * 1024 * 1024, SharedChunk = Chunk, LimitRam = true, ProcessRam = cap, ExtraRam = 0 });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8L * 1024 * 1024, SharedChunk = Chunk, LimitRam = true, ProcessRam = cap, ExtraRam = 0 }, new EngineServices { Io = io });
         var ta = engine.AddTarget(a.Path);
         var tb = engine.AddTarget(b.Path);
         long worst = 0;
-        engine.TestBeforeWrite = async (target, _) =>
+        io.BeforeWrite = async (target, _) =>
         {
             worst = Math.Max(worst, target.SharedQueued);
             if (target == tb) await Task.Delay(5);
@@ -137,17 +140,18 @@ public sealed class PerformanceTests
 
         // b va lento y se pasa de su RAM por proceso; con margen extra se suma igual a cada lectura.
         var reads = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
+        var io = new FakeEngineIo();
         await using var engine = CopyEngine.Create(new EngineOptions
         {
             SharedRam = 64L * 1024 * 1024,
             SharedChunk = Chunk,
             ProcessRam = 256 * 1024,
             ExtraRam = 64L * 1024 * 1024,
-        });
+        }, new EngineServices { Io = io });
         var ta = engine.AddTarget(a.Path);
         var tb = engine.AddTarget(b.Path);
-        engine.TestOnRead = path => reads.AddOrUpdate(path, 1, (_, n) => n + 1);
-        engine.TestBeforeWrite = async (target, _) => { if (target == tb) await Task.Delay(2); };
+        io.OnRead = path => reads.AddOrUpdate(path, 1, (_, n) => n + 1);
+        io.BeforeWrite = async (target, _) => { if (target == tb) await Task.Delay(2); };
 
         await engine.Copy([show], [ta, tb]).Completion.WaitAsync(Timeout, Ct);
 
@@ -163,11 +167,12 @@ public sealed class PerformanceTests
         var file = src.File("x.bin", 4 * FileSize, seed: 3);
 
         var probe = new FakeProbe { Free = 4L * 1024 * 1024 * 1024 };
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = Chunk, MemoryProbe = probe, KeepFreeRam = 1L * 1024 * 1024 * 1024 });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = Chunk, MemoryProbe = probe, KeepFreeRam = 1L * 1024 * 1024 * 1024 }, new EngineServices { Io = io });
         var ta = engine.AddTarget(a.Path);
         var writes = 0;
         var gate = new TaskCompletionSource();
-        engine.TestBeforeWrite = async (_, _) =>
+        io.BeforeWrite = async (_, _) =>
         {
             if (Interlocked.Increment(ref writes) == 1)
             {
@@ -228,10 +233,11 @@ public sealed class PerformanceTests
         var fastFile = src.File("rapido.bin", 3 * Chunk, seed: 1);
         var slowFile = src.File("lento.bin", 40 * Chunk, seed: 2);
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = Chunk });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = Chunk }, new EngineServices { Io = io });
         var fast = engine.AddTarget(fastDir.Path, new TargetConfig { Read = Read.Isolated(chunk: Chunk, maxRam: 8 * Chunk) });
         var slow = engine.AddTarget(slowDir.Path, new TargetConfig { Read = Read.Isolated(chunk: Chunk, maxRam: 8 * Chunk) });
-        engine.TestBeforeWrite = (target, _) => target == slow ? Task.Delay(30, Ct) : Task.CompletedTask;
+        io.BeforeWrite = (target, _) => target == slow ? Task.Delay(30, Ct) : Task.CompletedTask;
 
         // Primero el lento, para que siga copiando cuando el rápido termine.
         var slowJob = engine.Copy([slowFile], [slow]);
@@ -267,10 +273,11 @@ public sealed class PerformanceTests
         for (var i = 0; i < 4; i++) src.File($"Show/E{i}.mkv", 4 * FileSize, seed: i + 1);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 1L * 1024 * 1024, SharedChunk = Chunk });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 1L * 1024 * 1024, SharedChunk = Chunk }, new EngineServices { Io = io });
         var ta = engine.AddTarget(a.Path);
         var tb = engine.AddTarget(b.Path);
-        engine.TestBeforeWrite = async (_, _) => await Task.Delay(3);
+        io.BeforeWrite = async (_, _) => await Task.Delay(3);
 
         var job = engine.Copy([show], [ta, tb]);
         ReaderSnapshot? reading = null;

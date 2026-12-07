@@ -25,10 +25,14 @@ public sealed class EngineServices
     /// <summary>Tiempos internos (sondas, mantenimiento, diario). Solo para pruebas.</summary>
     internal EngineTimings? Timings { get; init; }
 
+    /// <summary>Puntos de observación de la E/S. Solo para pruebas.</summary>
+    internal IEngineIo? Io { get; init; }
+
     /// <summary>Las piezas efectivas: las del cliente y, para lo que falte, las de serie.</summary>
     internal ResolvedServices Resolve() => new(
         Clock ?? SystemClock.Instance,
         VolumeResolver ?? MountVolumeResolver.Instance,
         DeviceProbe ?? FileSystemDeviceProbe.Instance,
-        Timings ?? new EngineTimings());
+        Timings ?? new EngineTimings(),
+        Io ?? NoEngineIo.Instance);
 }

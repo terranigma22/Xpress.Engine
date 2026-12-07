@@ -297,14 +297,15 @@ public sealed class RecopyTests
         for (var i = 0; i < 20; i++) src.File($"Lote/f{i:00}.bin", 10_000 + i, seed: i);
         var lote = Path.Combine(src.Path, "Lote");
 
-        await using var engine = CopyEngine.Create();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(null, new EngineServices { Io = io });
         var target = engine.AddTarget(dst.Path);
         await engine.Copy([lote], [target], new CopyOptions { SkipIdentical = true }).Completion.WaitAsync(Timeout, Ct);
 
         // El borrado se queda parado en su primer fichero, como en un dispositivo lento.
         using var started = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
-        engine.TestOnDelete = _ => { started.Set(); release.Wait(Timeout); };
+        io.OnDelete = _ => { started.Set(); release.Wait(Timeout); };
         var victims = Enumerable.Range(0, 5).Select(i => Path.Combine("Lote", $"f{i:00}.bin")).ToList();
         var deleting = Task.Run(() => target.Delete(victims), Ct);
         Assert.True(started.Wait(Timeout, Ct));
@@ -312,7 +313,7 @@ public sealed class RecopyTests
         // Se vuelve a tirar el lote mientras se borra: el plan espera al borrado.
         var job = engine.Copy([lote], [target], new CopyOptions { SkipIdentical = true });
         await Task.Delay(200, Ct);
-        engine.TestOnDelete = null;
+        io.OnDelete = null;
         release.Set();
         Assert.Equal(5, (await deleting.WaitAsync(Timeout, Ct)).Files);
         var result = await job.Completion.WaitAsync(Timeout, Ct);
@@ -334,7 +335,8 @@ public sealed class RecopyTests
         var lote = Path.Combine(src.Path, "Lote");
         var bytes = Directory.EnumerateFiles(lote).Sum(f => new FileInfo(f).Length);
 
-        await using var engine = CopyEngine.Create();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(null, new EngineServices { Io = io });
         var target = engine.AddTarget(dst.Path);
         var options = new CopyOptions { SkipIdentical = true };
         await engine.Copy([lote], [target], options).Completion.WaitAsync(Timeout, Ct);
@@ -343,7 +345,7 @@ public sealed class RecopyTests
         // del aviso del sistema: el total se sabe al planificar, no crece según terminan.
         for (var i = 0; i < 10; i++) File.Delete(Path.Combine(dst.Path, "Lote", $"f{i:00}.bin"));
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        engine.TestBeforeWrite = (_, _) => hold.Task;
+        io.BeforeWrite = (_, _) => hold.Task;
         var job = engine.Copy([lote], [target], options);
         var until = DateTime.UtcNow.AddSeconds(20);
         while (engine.GetSnapshot().Targets.Single().Running.Count == 0)
@@ -376,7 +378,8 @@ public sealed class RecopyTests
         var lote = Path.Combine(src.Path, "Lote");
         var bytes = Directory.EnumerateFiles(lote).Sum(f => new FileInfo(f).Length);
 
-        await using var engine = CopyEngine.Create();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(null, new EngineServices { Io = io });
         var target = engine.AddTarget(dst.Path);
         var options = new CopyOptions { SkipIdentical = true };
         await engine.Copy([lote], [target], options).Completion.WaitAsync(Timeout, Ct);
@@ -391,7 +394,7 @@ public sealed class RecopyTests
         Assert.Equal((12, 12), (gone.FilesDone, gone.FilesTotal));
 
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        engine.TestBeforeWrite = (_, _) => hold.Task;
+        io.BeforeWrite = (_, _) => hold.Task;
         var again = engine.Copy([lote], [target], options);
         var until = DateTime.UtcNow.AddSeconds(20);
         while (engine.GetSnapshot().Targets.Single().Running.Count == 0)
@@ -425,7 +428,8 @@ public sealed class RecopyTests
         src.File("Show/E02.mkv", 1_000_000, seed: 2);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(null, new EngineServices { Io = io });
         var target = engine.AddTarget(dst.Path);
         await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct);
         var first = engine.GetSnapshot().Targets.Single();
@@ -433,7 +437,7 @@ public sealed class RecopyTests
         // Se borra fuera y se vuelve a tirar. A mitad de la recopia llega el aviso del borrado.
         File.Delete(Path.Combine(dst.Path, "Show", "E01.mkv"));
         var noticed = 0;
-        engine.TestBeforeWrite = (_, _) =>
+        io.BeforeWrite = (_, _) =>
         {
             if (Interlocked.Exchange(ref noticed, 1) == 0)
                 lock (engine.Sync) target.Deliveries.Forget(Path.Combine("Show", "E01.mkv"));

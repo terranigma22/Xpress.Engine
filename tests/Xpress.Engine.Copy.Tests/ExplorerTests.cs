@@ -130,13 +130,14 @@ public sealed class ExplorerTests
         using var dst = new TempDir("dst");
         dst.File("Show/e1.mp4", 1_000, seed: 1);
         dst.File("Show/._e1.mp4", 100, seed: 2);
-        await using var engine = CopyEngine.Create();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(null, new EngineServices { Io = io });
         var target = engine.AddTarget(dst.Path);
         // Como macOS en FAT/exFAT: al borrar «e1.mp4» desaparece con él «._e1.mp4».
         // Sea cual sea el primero que se borra, el otro desaparece con él.
         var both = new[] { Path.Combine(dst.Path, "Show", "e1.mp4"), Path.Combine(dst.Path, "Show", "._e1.mp4") };
         var first = true;
-        engine.TestOnDelete = file =>
+        io.OnDelete = file =>
         {
             if (!first) return;
             first = false;

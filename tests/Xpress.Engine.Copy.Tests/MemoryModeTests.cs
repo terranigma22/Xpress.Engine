@@ -72,6 +72,7 @@ public sealed class MemoryModeTests
         // Sonda a 0 y sin reserva: el fichero no cabe en la RAM libre, así que la cola se acota a
         // ProcessRam + ExtraRam. KeepFreeRam = 0 para que la espera por RAM libre no frene la lectura.
         var probe = new FixedProbe();
+        var io = new FakeEngineIo();
         await using var engine = CopyEngine.Create(new EngineOptions
         {
             SharedRam = 8L * Chunk,
@@ -81,10 +82,10 @@ public sealed class MemoryModeTests
             KeepFreeRam = 0,
             MemoryProbe = probe,
             MemoryMode = MemoryMode.Bounded,
-        });
+        }, new EngineServices { Io = io });
         var target = engine.AddTarget(dst.Path);
         long worst = 0;
-        engine.TestBeforeWrite = async (t, _) =>
+        io.BeforeWrite = async (t, _) =>
         {
             worst = Math.Max(worst, t.SharedQueued);
             await Task.Delay(SlowWriteMs, Ct);
@@ -107,6 +108,7 @@ public sealed class MemoryModeTests
         var file = src.File("grande.bin", 32 * Chunk, seed: 2);
         var cap = 4L * Chunk;
 
+        var io = new FakeEngineIo();
         await using var engine = CopyEngine.Create(new EngineOptions
         {
             SharedRam = 8L * Chunk,
@@ -114,10 +116,10 @@ public sealed class MemoryModeTests
             ProcessRam = cap,
             ExtraRam = 0,
             MemoryMode = MemoryMode.Throughput,
-        });
+        }, new EngineServices { Io = io });
         var target = engine.AddTarget(dst.Path);
         long worst = 0;
-        engine.TestBeforeWrite = async (t, _) =>
+        io.BeforeWrite = async (t, _) =>
         {
             worst = Math.Max(worst, t.SharedQueued);
             // Con el lector adelantándose, el destino llega a tener casi el fichero entero esperando.
@@ -143,15 +145,16 @@ public sealed class MemoryModeTests
         var reads = 0;
         var writes = 0;
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8L * Chunk, SharedChunk = Chunk });
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8L * Chunk, SharedChunk = Chunk }, new EngineServices { Io = io });
         engine.Timings.MaintainMinRetained = 0;   // en el test los búferes son pequeños; no esperamos a 64 MB
         var target = engine.AddTarget(dst.Path);
-        engine.TestBeforeRead = async (_, _) =>
+        io.BeforeRead = async (_, _) =>
         {
             // Tras cuatro bloques el lector se para: lo ya escrito vuelve al pool.
             if (Interlocked.Increment(ref reads) == 5) await holdReader.Task;
         };
-        engine.TestBeforeWrite = async (_, _) =>
+        io.BeforeWrite = async (_, _) =>
         {
             // El cuarto bloque se queda en el escritor: hay RAM en uso mientras los demás ya volvieron.
             if (Interlocked.Increment(ref writes) == 4)
@@ -169,7 +172,7 @@ public sealed class MemoryModeTests
             Assert.True(engine.SharedBudget.InUse > 0, "hay trabajo en curso");
             Assert.False(job.Completion.IsCompleted, "la copia sigue viva");
 
-            engine.MaintainMemoryForTest(engine.SharedBudget.InUse);
+            engine.MaintainMemory(engine.SharedBudget.InUse);
 
             // Se vacía lo que ya no se usa, aunque el engine no esté ocioso…
             Assert.Equal(0, engine.SharedBudget.Pool.RetainedBytes);

@@ -371,7 +371,7 @@ public sealed partial class CopyEngine
         {
             try
             {
-                TestOnDelete?.Invoke(file);
+                Io.OnDelete(file);
                 var info = new FileInfo(file);
                 // Ya no está: otro lo borró entre contar y borrar. En macOS, en discos FAT/exFAT, al borrar
                 // un fichero el sistema borra con él su «._fichero» (AppleDouble). No es un fallo.

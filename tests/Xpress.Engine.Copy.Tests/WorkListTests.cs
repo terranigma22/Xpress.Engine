@@ -84,9 +84,10 @@ public sealed class WorkListTests
         using var src = new TempDir("src");
         using var dst = new TempDir("dst");
         var show = Show(src, 6);
-        await using var engine = CopyEngine.Create();
+        var io = new FakeEngineIo();
+        await using var engine = CopyEngine.Create(null, new EngineServices { Io = io });
         var started = new ConcurrentQueue<string>();
-        engine.TestOnStarted = t => started.Enqueue(Path.GetFileName(t.DestinationPath));
+        io.OnStarted = t => started.Enqueue(Path.GetFileName(t.DestinationPath));
         var target = engine.AddTarget(dst.Path, isolated ? new TargetConfig { Read = Read.Isolated() } : null);
         engine.Pause();
         var job = engine.Copy([show], [target], new CopyOptions { Structure = Structure.KeepFolder });

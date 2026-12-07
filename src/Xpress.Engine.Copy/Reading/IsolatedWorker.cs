@@ -163,7 +163,7 @@ internal sealed class IsolatedWorker
                 try
                 {
                     await _target.Gate.WaitAsync(cts.Token).ConfigureAwait(false);
-                    if (_engine.TestBeforeWrite is { } slow) await slow(_target, block.Length).ConfigureAwait(false);
+                    await _engine.Io.BeforeWriteAsync(_target, block.Length).ConfigureAwait(false);
                     await writer.WriteAsync(block.Data, block.Offset, cts.Token).ConfigureAwait(false);
                     _engine.OnProgress(t, block.Length);
                 }

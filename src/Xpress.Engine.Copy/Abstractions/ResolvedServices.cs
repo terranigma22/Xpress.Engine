@@ -5,4 +5,5 @@ internal sealed record ResolvedServices(
     IClock Clock,
     IVolumeResolver VolumeResolver,
     IDeviceProbe DeviceProbe,
-    EngineTimings Timings);
+    EngineTimings Timings,
+    IEngineIo Io);
