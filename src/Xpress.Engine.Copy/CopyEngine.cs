@@ -44,25 +44,37 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     private CopyEngine(EngineOptions options)
     {
-        var sharedRam = options.SharedRam ?? AutoSharedRam(options.SharedChunk, options.KeepFreeRam);
+        // Un preset manda: se resuelve para la RAM del equipo y sustituye a los valores sueltos.
+        var profile = MemoryPresets.For(options.Preset, MachineRam(), options.SharedChunk)
+            ?? new MemoryProfile(
+                MemoryPreset.Advanced,
+                options.MemoryMode,
+                options.SharedRam ?? AutoSharedRam(options.SharedChunk, options.KeepFreeRam),
+                options.ProcessRam,
+                options.ExtraRam,
+                options.KeepFreeRam,
+                options.LimitRam);
+        var sharedRam = profile.SharedRam;
         if (sharedRam <= 0) throw new ArgumentException("SharedRam debe ser mayor que 0.", nameof(options));
         if (options.SharedChunk <= 0 || options.SharedChunk > int.MaxValue / 2)
             throw new ArgumentException("SharedChunk está fuera de rango.", nameof(options));
         if (options.SharedChunk > sharedRam)
             throw new ArgumentException(
                 $"El trozo compartido ({options.SharedChunk} bytes) no cabe en SharedRam ({sharedRam} bytes).", nameof(options));
-        if (options.ProcessRam <= 0) throw new ArgumentException("ProcessRam debe ser positivo.", nameof(options));
-        if (options.ExtraRam < 0) throw new ArgumentException("ExtraRam no puede ser negativo.", nameof(options));
-        if (options.KeepFreeRam < 0) throw new ArgumentException("KeepFreeRam no puede ser negativo.", nameof(options));
+        if (profile.ProcessRam <= 0) throw new ArgumentException("ProcessRam debe ser positivo.", nameof(options));
+        if (profile.ExtraRam < 0) throw new ArgumentException("ExtraRam no puede ser negativo.", nameof(options));
+        if (profile.KeepFreeRam < 0) throw new ArgumentException("KeepFreeRam no puede ser negativo.", nameof(options));
         if (options.TelemetryInterval <= TimeSpan.Zero) throw new ArgumentException("TelemetryInterval debe ser positivo.", nameof(options));
 
         Options = options;
+        Preset = profile.Preset;
+        Profile = profile;
         SharedBudget = new RamBudget(sharedRam, options.SharedChunk);
-        LimitRam = options.LimitRam;
-        MemoryMode = options.MemoryMode;
-        ProcessRam = options.ProcessRam;
-        ExtraRam = options.ExtraRam;
-        KeepFreeRam = options.KeepFreeRam;
+        LimitRam = profile.LimitRam;
+        MemoryMode = profile.Mode;
+        ProcessRam = profile.ProcessRam;
+        ExtraRam = profile.ExtraRam;
+        KeepFreeRam = profile.KeepFreeRam;
         // Los servicios de fondo se supervisan: si uno falla, se registra y se reinicia; el engine
         // sigue vivo y coherente. Un bucle nunca puede quedarse muerto en silencio.
         _telemetry = SuperviseAsync("telemetría", RunTelemetryAsync, _shutdown.Token);
@@ -77,9 +89,15 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// </summary>
     private static long AutoSharedRam(long chunk, long keepFree)
     {
-        var total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-        if (total <= 0) total = 1.GB();
+        var total = MachineRam();
         return Math.Max(chunk, total - keepFree);
+    }
+
+    /// <summary>RAM del equipo que ve el runtime; si no la da, la de un PC de 4 GB.</summary>
+    internal static long MachineRam()
+    {
+        var total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        return total > 0 ? total : 4L * 1024 * 1024 * 1024;
     }
 
     /// <summary>Crea un engine. Sin argumentos, usa los valores por defecto.</summary>
@@ -412,6 +430,44 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     /// <summary>RAM compartida efectiva (la configurada al crear el engine, o la automática).</summary>
     public long SharedRam => SharedBudget.Capacity;
+
+    /// <summary>
+    /// Nivel de memoria con el que se creó el engine (ver <see cref="EngineOptions.Preset"/>). Un
+    /// preset se resuelve para este equipo y no deja valores sueltos a medias.
+    /// </summary>
+    public MemoryPreset Preset { get; private set; }
+
+    /// <summary>
+    /// Valores de memoria del engine. Con Básico o Intermedio, ya vienen recortados a la RAM del
+    /// equipo; con Avanzado, reflejan lo que se pidió al crear el engine. El techo del perfil es el
+    /// objetivo: el efectivo es <see cref="SharedRam"/> hasta que se cree otro engine.
+    /// </summary>
+    public MemoryProfile Profile { get; private set; }
+
+    /// <summary>
+    /// Aplica un perfil de memoria. Los topes por dispositivo y la reserva cambian al momento; el
+    /// techo compartido solo cambia al crear otro engine. Devuelve <c>true</c> si el techo cambia y
+    /// hace falta reiniciar. Con un preset, el engine lo vuelve a resolver para este equipo.
+    /// </summary>
+    public bool ApplyMemory(MemoryProfile profile)
+    {
+        if (profile.ProcessRam <= 0)
+            throw new ArgumentException("ProcessRam debe ser positivo.", nameof(profile));
+        if (profile.ExtraRam < 0)
+            throw new ArgumentException("ExtraRam no puede ser negativo.", nameof(profile));
+        if (profile.KeepFreeRam < 0)
+            throw new ArgumentException("KeepFreeRam no puede ser negativo.", nameof(profile));
+
+        var effective = MemoryPresets.For(profile.Preset, MachineRam(), Options.SharedChunk) ?? profile;
+        Preset = effective.Preset;
+        Profile = effective;
+        LimitRam = effective.LimitRam;
+        MemoryMode = effective.Mode;
+        ProcessRam = effective.ProcessRam;
+        ExtraRam = effective.ExtraRam;
+        KeepFreeRam = effective.KeepFreeRam;
+        return effective.SharedRam != SharedRam;
+    }
 
     /// <summary>«Limitar RAM» (ver <see cref="EngineOptions.LimitRam"/>). Se puede cambiar en marcha.</summary>
     public bool LimitRam { get; set; }

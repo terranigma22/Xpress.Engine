@@ -34,12 +34,43 @@ export interface AppSettings {
   sharedRamMb: number;
   /** `bounded` acota al dispositivo lento (como el Copier); `throughput` deja adelantar a los rápidos. */
   memoryMode: 'bounded' | 'throughput';
-  /** Nivel de los ajustes de memoria: `basic` aplica el preset recomendado; `advanced` deja tocarlo todo. */
-  memoryPreset: 'basic' | 'advanced';
+  /** Nivel de los ajustes de memoria: `basic` e `balanced` aplican el preset del engine; `advanced` deja tocarlo todo. */
+  memoryPreset: MemoryPreset;
+  /** Catálogo de niveles resuelto por el engine para este equipo (solo lectura). */
+  memory?: MemoryInfo;
   /** Indexado por categoría: discos y red, memorias, celulares. */
   indexDisk: IndexDepthMode;
   indexMemory: IndexDepthMode;
   indexCell: IndexDepthMode;
+}
+
+/** Nivel de memoria que define el engine. */
+export type MemoryPreset = 'basic' | 'balanced' | 'advanced';
+
+/** Un nivel con sus valores ya resueltos para este equipo; `null` en Avanzado: manda lo que haya. */
+export interface MemoryPresetInfo {
+  id: MemoryPreset;
+  label: string;
+  /** RAM del PC para el que está pensado el nivel (0 en Avanzado). */
+  targetPcRamGb: number;
+  /** Techo nominal del nivel (0 en Avanzado), para saber si se recortó a este equipo. */
+  nominalSharedRamMb: number;
+  /** Avanzado no impone valores: el servidor omite estos campos. */
+  mode?: 'bounded' | 'throughput' | null;
+  sharedRamMb?: number | null;
+  processRamMb?: number | null;
+  extraRamMb?: number | null;
+  freeRamGb?: number | null;
+  limitRam?: boolean | null;
+}
+
+/** Lo que el engine da al cliente: los tres niveles, el recomendado y si el techo espera reinicio. */
+export interface MemoryInfo {
+  preset: MemoryPreset;
+  recommended: MemoryPreset;
+  systemRamTotal: number;
+  restartRequired: boolean;
+  presets: MemoryPresetInfo[];
 }
 
 /** Copiar, o dejar el destino igual que lo tirado. */
@@ -216,6 +247,8 @@ export interface Snapshot {
   sharedRamAuto?: boolean;
   /** Modo del lector compartido. */
   memoryMode: 'bounded' | 'throughput';
+  /** Nivel con el que está corriendo el engine. */
+  memoryPreset?: MemoryPreset;
   /** Memoria real del proceso (lo que ve el sistema), no la contabilidad del engine. */
   process: ProcessMemoryView;
   systemRamTotal: number;

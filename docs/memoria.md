@@ -72,8 +72,8 @@ Todo es configuración; ningún valor va escrito a mano en el motor.
 se puede cambiar en marcha, como en el Copier.
 
 `SharedRam` es un techo sobre la suma de todos los destinos: el presupuesto es uno solo y los
-destinos rentan de él. **Por defecto es automático**: toda la RAM que ve el runtime menos
-`KeepFreeRam`. No se reserva de golpe; solo acota lo que la copia puede llegar a usar. Así un
+destinos rentan de él. **En Avanzado, por defecto es automático**: toda la RAM que ve el runtime
+menos `KeepFreeRam`. No se reserva de golpe; solo acota lo que la copia puede llegar a usar. Así un
 equipo con mucha RAM no queda limitado a una cifra fija, y uno pequeño sigue protegido por
 `KeepFreeRam`.
 
@@ -82,12 +82,24 @@ pasarse de la RAM física. En `Throughput`, donde las colas no tienen tope, el t
 red de seguridad. También se puede fijar a mano un valor menor (o mayor, hasta la RAM del equipo)
 para limitar el pico; el antiguo máximo de 4 GB ya no existe.
 
-### Básico y Avanzado
+### Tres niveles de memoria
 
-La app expone dos niveles. **Básico** es un preset real y el valor por defecto: `Acotada`, techo
-automático, 512 MB por dispositivo, 0 MB extra, 1 GB de reserva y `LimitRam` apagado. En Básico el
-servidor fuerza esos valores: no puede quedar ningún ajuste oculto distinto. **Avanzado** deja tocar
-todos los topes. El nivel se guarda en `MemoryPreset`.
+Los niveles los define el engine (`MemoryPresets`), no el cliente: la app y la API solo piden un
+`MemoryPreset` y reciben los valores ya resueltos para la RAM del equipo.
+
+| | Básico | Intermedio | Avanzado |
+|---|---|---|---|
+| Pensado para | PC de ~4 GB | PC de ~8 GB | más de 8 GB |
+| Modo | `Bounded` | `Throughput` | libre |
+| Techo global | 2 GB | 4 GB | automático o manual |
+| RAM por dispositivo | 512 MB | 512 + 512 MB | libre |
+| Limitar RAM | Sí | No | libre |
+| Reserva del sistema | 1 GB | 1 GB | libre |
+
+El techo de Básico e Intermedio se recorta a `RAM total − reserva` en equipos pequeños y nunca baja
+del trozo compartido. Básico es el valor por defecto. El engine recomienda un nivel según la RAM
+detectada (~4 GB → Básico, ~8 GB → Intermedio, más de 10 GB → Avanzado), pero solo avisa: no cambia
+nada por detrás. Avanzado no impone valores y usa los ajustes explícitos.
 
 ## Ciclo de vida de la memoria
 

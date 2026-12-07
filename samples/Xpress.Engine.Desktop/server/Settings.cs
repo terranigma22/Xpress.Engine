@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Xpress.Engine.Copy;
+using Preset = Xpress.Engine.Copy.MemoryPreset;
 
 namespace Xpress.Engine.Server;
 
@@ -39,14 +40,6 @@ public sealed class Settings
     /// <summary>Cómo reparte la memoria el lector compartido: acotada (Copier) o con adelantamiento.</summary>
     public static readonly string[] MemoryModes = ["bounded", "throughput"];
 
-    /// <summary>Nivel de los ajustes de memoria: Básico aplica un preset; Avanzado deja tocarlo todo.</summary>
-    public static readonly string[] MemoryPresets = ["basic", "advanced"];
-
-    // Valores del preset Básico, en un solo sitio.
-    public const int BasicProcessRamMb = 512;
-    public const int BasicExtraRamMb = 0;
-    public const int BasicFreeRamGb = 1;
-
     private readonly Lock _sync = new();
 
     // Por defecto, como el Copier: discos con Estructura, memorias con Carpetas, celulares con Carpeta personalizada.
@@ -75,18 +68,36 @@ public sealed class Settings
     // `Bounded` (Copier) por defecto; `Throughput` deja adelantar a los rápidos.
     public int SharedRamMb { get; set; } = 0;
     public string MemoryMode { get; set; } = "bounded";
-    // «Básico» es un preset real, no solo una vista: con este nivel mandan los valores de fábrica.
+    // El nivel lo define el engine (MemoryPresets); aquí solo se guarda su nombre. Básico es el
+    // valor por defecto y, como Intermedio, fuerza sus valores: no puede quedar nada oculto distinto.
     public string MemoryPreset { get; set; } = "basic";
 
-    /// <summary>Deja los ajustes de memoria en el preset Básico.</summary>
-    private void ApplyBasicMemory()
+    /// <summary>RAM del equipo que usa el engine para resolver los presets.</summary>
+    private static long MachineRam()
     {
-        MemoryMode = "bounded";
-        SharedRamMb = 0;
-        ProcessRamMb = BasicProcessRamMb;
-        ExtraRamMb = BasicExtraRamMb;
-        FreeRamGb = BasicFreeRamGb;
-        LimitRam = false;
+        var total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        return total > 0 ? total : 4L * 1024 * 1024 * 1024;
+    }
+
+    /// <summary>
+    /// Deja los ajustes en un preset. Básico e Intermedio aplican los valores que da el engine para
+    /// este equipo; Avanzado no cambia nada y deja mandar a los valores finos.
+    /// </summary>
+    private bool ApplyPreset(Preset preset)
+    {
+        var before = (MemoryPreset, SharedRamMb, MemoryMode, ProcessRamMb, ExtraRamMb, FreeRamGb, LimitRam);
+        MemoryPreset = MemoryPresets.Name(preset);
+        var profile = MemoryPresets.For(preset, MachineRam());
+        if (profile is not null)
+        {
+            SharedRamMb = (int)(profile.SharedRam / (1024 * 1024));
+            MemoryMode = profile.Mode == Xpress.Engine.Copy.MemoryMode.Bounded ? "bounded" : "throughput";
+            ProcessRamMb = (int)(profile.ProcessRam / (1024 * 1024));
+            ExtraRamMb = (int)(profile.ExtraRam / (1024 * 1024));
+            FreeRamGb = (int)(profile.KeepFreeRam / (1024 * 1024 * 1024));
+            LimitRam = profile.LimitRam;
+        }
+        return before != (MemoryPreset, SharedRamMb, MemoryMode, ProcessRamMb, ExtraRamMb, FreeRamGb, LimitRam);
     }
 
     /// <summary>Modo de memoria del motor a partir del ajuste guardado. Desconocido ⇒ Bounded.</summary>
@@ -254,19 +265,11 @@ public sealed class Settings
                 var loaded = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings();
                 // La carpeta por defecto era «Xpress_Suite»: quien la tenía sin cambiar pasa a la nueva.
                 if (loaded.CustomFolder == "Xpress_Suite") loaded.CustomFolder = "Xpress_Copy";
-                // «Básico» es un preset: el fichero no puede quedar con valores finos distintos.
-                if (!MemoryPresets.Contains(loaded.MemoryPreset)) loaded.MemoryPreset = "basic";
-                if (loaded.MemoryPreset == "basic")
-                {
-                    var changed = loaded.LimitRam
-                        || loaded.ProcessRamMb != BasicProcessRamMb
-                        || loaded.ExtraRamMb != BasicExtraRamMb
-                        || loaded.FreeRamGb != BasicFreeRamGb
-                        || loaded.SharedRamMb != 0
-                        || loaded.MemoryMode != "bounded";
-                    loaded.ApplyBasicMemory();
-                    if (changed) loaded.Save();
-                }
+                // El nivel lo define el engine: un nombre roto cae en Básico y el preset manda.
+                if (!MemoryPresets.TryParse(loaded.MemoryPreset, out _))
+                    loaded.MemoryPreset = MemoryPresets.Name(Preset.Basic);
+                if (loaded.ApplyPreset(MemoryPresets.Parse(loaded.MemoryPreset)))
+                    loaded.Save();
                 return loaded;
             }
         }
@@ -292,15 +295,70 @@ public sealed class Settings
         }
     }
 
-    public object View()
+    public object View(CopyEngine? engine = null)
     {
         lock (_sync)
             return new
             {
                 DiskStructure, MemoryStructure, CellStructure, CustomFolder, AddDateToCustomFolder, CustomFolderToday = CustomFolderName(),
                 UnbufferedInternal, UnbufferedNetwork, UnbufferedExternal, UnbufferedMemory, LimitRam, ProcessRamMb, ExtraRamMb, FreeRamGb,
-                SharedRamMb, MemoryMode, MemoryPreset, IndexDisk, IndexMemory, IndexCell,
+                SharedRamMb, MemoryMode, MemoryPreset,
+                // Los tres niveles y su reparto para este equipo los da el engine, no el cliente.
+                memory = MemoryCatalog(engine),
+                IndexDisk, IndexMemory, IndexCell,
             };
+    }
+
+    /// <summary>
+    /// Catálogo de niveles que el engine resuelve para este equipo. El cliente solo pinta lo que
+    /// llega aquí; no repite techos ni topes. <paramref name="engine"/> sirve para avisar de que el
+    /// techo guardado aún no está aplicado porque cambia al reiniciar.
+    /// </summary>
+    private object MemoryCatalog(CopyEngine? engine)
+    {
+        var total = MachineRam();
+        var current = MemoryPresets.Parse(MemoryPreset);
+        var currentProfile = current == Preset.Advanced
+            ? new MemoryProfile(current, ToMemoryMode(MemoryMode), SharedRamBytes(),
+                ProcessRamMb * 1024L * 1024, ExtraRamMb * 1024L * 1024, FreeRamGb * 1024L * 1024 * 1024, LimitRam)
+            : MemoryPresets.For(current, total)!;
+
+        return new
+        {
+            preset = MemoryPresets.Name(current),
+            recommended = MemoryPresets.Name(MemoryPresets.Recommend(total)),
+            systemRamTotal = total,
+            restartRequired = engine is not null && engine.SharedRam != currentProfile.SharedRam,
+            presets = MemoryPresets.All.Select(preset =>
+            {
+                var profile = MemoryPresets.For(preset, total);
+                return new
+                {
+                    id = MemoryPresets.Name(preset),
+                    label = MemoryPresets.Label(preset),
+                    targetPcRamGb = preset switch
+                    {
+                        Preset.Basic => MemoryPresets.BasicPcRamGb,
+                        Preset.Balanced => MemoryPresets.BalancedPcRamGb,
+                        _ => 0,
+                    },
+                    nominalSharedRamMb = preset switch
+                    {
+                        Preset.Basic => (int)(MemoryPresets.BasicSharedRam / (1024 * 1024)),
+                        Preset.Balanced => (int)(MemoryPresets.BalancedSharedRam / (1024 * 1024)),
+                        _ => 0,
+                    },
+                    // Avanzado no impone valores: el cliente enseña los actuales y deja editarlos.
+                    mode = profile is null ? null
+                        : profile.Mode == Xpress.Engine.Copy.MemoryMode.Bounded ? "bounded" : "throughput",
+                    sharedRamMb = profile is null ? (int?)null : (int)(profile.SharedRam / (1024 * 1024)),
+                    processRamMb = profile is null ? (int?)null : (int)(profile.ProcessRam / (1024 * 1024)),
+                    extraRamMb = profile is null ? (int?)null : (int)(profile.ExtraRam / (1024 * 1024)),
+                    freeRamGb = profile is null ? (int?)null : (int)(profile.KeepFreeRam / (1024 * 1024 * 1024)),
+                    limitRam = profile?.LimitRam,
+                };
+            }).ToList(),
+        };
     }
 
     /// <summary>Lleva al engine las opciones de memoria que se pueden cambiar en caliente.</summary>
@@ -308,11 +366,12 @@ public sealed class Settings
     {
         lock (_sync)
         {
-            engine.LimitRam = LimitRam;
-            engine.ProcessRam = ProcessRamMb * 1024L * 1024;
-            engine.ExtraRam = ExtraRamMb * 1024L * 1024;
-            engine.KeepFreeRam = FreeRamGb * 1024L * 1024 * 1024;
-            engine.MemoryMode = ToMemoryMode(MemoryMode);
+            var preset = MemoryPresets.Parse(MemoryPreset);
+            var profile = preset == Preset.Advanced
+                ? new MemoryProfile(preset, ToMemoryMode(MemoryMode), SharedRamBytes(),
+                    ProcessRamMb * 1024L * 1024, ExtraRamMb * 1024L * 1024, FreeRamGb * 1024L * 1024 * 1024, LimitRam)
+                : MemoryPresets.For(preset, MachineRam())!;
+            engine.ApplyMemory(profile);
         }
     }
 
@@ -325,7 +384,7 @@ public sealed class Settings
             if (mode is not null && !IndexModes.Contains(mode)) return $"Modo de indexado desconocido: {mode}";
         if (r.MemoryMode is not null && !MemoryModes.Contains(r.MemoryMode))
             return $"Modo de memoria desconocido: {r.MemoryMode}";
-        if (r.MemoryPreset is not null && !MemoryPresets.Contains(r.MemoryPreset))
+        if (r.MemoryPreset is not null && !MemoryPresets.TryParse(r.MemoryPreset, out _))
             return $"Nivel de memoria desconocido: {r.MemoryPreset}";
         if (r.CustomFolder is { } custom)
         {
@@ -354,8 +413,8 @@ public sealed class Settings
             if (r.IndexDisk is not null) IndexDisk = NormalizeIndex(r.IndexDisk);
             if (r.IndexMemory is not null) IndexMemory = NormalizeIndex(r.IndexMemory);
             if (r.IndexCell is not null) IndexCell = NormalizeIndex(r.IndexCell);
-            // El preset manda: en Básico no puede quedar ningún valor fino distinto.
-            if (MemoryPreset == "basic") ApplyBasicMemory();
+            // El preset manda: Básico e Intermedio aplican lo que resuelve el engine para este equipo.
+            ApplyPreset(MemoryPresets.Parse(MemoryPreset));
             Save();
         }
         return null;

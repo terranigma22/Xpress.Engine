@@ -42,6 +42,16 @@ public sealed record EngineOptions
     public long? SharedRam { get; init; }
 
     /// <summary>
+    /// Nivel de memoria con el que se crea el engine. <see cref="MemoryPreset.Basic"/> e
+    /// <see cref="MemoryPreset.Balanced"/> mandan sobre <see cref="SharedRam"/>,
+    /// <see cref="MemoryMode"/>, <see cref="ProcessRam"/>, <see cref="ExtraRam"/>,
+    /// <see cref="KeepFreeRam"/> y <see cref="LimitRam"/>: el engine los resuelve para la RAM del
+    /// equipo. <see cref="MemoryPreset.Advanced"/> (por defecto) usa los valores explícitos de esta
+    /// clase, como siempre.
+    /// </summary>
+    public MemoryPreset Preset { get; init; } = MemoryPreset.Advanced;
+
+    /// <summary>
     /// Qué hace el lector con un destino lento a mitad de fichero (<see cref="MemoryMode"/>). Por
     /// defecto <see cref="MemoryMode.Bounded"/>, como el Copier: cola acotada y RAM predecible.
     /// Con <see cref="MemoryMode.Throughput"/> los destinos rápidos se adelantan y la RAM puede

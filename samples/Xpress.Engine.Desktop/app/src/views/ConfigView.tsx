@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatBytes, type AppSettings, type IndexDepthMode, type Snapshot, type StructureMode } from '../api';
+import { formatBytes, type AppSettings, type IndexDepthMode, type MemoryPreset, type Snapshot, type StructureMode } from '../api';
 import { Confirm } from '../Confirm';
 import { Icon, type IconName } from '../icons';
 import { structureCategories, structureOf, structures } from '../model';
@@ -145,15 +145,9 @@ const memoryModes: { mode: MemoryMode; label: string; hint: string }[] = [
   { mode: 'throughput', label: 'Con adelantamiento', hint: 'La cola no tiene tope: los dispositivos rápidos se adelantan a los lentos, hasta el techo de toda la copia' },
 ];
 
-/** Valores del preset Básico; el servidor los fuerza igualmente. */
-const basicMemory: Pick<AppSettings, 'memoryMode' | 'sharedRamMb' | 'processRamMb' | 'extraRamMb' | 'freeRamGb' | 'limitRam'> = {
-  memoryMode: 'bounded',
-  sharedRamMb: 0,
-  processRamMb: 512,
-  extraRamMb: 0,
-  freeRamGb: 1,
-  limitRam: false,
-};
+/** Etiqueta corta del reparto. */
+const memoryModeLabel = (mode: 'bounded' | 'throughput' | null | undefined) =>
+  mode === 'throughput' ? 'Con adelantamiento' : 'Acotada';
 
 function RamRow({ row, settings, onSave }: {
   row: RamRowDef;
@@ -179,8 +173,9 @@ function RamTab({ settings, onSave, snapshot }: {
   onSave: (change: Partial<AppSettings>) => void;
   snapshot?: Snapshot;
 }) {
+  const memory = settings.memory;
   const advanced = settings.memoryPreset === 'advanced';
-  const [askBasic, setAskBasic] = useState(false);
+  const [pendingPreset, setPendingPreset] = useState<MemoryPreset>();
   const bounded = settings.memoryMode === 'bounded';
   const mode = memoryModes.find(m => m.mode === settings.memoryMode) ?? memoryModes[0];
   // El techo manual puede llegar a la RAM del equipo: nada de un tope fijo de 4 GB.
@@ -209,29 +204,55 @@ function RamTab({ settings, onSave, snapshot }: {
     ? settings.sharedRamMb * MB
     : Math.max(7 * MB, (snapshot?.systemRamTotal ?? 0) - settings.freeRamGb * GB);
   const ceilingPending = !!snapshot && Math.abs(expectedCeiling - snapshot.sharedRamCapacity) > MB;
+  const restartPending = (memory?.restartRequired ?? false) || ceilingPending;
 
-  const chooseBasic = () => {
-    const differs = settings.memoryMode !== basicMemory.memoryMode
-      || settings.sharedRamMb !== basicMemory.sharedRamMb
-      || settings.processRamMb !== basicMemory.processRamMb
-      || settings.extraRamMb !== basicMemory.extraRamMb
-      || settings.freeRamGb !== basicMemory.freeRamGb
-      || settings.limitRam !== basicMemory.limitRam;
-    if (differs && !window.confirm('Básico aplica los valores recomendados y descarta los ajustes actuales de memoria. ¿Continuar?')) return;
-    onSave({ memoryPreset: 'basic', ...basicMemory });
+  const choices: { id: MemoryPreset; label: string }[] = memory?.presets ?? [
+    { id: 'basic', label: 'Básico' },
+    { id: 'balanced', label: 'Intermedio' },
+    { id: 'advanced', label: 'Avanzado' },
+  ];
+  const preset = memory?.presets.find(p => p.id === settings.memoryPreset);
+  const recommended = memory?.presets.find(p => p.id === memory?.recommended);
+
+  // El nivel lo aplica el engine. Si venimos de Avanzado y hay valores propios, se avisa antes
+  // de descartarlos; entre niveles el cambio es la propia elección del usuario.
+  const choosePreset = (id: MemoryPreset) => {
+    if (id === settings.memoryPreset) return;
+    const target = memory?.presets.find(p => p.id === id);
+    if (settings.memoryPreset === 'advanced' && target && target.sharedRamMb != null) {
+      const differs = settings.memoryMode !== target.mode
+        || settings.sharedRamMb !== target.sharedRamMb
+        || settings.processRamMb !== target.processRamMb
+        || settings.extraRamMb !== target.extraRamMb
+        || settings.freeRamGb !== target.freeRamGb
+        || settings.limitRam !== target.limitRam;
+      if (differs) { setPendingPreset(id); return; }
+    }
+    onSave({ memoryPreset: id });
   };
-  const chooseAdvanced = () => onSave({ memoryPreset: 'advanced' });
+  const pending = pendingPreset ? memory?.presets.find(p => p.id === pendingPreset) : undefined;
 
-  const ceiling = settings.sharedRamMb === 0 ? autoLabel : formatBytes(settings.sharedRamMb * MB);
-  const perDevice = `${formatBytes(settings.processRamMb * MB)}${settings.extraRamMb > 0 ? ` + ${formatBytes(settings.extraRamMb * MB)} extra` : ', sin extra'}`;
+  const ceiling = preset?.sharedRamMb
+    ? formatBytes(preset.sharedRamMb * MB)
+    : settings.sharedRamMb === 0 ? autoLabel : formatBytes(settings.sharedRamMb * MB);
+  const perDevice = preset?.processRamMb != null
+    ? `${formatBytes(preset.processRamMb * MB)}${preset.extraRamMb ? ` + ${formatBytes(preset.extraRamMb * MB)} extra` : ', sin extra'}`
+    : `${formatBytes(settings.processRamMb * MB)}${settings.extraRamMb > 0 ? ` + ${formatBytes(settings.extraRamMb * MB)} extra` : ', sin extra'}`;
+  const reserve = preset?.freeRamGb != null ? formatBytes(preset.freeRamGb * GB) : formatBytes(settings.freeRamGb * GB);
+  const trimmed = !!preset && preset.nominalSharedRamMb > 0
+    && preset.sharedRamMb != null && preset.sharedRamMb < preset.nominalSharedRamMb;
 
   return (
     <div className="page wide" role="tabpanel">
       <div className="ramhead">
         <h2>Memoria</h2>
         <div className="segmini" role="group" aria-label="Nivel de ajustes de memoria">
-          <button type="button" className={advanced ? 'chip' : 'chip on'} aria-pressed={!advanced} onClick={chooseBasic}>Básico</button>
-          <button type="button" className={advanced ? 'chip on' : 'chip'} aria-pressed={advanced} onClick={chooseAdvanced}>Avanzado</button>
+          {choices.map(p => (
+            <button key={p.id} type="button"
+              className={settings.memoryPreset === p.id ? 'chip on' : 'chip'}
+              aria-pressed={settings.memoryPreset === p.id}
+              onClick={() => choosePreset(p.id)}>{p.label}</button>
+          ))}
         </div>
       </div>
       {snapshot && (
@@ -242,8 +263,14 @@ function RamTab({ settings, onSave, snapshot }: {
           {snapshot.process?.workingSet ? <> · proceso: {formatBytes(snapshot.process.workingSet)}</> : null}
         </p>
       )}
-      {ceilingPending && (
-        <p className="mute note">El techo guardado cambia al reiniciar: ahora sigue en {formatBytes(snapshot!.sharedRamCapacity)}.</p>
+      {restartPending && snapshot && (
+        <p className="mute note">El techo guardado cambia al reiniciar: ahora sigue en {formatBytes(snapshot.sharedRamCapacity)}.</p>
+      )}
+      {recommended && memory && recommended.id !== settings.memoryPreset && (
+        <p className="mute note">
+          Este equipo tiene {formatBytes(memory.systemRamTotal)} de RAM: se recomienda <b>{recommended.label}</b>
+          {recommended.targetPcRamGb > 0 ? ` (para PCs de ~${recommended.targetPcRamGb} GB)` : ''}.
+        </p>
       )}
 
       {advanced ? (
@@ -281,20 +308,32 @@ function RamTab({ settings, onSave, snapshot }: {
             <RamRow row={sharedRow} settings={settings} onSave={onSave} />
             <RamRow row={freeRamRow} settings={settings} onSave={onSave} />
           </div>
-          <p className="mute note">El techo total se aplica al reiniciar; los topes por dispositivo, al momento. Al volver a Básico se aplican los valores recomendados.</p>
+          <p className="mute note">El techo total se aplica al reiniciar; los topes por dispositivo, al momento. Al volver a un nivel se aplican sus valores.</p>
         </>
       ) : (
         <>
-          <h2 className="sp">Valores recomendados</h2>
+          <h2 className="sp">{preset ? `${preset.label} · valores del nivel` : 'Valores del nivel'}</h2>
           <div className="presetbox">
-            <span>Modo</span><b>{settings.memoryMode === 'bounded' ? 'Acotada' : 'Con adelantamiento'}</b>
+            <span>Pensado para</span><b>{preset?.targetPcRamGb ? `PCs de ~${preset.targetPcRamGb} GB` : '—'}</b>
+            <span>Modo</span><b>{memoryModeLabel(preset?.mode ?? settings.memoryMode)}</b>
             <span>Techo</span><b>{ceiling}</b>
             <span>Por dispositivo</span><b>{perDevice}</b>
-            <span>Reserva del sistema</span><b>{formatBytes(settings.freeRamGb * 1024 * MB)}</b>
-            <span>Limitar RAM</span><b>{settings.limitRam ? 'Sí' : 'No'}</b>
+            <span>Reserva del sistema</span><b>{reserve}</b>
+            <span>Limitar RAM</span><b>{(preset?.limitRam ?? settings.limitRam) ? 'Sí' : 'No'}</b>
           </div>
-          <p className="mute note">Básico aplica estos valores. Para cambiar el modo o cualquier tope, pasa a Avanzado.</p>
+          {trimmed && <p className="mute note">El techo se recortó a la RAM de este equipo: {ceiling}.</p>}
+          <p className="mute note">Este nivel lo aplica el engine. Para cambiar el modo o cualquier tope, pasa a Avanzado.</p>
         </>
+      )}
+
+      {pending && pendingPreset && (
+        <Confirm
+          text={`Se aplica ${pending.label}`}
+          detail="Se descartan los ajustes actuales de memoria y se usan los valores del nivel."
+          yes="Aplicar"
+          onYes={() => { const id = pendingPreset; setPendingPreset(undefined); onSave({ memoryPreset: id }); }}
+          onNo={() => setPendingPreset(undefined)}
+        />
       )}
     </div>
   );

@@ -53,7 +53,9 @@ builder.Services.AddSingleton(sp =>
     {
         JournalPath = sessions.JournalPath,
         HistoryDir = historyDir,
-        // El presupuesto total se fija al crear el engine: cambiarlo requiere reiniciar.
+        // El nivel de memoria lo resuelve el engine para la RAM del equipo; Avanzado usa los
+        // valores explícitos. El techo se fija al crear el engine: cambiarlo requiere reiniciar.
+        Preset = MemoryPresets.Parse(settings.MemoryPreset),
         SharedRam = settings.SharedRamBytes(),
         MemoryMode = Settings.ToMemoryMode(settings.MemoryMode),
     });
@@ -242,7 +244,7 @@ app.MapPost("/api/targets", (AddTargetRequest request) =>
     return Results.Ok(new { id = target.Id });
 });
 
-app.MapGet("/api/settings", () => settings.View());
+app.MapGet("/api/settings", () => settings.View(engine));
 // Cambia solo lo que venga; se guarda en disco al momento.
 app.MapPost("/api/settings", (SettingsRequest request) =>
 {
@@ -250,7 +252,7 @@ app.MapPost("/api/settings", (SettingsRequest request) =>
     settings.ApplyTo(engine);
     ApplyIndexDepths();
     devicesAt = DateTime.MinValue;   // que la próxima lectura de dispositivos ya vea la profundidad nueva
-    return error is null ? Results.Ok(settings.View()) : Results.BadRequest(new { error });
+    return error is null ? Results.Ok(settings.View(engine)) : Results.BadRequest(new { error });
 });
 
 app.MapPost("/api/targets/{id:int}/{action}", (int id, string action, PriorityRequest? body) =>
@@ -748,6 +750,8 @@ app.MapGet("/api/snapshot", () =>
         // Techo automático (RAM del sistema − reserva) o fijado a mano.
         sharedRamAuto = settings.SharedRamMb == 0,
         memoryMode = engine.MemoryMode == MemoryMode.Bounded ? "bounded" : "throughput",
+        // El nivel con el que está corriendo el engine (puede pedir reinicio si el ajuste cambió).
+        memoryPreset = MemoryPresets.Name(engine.Preset),
         process = new
         {
             workingSet = memory.WorkingSet,
