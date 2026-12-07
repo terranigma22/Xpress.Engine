@@ -28,7 +28,7 @@ pueden romper. Si vas a tocar contadores, borrados o el explorador, empieza por 
 | La foto para la interfaz | `Telemetry/Snapshot.cs`, `Telemetry/CopyEngine.Snapshot.cs` |
 | Salud de los servicios de fondo | `Health/HealthMonitor.cs` |
 | Piezas que el cliente puede cambiar | `Abstractions/EngineServices.cs` |
-| Textos (inglés y español) y códigos de razón | `Resources/Texts.cs`, `Resources/Strings*.resx`, `Events/ReasonCode.cs` |
+| Textos (inglés y español) y sus códigos | `Resources/Texts.cs`, `Resources/Strings*.resx`, `Events/ReasonCode.cs`, `Events/MessageCode.cs`, `Events/EngineErrors.cs` |
 
 ## Mapa de carpetas
 
@@ -45,7 +45,7 @@ al mover un fichero.
 | `Delivery/` | `TargetDeliveries`: lo que hay en cada dispositivo |
 | `Devices/` | Reconexión, marca de sesión, `TargetMarker` |
 | `Diagnostics/` | Contadores de solo lectura para tests |
-| `Events/` | Eventos públicos, `ReasonCode` y `EventHub` |
+| `Events/` | Eventos públicos, `ReasonCode`, `MessageCode`, `EngineErrors` y `EventHub` |
 | `Explorer/` | `ExplorerService`, `DeviceIndex`, `FolderWatch`, reglas de rutas |
 | `Health/` | `HealthMonitor`, `BackgroundWork` |
 | `History/` | Historial del día y su sumidero |
@@ -54,7 +54,7 @@ al mover un fichero.
 | `Memory/` | `MemoryManager`, presupuestos, pool de bloques |
 | `Planning/` | Planificar, sincronizar, quitar tirando, estructura |
 | `Reading/` | Lectores compartido y aislado, registro de lectores, volúmenes |
-| `Resources/` | `Strings.resx` (inglés, neutro) y `Strings.es.resx`; `Texts`, que los sirve en el idioma de `EngineOptions.Culture` y se pasa por constructor; `ReasonIOException`, un error de E/S con su `ReasonCode` |
+| `Resources/` | `Strings.resx` (inglés, neutro) y `Strings.es.resx`; `Texts`, que los sirve por código en el idioma de `CopyEngine.Culture` (cambiable en caliente: una sola instancia por engine, pasada por constructor) y crea las excepciones con su código en `Exception.Data`; `ReasonIOException`, un error de E/S con su `ReasonCode`. Ningún texto se escribe en el código: lo comprueba `LocalizationTests` |
 | `Targets/` | `Target`, `TargetWork`, identidad del dispositivo |
 | `Telemetry/` | `TelemetryService`, velocidad, foto |
 | `Writing/` | `FileWriter`, escritura sin caché, volcado |
