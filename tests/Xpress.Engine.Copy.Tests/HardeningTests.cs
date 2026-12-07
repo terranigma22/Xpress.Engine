@@ -291,9 +291,8 @@ public sealed class HardeningTests
             src.File($"volB/b{i}.bin", 700_000, seed: 10 + i);
         }
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(path => path.Contains("volA", StringComparison.Ordinal) ? "A" : "B") });
         // Simula dos discos: lo que está bajo "volA" es un volumen y lo demás otro.
-        engine.VolumeOf = path => path.Contains("volA", StringComparison.Ordinal) ? "A" : "B";
         var target = engine.AddTarget(dst.Path);
 
         var jobs = new[]

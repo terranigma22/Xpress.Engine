@@ -81,11 +81,8 @@ public sealed class Target
     /// <summary>False mientras el dispositivo está desconectado: su trabajo espera, sin gastar reintentos.</summary>
     public bool IsConnected => _connected;
 
-    /// <summary>Solo para tests: simula que el dispositivo no está (Windows no deja mover una carpeta con ficheros abiertos).</summary>
-    internal Func<bool>? TestUnplugged { get; set; }
-
     /// <summary>¿Está la raíz del destino? Si no, el dispositivo se desconectó.</summary>
-    internal bool RootExists => TestUnplugged?.Invoke() != true && Directory.Exists(Root);
+    internal bool RootExists => _engine.DeviceProbe.RootExists(this);
 
     /// <summary>
     /// Reengancha a mano un destino desconectado, opcionalmente en otra ruta (para los casos que el
@@ -149,20 +146,7 @@ public sealed class Target
     /// ¿Responde el dispositivo? La raíz existe y se puede leer. Un dispositivo que se acaba de
     /// desconectar puede seguir «existiendo» un momento, pero ya no deja leerla.
     /// </summary>
-    internal bool Responds()
-    {
-        if (!RootExists) return false;
-        try
-        {
-            using var entries = Directory.EnumerateFileSystemEntries(Root).GetEnumerator();
-            entries.MoveNext();
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return e is UnauthorizedAccessException;   // sin permiso para listar, pero está
-        }
-    }
+    internal bool Responds() => _engine.DeviceProbe.Responds(this);
 
     /// <summary>
     /// Ficheros que fallaron hacia este dispositivo: no se pierden. Los de un error no definitivo

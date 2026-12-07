@@ -46,6 +46,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
     {
         Clock = services.Clock;
         Timings = services.Timings;
+        VolumeResolver = services.VolumeResolver;
+        DeviceProbe = services.DeviceProbe;
         _healthSinceUtc = Clock.UtcNow;
         _lastMaintenanceUtc = Clock.UtcNow;
         // Un preset manda: se resuelve para la RAM del equipo y sustituye a los valores sueltos.
@@ -119,6 +121,12 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     /// <summary>Tiempos internos (sondas, mantenimiento, diario).</summary>
     internal EngineTimings Timings { get; }
+
+    /// <summary>A qué volumen pertenece cada ruta de origen.</summary>
+    internal IVolumeResolver VolumeResolver { get; }
+
+    /// <summary>Si el dispositivo de un destino está.</summary>
+    internal IDeviceProbe DeviceProbe { get; }
 
     public EngineOptions Options { get; }
 
@@ -600,8 +608,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
         var job = request.Job;
         var files = new List<SourceFile>();
         var failures = new List<(string Path, string Reason)>();
-        var mounts = VolumeOf is null ? Volumes.Mounts() : [];
-        string VolumeFor(string path) => VolumeOf?.Invoke(path) ?? Volumes.Of(path, mounts);
+        var volumes = VolumeResolver.Snapshot();
+        string VolumeFor(string path) => volumes.VolumeOf(path);
         foreach (var path in request.Paths)
         {
             try { files.AddRange(Planner.Expand([path], VolumeFor)); }
@@ -809,8 +817,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
         var list = paths.ToList();
-        var mounts = VolumeOf is null ? Volumes.Mounts() : [];
-        string VolumeFor(string path) => VolumeOf?.Invoke(path) ?? Volumes.Of(path, mounts);
+        var volumes = VolumeResolver.Snapshot();
+        string VolumeFor(string path) => volumes.VolumeOf(path);
         var files = Planner.Expand(list, VolumeFor);
         return [.. to.Distinct().Select(target =>
         {
@@ -2045,8 +2053,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(session);
         options ??= new CopyOptions();
-        var mounts = VolumeOf is null ? Volumes.Mounts() : [];
-        string VolumeFor(string path) => VolumeOf?.Invoke(path) ?? Volumes.Of(path, mounts);
+        var volumes = VolumeResolver.Snapshot();
+        string VolumeFor(string path) => volumes.VolumeOf(path);
 
         // Dónde está ahora cada dispositivo: su marca lo dice. Puede que el cliente ya lo registrara
         // al arrancar como destino nuevo (vacío), en su ruta de antes o en otra.
@@ -2228,8 +2236,6 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Se llama de forma síncrona justo antes de empezar a copiar un fichero.</summary>
     internal Action<TransferInfo>? TestOnStarted { get; set; }
 
-    /// <summary>Sustituye la detección de volumen (para simular varios discos en un test).</summary>
-    internal Func<string, string>? VolumeOf { get; set; }
 
     internal int ActiveTransferCount { get { lock (Sync) return _transfers.Count; } }
     internal int ActiveDestinationCount { get { lock (Sync) return _activeDestinations.Count; } }

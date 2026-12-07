@@ -72,10 +72,11 @@ public sealed class ProgressAfterFailureTests
         for (var i = 0; i < 6; i++) src.File($"Show/e{i}.bin", 1024 * 1024, seed: i);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var probe = new FakeDeviceProbe();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe });
         var tb = engine.AddTarget(b.Path, isolated ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) } : null);
         var unplugged = new bool[1];
-        tb.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
+        probe.Unplug(tb, () => Volatile.Read(ref unplugged[0]));
         var writes = 0;
         engine.TestBeforeWrite = async (_, _) =>
         {
@@ -155,7 +156,8 @@ public sealed class ProgressAfterFailureTests
         for (var i = 0; i < 6; i++) src.File($"Show/e{i}.bin", 1024 * 1024, seed: i);
         var show = Path.Combine(src.Path, "Show");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var probe = new FakeDeviceProbe();
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe });
         engine.Timings.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
         var tb = engine.AddTarget(b.Path, isolated ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) } : null);
         await engine.Copy([show], [tb]).Completion.WaitAsync(Timeout, Ct);
@@ -163,7 +165,7 @@ public sealed class ProgressAfterFailureTests
         // Se borra todo en el dispositivo y se vuelve a tirar.
         Directory.Delete(Path.Combine(b.Path, "Show"), recursive: true);
         var unplugged = new bool[1];
-        tb.TestUnplugged = () => Volatile.Read(ref unplugged[0]);
+        probe.Unplug(tb, () => Volatile.Read(ref unplugged[0]));
         var writes = 0;
         engine.TestBeforeWrite = async (_, _) =>
         {

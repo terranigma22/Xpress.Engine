@@ -44,8 +44,8 @@ public sealed partial class CopyEngine
 
         if (!Directory.Exists(toFolder)) return Fail("La carpeta del nuevo lector no existe.");
 
-        var mounts = VolumeOf is null ? Volumes.Mounts() : [];
-        string VolumeFor(string path) => VolumeOf?.Invoke(path) ?? Volumes.Of(path, mounts);
+        var volumes = VolumeResolver.Snapshot();
+        string VolumeFor(string path) => volumes.VolumeOf(path);
         var toVolume = VolumeFor(toFolder);
         if (Planner.PathComparer.Equals(toVolume, volume)) return Fail("El nuevo lector está en el mismo disco.");
 
@@ -131,8 +131,7 @@ public sealed partial class CopyEngine
         ReaderHelperResult Fail(string error) => new(false, error, null, 0, 0);
 
         if (!Directory.Exists(folder)) return Fail("La carpeta del ayudante no existe.");
-        var mounts = VolumeOf is null ? Volumes.Mounts() : [];
-        var helperVolume = VolumeOf?.Invoke(folder) ?? Volumes.Of(folder, mounts);
+        var helperVolume = VolumeResolver.Snapshot().VolumeOf(folder);
         if (Planner.PathComparer.Equals(helperVolume, volume)) return Fail("El ayudante está en el mismo disco que el lector.");
         var stats = ReaderStatsFor(volume, null);
         if (stats.Helpers.Any(h => Planner.PathComparer.Equals(h.Volume, helperVolume))) return Fail("Ese disco ya ayuda a este lector.");

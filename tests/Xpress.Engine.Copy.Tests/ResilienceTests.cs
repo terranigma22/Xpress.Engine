@@ -66,14 +66,15 @@ public sealed class ResilienceTests
     public async Task A_hung_device_probe_does_not_stop_the_reconnect_loop()
     {
         using var root = new TempDir("hung");
-        await using var engine = CopyEngine.Create();
+        var probe = new FakeDeviceProbe();
+        await using var engine = CopyEngine.Create(null, new EngineServices { DeviceProbe = probe });
         engine.Timings.ProbeTimeout = TimeSpan.FromMilliseconds(100);
         var target = engine.AddTarget(root.Path);
-        target.TestUnplugged = () =>
+        probe.Unplug(target, () =>
         {
             Thread.Sleep(TimeSpan.FromSeconds(5));
             return false;
-        };
+        });
 
         // Con la sonda bloqueada, el bucle debe seguir latiendo cada segundo.
         await WaitUntilAsync(() => engine.ReconnectTicks >= 3, "la reconexión sigue latiendo");
@@ -83,16 +84,17 @@ public sealed class ResilienceTests
     public async Task A_slow_device_probe_never_disconnects_a_device_that_is_there()
     {
         using var root = new TempDir("slow");
-        await using var engine = CopyEngine.Create();
+        var probe = new FakeDeviceProbe();
+        await using var engine = CopyEngine.Create(null, new EngineServices { DeviceProbe = probe });
         engine.Timings.ProbeTimeout = TimeSpan.FromMilliseconds(100);
         engine.Timings.ProbeBackoff = TimeSpan.FromMilliseconds(100);
         var target = engine.AddTarget(root.Path);
         // Un USB saturado: comprobar la raíz tarda más que el plazo, pero el dispositivo está.
-        target.TestUnplugged = () =>
+        probe.Unplug(target, () =>
         {
             Thread.Sleep(400);
             return false;
-        };
+        });
 
         await WaitUntilAsync(() => engine.ReconnectTicks >= 3, "la reconexión late");
         Assert.True(engine.GetSnapshot().Targets.Single().IsConnected, "una sonda lenta no desconecta");

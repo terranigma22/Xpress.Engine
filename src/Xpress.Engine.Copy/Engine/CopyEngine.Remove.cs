@@ -17,8 +17,8 @@ public sealed partial class CopyEngine
     {
         ArgumentNullException.ThrowIfNull(options);
         var list = paths.ToList();
-        var mounts = VolumeOf is null ? Volumes.Mounts() : [];
-        string VolumeFor(string path) => VolumeOf?.Invoke(path) ?? Volumes.Of(path, mounts);
+        var volumes = VolumeResolver.Snapshot();
+        string VolumeFor(string path) => volumes.VolumeOf(path);
         var files = Planner.Expand(list, VolumeFor);
         return [.. from.Distinct().Select(target => PlanRemovalFor(target, files, options))];
     }

@@ -23,9 +23,8 @@ public sealed class ReaderControlTests
 
     private static CopyEngine NewEngine(TempDir d, TempDir e, TempDir g)
     {
-        var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-        engine.VolumeOf = p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path
-            : p.StartsWith(e.Path, StringComparison.Ordinal) ? e.Path : g.Path;
+        var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path
+            : p.StartsWith(e.Path, StringComparison.Ordinal) ? e.Path : g.Path) });
         return engine;
     }
 

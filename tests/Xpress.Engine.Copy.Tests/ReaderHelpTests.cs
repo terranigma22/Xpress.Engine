@@ -36,8 +36,7 @@ public sealed class ReaderHelpTests
         var dst = new[] { new TempDir("a"), new TempDir("b"), new TempDir("c") };
         try
         {
-            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-            engine.VolumeOf = p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path;
+            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
             engine.TestOnRead = _ => Thread.Sleep(60);   // disco lento al abrir cada fichero
             Assert.Equal(3, engine.SetReaderParallel(d.Path, 3));
 
@@ -59,8 +58,7 @@ public sealed class ReaderHelpTests
         using var _g = g;
         using var dst = new TempDir("dst");
 
-        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-        engine.VolumeOf = p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path;
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
         engine.TestOnRead = _ => Thread.Sleep(30);
         // De 1 a 5 trabajadores.
         Assert.Equal(5, engine.SetReaderParallel(d.Path, 9));
@@ -82,8 +80,7 @@ public sealed class ReaderHelpTests
         var dst = new[] { new TempDir("a"), new TempDir("b"), new TempDir("c") };
         try
         {
-            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-            engine.VolumeOf = p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path;
+            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
             // D es lento; G, no.
             engine.TestOnRead = p => { if (p.StartsWith(d.Path, StringComparison.Ordinal)) Thread.Sleep(80); };
 
@@ -120,8 +117,7 @@ public sealed class ReaderHelpTests
         var dst = new[] { new TempDir("a"), new TempDir("b"), new TempDir("c") };
         try
         {
-            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
-            engine.VolumeOf = p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path;
+            await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { VolumeResolver = new FakeVolumes(p => p.StartsWith(d.Path, StringComparison.Ordinal) ? d.Path : g.Path) });
             engine.TestOnRead = p => { if (p.StartsWith(d.Path, StringComparison.Ordinal)) Thread.Sleep(40); };
 
             engine.Pause();
