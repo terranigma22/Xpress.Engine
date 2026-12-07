@@ -91,13 +91,46 @@ internal sealed partial class DeviceIndex
         if (name.StartsWith('.') || name.EndsWith(FileWriter.PartialExtension, StringComparison.OrdinalIgnoreCase)
             || Planner.PathComparer.Equals(name, SessionMarker.FileName)) return;
         var path = Path.Combine(rel, name);
+        // Primero si se está copiando y después si ya se entregó: el engine marca la copia como
+        // terminada y apunta su entrega aquí en el mismo paso (bajo su candado). En este orden, una
+        // copia que termina entre las dos preguntas sale en la segunda; al revés, se colaba como
+        // cambio de fuera y la carpeta se releía sin motivo.
+        if (_ownLive(Full(path))) return;   // se está copiando: llegará como entrega
         lock (_sync)
         {
             if (_ownWrites.TryGetValue(path, out var at) && _clock.UtcNow - at < OwnWriteWindow) return;
         }
-        if (_ownLive(Full(path))) return;   // se está copiando: llegará como entrega
+        // El sistema puede avisar tarde o dos veces (en macOS, hasta de lo escrito justo antes de
+        // empezar a vigilar). Si lo que hay en el disco es lo que ya se sabe, no hay nada que releer.
+        if (Unchanged(rel, name)) return;
         MarkStale(rel);
         Enqueue(rel, Priority.Revalidate);
+    }
+
+    /// <summary>
+    /// Lo avisado sigue igual que en la memoria: existe, y si es un fichero, con el mismo tamaño y
+    /// fecha. Mira solo esa entrada (no relee la carpeta). Ante la duda, no es igual.
+    /// </summary>
+    private bool Unchanged(string rel, string name)
+    {
+        DiskEntry? known;
+        lock (_sync)
+        {
+            if (!_folders.TryGetValue(rel, out var f) || f.Stale) return false;
+            known = f.Entries.FirstOrDefault(e => Planner.PathComparer.Equals(e.Name, name));
+        }
+        if (known is null) return false;
+        try
+        {
+            var full = Full(Path.Combine(rel, name));
+            if (known.IsFolder) return Directory.Exists(full);
+            var info = new FileInfo(full);
+            return info.Exists && info.Length == known.Length && info.LastWriteTimeUtc == known.LastWriteUtc;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Bajo el candado: anota lo escrito por el engine y olvida lo viejo.</summary>

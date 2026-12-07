@@ -550,6 +550,28 @@ public sealed class ExplorerTests
     }
 
     [Fact]
+    public async Task A_late_notice_about_an_unchanged_file_does_not_reread_the_folder()
+    {
+        using var dst = new TempDir("dst");
+        dst.File("Show/a.bin", 1_000, seed: 1);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        target.Browse("Show");
+        var index = engine.Explorer.IndexOf(target)!;
+
+        // Aviso del sistema sobre un fichero que sigue igual (tarde o repetido): nada que releer.
+        index.OutsideChange("Show", "a.bin");
+        Assert.True(target.Browse("Show").FromCache);
+
+        // Si de verdad cambió (otro tamaño), la próxima visita lee el disco.
+        File.WriteAllText(Path.Combine(dst.Path, "Show", "a.bin"), "distinto");
+        index.OutsideChange("Show", "a.bin");
+        var listing = target.Browse("Show");
+        Assert.False(listing.FromCache);
+        Assert.Equal(8, Assert.Single(listing.Entries).Length);
+    }
+
+    [Fact]
     public async Task Without_the_explorer_cache_every_browse_reads_the_disk()
     {
         using var dst = new TempDir("dst");
