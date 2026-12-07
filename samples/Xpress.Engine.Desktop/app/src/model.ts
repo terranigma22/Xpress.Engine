@@ -165,9 +165,9 @@ export const structureOf = (m: StructureMode) => structures.find(s => s.mode ===
 
 /** Categorías de estructura, como el Copier: cada una con su modo. */
 export const structureCategories = [
-  { key: 'diskStructure', icon: 'disk', label: 'Discos y red' },
-  { key: 'memoryStructure', icon: 'usb', label: 'Memorias' },
-  { key: 'cellStructure', icon: 'phone', label: 'Celulares' },
+  { key: 'diskStructure', explorerKey: 'explorerStructureDisk', icon: 'disk', label: 'Discos y red' },
+  { key: 'memoryStructure', explorerKey: 'explorerStructureMemory', icon: 'usb', label: 'Memorias' },
+  { key: 'cellStructure', explorerKey: 'explorerStructureCell', icon: 'phone', label: 'Celulares' },
 ] as const;
 export type StructureKey = typeof structureCategories[number]['key'];
 

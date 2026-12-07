@@ -88,7 +88,22 @@ function StructureTab({ settings, onSave }: { settings: AppSettings; onSave: (ch
             onClick={e => { e.preventDefault(); onSave({ addDateToCustomFolder: !settings.addDateToCustomFolder }); }} />
         </label>
       </div>
-      <p className="mute note">«Solo ficheros» en una tirada: el botón del documento en la barra de abajo, o Alt pulsada al soltar. Con Carpeta personalizada, los ficheros quedan sueltos dentro de esa carpeta.</p>
+      <h2>Al soltar en el explorador</h2>
+      <p className="mute">Por defecto, como un explorador: un fichero queda suelto y una carpeta, con lo suyo, en la carpeta abierta. Actívalo para usar la estructura de la categoría dentro de esa carpeta.</p>
+      <div className="devlist">
+        {structureCategories.map(c => (
+          <label className="dev" key={c.explorerKey}>
+            <Icon name={c.icon} size={16} />
+            <div className="dinfo">
+              <span>{c.label}</span>
+              <small>{settings[c.explorerKey] ? `Con su estructura: ${structureOf(settings[c.key]).label}` : 'Como un explorador'}</small>
+            </div>
+            <button className="switch" role="switch" aria-checked={settings[c.explorerKey]} aria-label={`Usar la estructura en el explorador: ${c.label}`}
+              onClick={e => { e.preventDefault(); onSave({ [c.explorerKey]: !settings[c.explorerKey] }); }} />
+          </label>
+        ))}
+      </div>
+      <p className="mute note">«Solo ficheros» en una tirada: el botón del documento en la barra de arriba de Destinos, junto a la búsqueda, o Alt pulsada al soltar. Con Carpeta personalizada, los ficheros quedan sueltos dentro de esa carpeta.</p>
     </div>
   );
 }

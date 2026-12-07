@@ -300,7 +300,8 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
     const mod = ev.metaKey || ev.ctrlKey;
     if ((key === 'Delete' || (ev.metaKey && key === 'Backspace')) && chosen.length && canDelete) { ev.preventDefault(); setAskDelete(true); }
     else if (key === 'Backspace' && !mod) { ev.preventDefault(); up(); }
-    else if (key === 'Escape') { if (selection.length) setSelection([]); else if (searchOpen || query) closeSearch(); }
+    // Escape: quita la selección; si no hay, cierra la búsqueda; si tampoco, sale del explorador.
+    else if (key === 'Escape') { if (selection.length) setSelection([]); else if (menu) setMenu(null); else if (searchOpen || query) closeSearch(); else onBack(); }
     else if (mod && key.toLowerCase() === 'f') { ev.preventDefault(); setSearchOpen(true); }
     else if (mod && key.toLowerCase() === 'r' && inSearch && chosen.length === 1) { ev.preventDefault(); showInFolder(chosen[0]); }
     else if (key === 'Enter' && chosen.length === 1) open(chosen[0]);

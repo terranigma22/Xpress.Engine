@@ -42,6 +42,10 @@ export interface AppSettings {
   indexDisk: IndexDepthMode;
   indexMemory: IndexDepthMode;
   indexCell: IndexDepthMode;
+  /** Al soltar en el explorador, usar la estructura de la categoría (si no, como un explorador). */
+  explorerStructureDisk: boolean;
+  explorerStructureMemory: boolean;
+  explorerStructureCell: boolean;
 }
 
 /** Nivel de memoria que define el engine. */
@@ -442,9 +446,9 @@ export const api = {
   cancelReader: (root: string) =>
     call<{ cancelled: number }>('/readers/cancel', { method: 'POST', body: JSON.stringify({ root }) }),
   exportToday: () => call<{ path: string }>('/today/export', { method: 'POST' }),
-  /** «folder»: soltado en una carpeta del explorador (un solo destino). */
-  copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy', folder?: string) =>
-    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode, folder }) }),
+  /** «explorer»: soltado en el explorador de un destino, en «folder» (vacía: la raíz). */
+  copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy', folder?: string, explorer?: boolean) =>
+    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode, folder, explorer }) }),
   /** Lo que haría una tirada en cada destino, sin tocar nada. */
   copyPreview: (paths: string[], targetIds: number[] | undefined, onlyFiles: boolean, mode: CopyMode) =>
     call<SyncPreview[]>('/copy/preview', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode }) }),

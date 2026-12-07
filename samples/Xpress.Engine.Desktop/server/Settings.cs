@@ -24,7 +24,10 @@ public sealed record SettingsRequest(
     string? MemoryPreset,
     string? IndexDisk,
     string? IndexMemory,
-    string? IndexCell);
+    string? IndexCell,
+    bool? ExplorerStructureDisk = null,
+    bool? ExplorerStructureMemory = null,
+    bool? ExplorerStructureCell = null);
 
 /// <summary>
 /// Ajustes de la app, guardados en disco. La estructura va por categoría de dispositivo, como en el
@@ -47,6 +50,12 @@ public sealed class Settings
     public string MemoryStructure { get; set; } = "keepFolder";
     public string CellStructure { get; set; } = "customFolder";
     public string CustomFolder { get; set; } = "Xpress_Copy";
+
+    // Soltar en el explorador: por defecto como un explorador (un fichero es un fichero, una carpeta
+    // es una carpeta). Activado por categoría, se usa su estructura dentro de la carpeta abierta.
+    public bool ExplorerStructureDisk { get; set; }
+    public bool ExplorerStructureMemory { get; set; }
+    public bool ExplorerStructureCell { get; set; }
     public bool AddDateToCustomFolder { get; set; }
 
     // Escritura sin búfer por tipo de dispositivo. Por defecto, como el Copier: sin búfer en los
@@ -306,6 +315,7 @@ public sealed class Settings
                 // Los tres niveles y su reparto para este equipo los da el engine, no el cliente.
                 memory = MemoryCatalog(engine),
                 IndexDisk, IndexMemory, IndexCell,
+                ExplorerStructureDisk, ExplorerStructureMemory, ExplorerStructureCell,
             };
     }
 
@@ -413,6 +423,9 @@ public sealed class Settings
             if (r.IndexDisk is not null) IndexDisk = NormalizeIndex(r.IndexDisk);
             if (r.IndexMemory is not null) IndexMemory = NormalizeIndex(r.IndexMemory);
             if (r.IndexCell is not null) IndexCell = NormalizeIndex(r.IndexCell);
+            if (r.ExplorerStructureDisk is { } ed) ExplorerStructureDisk = ed;
+            if (r.ExplorerStructureMemory is { } em2) ExplorerStructureMemory = em2;
+            if (r.ExplorerStructureCell is { } ec) ExplorerStructureCell = ec;
             // El preset manda: Básico e Intermedio aplican lo que resuelve el engine para este equipo.
             ApplyPreset(MemoryPresets.Parse(MemoryPreset));
             Save();
@@ -444,6 +457,23 @@ public sealed class Settings
                 _ => Structure.NoStructure,
             };
         }
+    }
+
+    /// <summary>
+    /// Estructura al soltar en el explorador, en <paramref name="folder"/> (vacía: la raíz). Por
+    /// defecto como un explorador; si la categoría lo pide, su estructura dentro de esa carpeta.
+    /// </summary>
+    public Structure ExplorerStructureFor(string? kind, string? folder)
+    {
+        bool keeps;
+        lock (_sync)
+            keeps = kind switch
+            {
+                "memory" => ExplorerStructureMemory,
+                "cell" => ExplorerStructureCell,
+                _ => ExplorerStructureDisk,
+            };
+        return keeps ? StructureFor(kind).Within(folder ?? "") : Structure.Inside(folder ?? "");
     }
 
     /// <summary>Modo de escritura de un dispositivo según su tipo y la configuración.</summary>

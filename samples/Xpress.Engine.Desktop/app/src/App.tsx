@@ -190,7 +190,9 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === 'INPUT') return;
+      // En un campo de texto, las teclas son del campo (también Ctrl+A y Escape).
+      const el = e.target as HTMLElement;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable) return;
       if (exploreRef.current && targetsRef.current.some(t => t.id === exploreRef.current?.id)) return;   // el explorador tiene su propio teclado
       if (e.key === 'Escape') { setSelection([]); setMenu(null); }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setSelection(visibleRef.current.map(t => t.id)); }
@@ -236,7 +238,7 @@ export default function App() {
           if (into && targetsRef.current.some(t => t.id === into.id && t.root === into.root)) {
             const m = modeRef.current;
             const folder = folderAt(p.position.x, p.position.y) ?? into.path;
-            api.copy(p.paths, [into.id], onlyNextRef.current || altRef.current, m === 'copy' ? 'copy' : m, folder || undefined).catch(fail);
+            api.copy(p.paths, [into.id], onlyNextRef.current || altRef.current, m === 'copy' ? 'copy' : m, folder || undefined, true).catch(fail);
             if (m !== 'copy') setMode('copy');
             if (onlyNextRef.current) setOnlyNext(false);
             return;
@@ -337,7 +339,7 @@ export default function App() {
         {page === 'targets' && explore && explored && (
           <ExplorerView target={explored} path={explore.path} onPath={explorePath} onBack={closeExplorer} fail={fail} dropping={!!drag} dropFolder={drag?.folder}
             canDelete={devices?.find(d => d.targetId === explored.id)?.canDelete ?? true}
-            device={<DetailedList {...viewProps} targets={[explored]} dropIds={undefined} onExplore={() => explorePath('')} />} />
+            device={<DetailedList {...viewProps} targets={[explored]} dropIds={undefined} onExplore={closeExplorer} />} />
         )}
         {page === 'targets' && !(explore && explored) && <>
           <header className="counters">

@@ -141,7 +141,8 @@ export function WorkList({ target, canDelete, onBack, fail }: {
     const keys = shown.map(x => x.key);
     const mod = ev.metaKey || ev.ctrlKey;
     if (mod && ev.key.toLowerCase() === 'a') { ev.preventDefault(); setSelection(keys); }
-    else if (ev.key === 'Escape') setSelection([]);
+    // Escape: quita la selección; si no hay nada seleccionado, sale del explorador.
+    else if (ev.key === 'Escape') { if (menu) setMenu(null); else if (selection.length) setSelection([]); else onBack(); }
     else if ((ev.key === 'Delete' || (ev.metaKey && ev.key === 'Backspace')) && toEliminate) { ev.preventDefault(); setAskDelete(true); }
     else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
       ev.preventDefault();

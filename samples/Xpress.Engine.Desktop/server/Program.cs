@@ -623,10 +623,15 @@ app.MapPost("/api/copy/preview", (CopyRequest request) =>
     // Copier; «onlyFiles» es el clic derecho: fuerza Ficheros salvo con Carpeta personalizada.
     // Soltado dentro de una carpeta del explorador: un fichero queda en ella; una carpeta, dentro con lo suyo.
     Structure? into = null;
-    if (!string.IsNullOrWhiteSpace(request.Folder))
+    if (request.Explorer == true || !string.IsNullOrWhiteSpace(request.Folder))
     {
         if (targets.Count != 1) return (null, null, null, "Soltar en una carpeta es para un solo destino.");
-        try { into = Structure.Inside(request.Folder); }
+        try
+        {
+            into = request.Explorer == true
+                ? settings.ExplorerStructureFor(DeviceOf(targets[0].Root)?.Kind, request.Folder)
+                : Structure.Inside(request.Folder!);
+        }
         catch (ArgumentException e) { return (null, null, null, e.Message); }
     }
     var options = new CopyOptions
@@ -1126,7 +1131,9 @@ internal sealed record DeviceVisibleRequest(string[]? Ids, bool Visible);
 internal sealed record DeviceDeleteRequest(string[]? Ids, bool Allowed);
 internal sealed record DeviceIndexRequest(string[]? Ids, string? Depth);
 internal sealed record CloneRequest(int FromId, int[]? ToIds);
-internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles, string? Mode = null, string? Folder = null);
+// Explorer: soltado en el explorador (en Folder, o en la raíz si no viene): como un explorador, o con
+// la estructura de la categoría si el ajuste lo pide.
+internal sealed record CopyRequest(string[]? Paths, int[]? TargetIds, bool? OnlyFiles, string? Mode = null, string? Folder = null, bool? Explorer = null);
 internal sealed record SwitchReaderRequest(string Root, string To);
 internal sealed record ReaderParallelRequest(string Root, int Value);
 internal sealed record ReaderHelperRequest(string Root, string Folder);
