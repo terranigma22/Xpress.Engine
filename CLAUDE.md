@@ -30,10 +30,13 @@ español.
 | `samples/Xpress.Engine.Copy.Tui` | Copiador de terminal (Spectre.Console) para probar el engine a mano |
 | `docs/` | Diseño y estudio |
 
-Dentro del engine:
-- API pública en la raíz de `src/Xpress.Engine.Copy`: `CopyEngine`, `Target`, `CopyJob`,
-  opciones, eventos y snapshots.
-- Piezas internas en `Internal/`.
+Dentro del engine, una carpeta por área (mapa completo en `docs/arquitectura.md`):
+- `CopyEngine.cs` en la raíz es la fachada; cada área tiene su parcial `<Área>/CopyEngine.<Área>.cs`.
+- Los servicios con estado propio (`MemoryManager`, `ReconnectMonitor`, `ExplorerService`,
+  `TelemetryService`…) reciben sus dependencias por constructor e interfaces, nunca el engine entero.
+- Las piezas enchufables están en `Abstractions/` y se pasan con `EngineServices`.
+- Namespaces: lo público en `Xpress.Engine.Copy`, lo interno en `Xpress.Engine.Copy.Internal`,
+  sea cual sea la carpeta.
 
 ## Principios (no negociables)
 
@@ -97,7 +100,9 @@ bueno.
   se completa una tarea sin `RunContinuationsAsynchronously` **con un candado cogido**. Quien
   espera puede continuar en ese mismo hilo; si necesita otro candado, los dos hilos se bloquean
   (ya pasó: cuelgues intermitentes en `StressTests`). Se decide bajo el candado y se dispara
-  fuera de él, como en `PauseGate`, `CopyEngine.Kick` y `CopyEngine.CancelAll`.
+  fuera de él, como en `PauseGate`, `CopyEngine.Kick` y `CopyEngine.CancelAll`. Orden de
+  candados: uno propio puede coger el del núcleo dentro, nunca al revés; con el del núcleo cogido
+  solo se cogen candados hoja (explorador, índice, pool).
 - **Esperas:** pausa con `PauseGate` y esperas con `CancellationToken`; nada de sondeo con
   `Task.Delay` en los bucles de copia. Única excepción: la reserva de RAM libre del sistema
   (`KeepFreeRam`).
@@ -106,7 +111,7 @@ bueno.
 - **Errores:** ningún `catch` vacío. Un error de un fichero se convierte en reintento
   (`FileRetrying`) o en fallo (`FileFailed`). Nunca tumba el engine ni a los demás destinos.
 - **Estado compartido:** las colas y los estados de transferencia se tocan solo bajo
-  `CopyEngine.Sync`, y los contadores de bytes con `Interlocked`.
+  `CopyEngine.Sync` (el candado de `EngineState`), y los contadores de bytes con `Interlocked`.
 - **Identidad:** una transferencia se identifica por su `Id`, nunca por un hash de la ruta.
 - **API pública:** cualquier cambio a la API pública actualiza el "Ejemplo mínimo" de
   `docs/diseno-engine.html` si le afecta.
