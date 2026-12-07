@@ -11,7 +11,8 @@ va en proyectos aparte, para no reescribirlo en cada cliente:
 | Proyecto | Para quién | Qué lleva |
 |---|---|---|
 | `src/Xpress.Engine.Devices` | Cualquier app .NET (WPF, Avalonia, la TUI) | `IDeviceProvider` con un proveedor por sistema (`Platforms/`: Windows, macOS, Linux; lo de una sola plataforma vive ahí), `DeviceInfo` (tipo por bus, nunca por tamaño; identidad), `DeviceWatcher` (conexiones y desconexiones), `DeviceAttacher<TDevice>` (auto-enganche: activa lo que aparece, reintenta al volver a enchufar, recrea la carpeta de trabajo borrada) con su `IAttachPolicy<TDevice>` y una `DefaultAttachPolicy`, y `DevicePaths` |
-| `src/Xpress.Engine.Host` | UIs no .NET (Tauri, Electron, web) | `services.AddXpressEngine(o => …)` (opciones: proveedor de dispositivos, `EngineServices`) y `app.MapXpressEngine()`; `Endpoints/` (`/api/…`), `Models/` (DTO), `Services/` (ajustes, dispositivos de la app con nombres y tipo a mano, «Hoy», sesiones guardadas, registro, foto, explorador), `Hosting/` (arranque y cierre del engine, pipe de la shell) |
+| `src/Xpress.Engine.Platform` | Cualquier app .NET que mueva a la papelera | `RecycleBin.Default` (`IRecycleBin` del sistema): Windows (`SHFileOperation` con deshacer), macOS (`NSFileManager trashItemAtURL`) y Linux (papelera freedesktop). Lo de una sola plataforma que el núcleo no lleva |
+| `src/Xpress.Engine.Host` | UIs no .NET (Tauri, Electron, web) | `services.AddXpressEngine(o => …)` (opciones: proveedor de dispositivos, `EngineServices`, por defecto con la papelera del sistema para mover) y `app.MapXpressEngine()`; `Endpoints/` (`/api/…`), `Models/` (DTO), `Services/` (ajustes, dispositivos de la app con nombres y tipo a mano, «Hoy», sesiones guardadas, registro, foto, explorador), `Hosting/` (arranque y cierre del engine, pipe de la shell) |
 | `src/Xpress.Engine.Server` | La app de escritorio | El ejecutable `xpress-engine-server [--port 5199] [--parent pid] [--pipe [nombre]]`: proceso, vigilancia del padre y modo demo (`XPRESS_DEMO_MBPS`) |
 | `samples/Xpress.Engine.Desktop` | — | Solo la UI de Tauri; en desarrollo compila y arranca `src/Xpress.Engine.Server` |
 
@@ -36,6 +37,7 @@ otra carpeta: es lo que usan los tests del Host y las pruebas con un servidor ap
 | Cómo se escribe sin dejar basura | `Writing/FileWriter.cs` |
 | Desconexión, reconexión y marca de sesión | `Devices/ReconnectMonitor.cs`, `Devices/SessionMarkerService.cs`, `Devices/CopyEngine.Devices.cs` |
 | La lista de trabajo y «Clonar lista» | `Jobs/CopyEngine.WorkList.cs` |
+| Mover: cuándo se quita un origen | `Jobs/MoveLedger.cs` (decide), `Jobs/CopyEngine.Move.cs` (comprueba y quita), `EngineState.SourceUsers` (quién puede leer aún cada origen) |
 | El explorador y el índice del dispositivo | `Explorer/ExplorerService*.cs`, `Explorer/DeviceIndex*.cs` |
 | Velocidad, ETA y el pulso del engine | `Telemetry/TelemetryService.cs`, `Telemetry/TargetSpeed.cs` |
 | El historial del día | `History/History.cs`, `History/HistoryLog.cs` |
@@ -64,7 +66,7 @@ al mover un fichero.
 | `Explorer/` | `ExplorerService`, `DeviceIndex`, `FolderWatch`, reglas de rutas |
 | `Health/` | `HealthMonitor`, `BackgroundWork` |
 | `History/` | Historial del día y su sumidero |
-| `Jobs/` | `CopyJob`, lista de trabajo, `CopyPipe` |
+| `Jobs/` | `CopyJob`, lista de trabajo, `CopyPipe`, mover (`MoveLedger`) |
 | `Journal/` | Diario de la sesión y reanudar |
 | `Memory/` | `MemoryManager`, presupuestos, pool de bloques |
 | `Planning/` | Planificar, sincronizar, quitar tirando, estructura |
@@ -163,6 +165,8 @@ tocan el registro y los contadores.
    contadores, de modo que las estadísticas no empiezan de cero ni se duplican.
 7. **Un destino desconectado conserva su sesión.** No pierde lo entregado, no gasta reintentos y
    sigue al volver, aunque vuelva con otra ruta.
+8. **Un origen movido se quita solo con certeza.** Cuando todos sus destinos lo tienen completo y
+   verificado y ninguna transferencia abierta o reintentable lo va a leer. Ante la duda, se queda.
 
 ## Contadores: qué significa cada uno
 
@@ -185,6 +189,8 @@ historia de la sesión.
   proveedor falso) y `tests/Xpress.Engine.Host.Tests` (el host en Kestrel con ajustes temporales:
   salud, foto, ajustes y un dispositivo falso que se engancha). La detección real de discos de cada
   sistema (`Platforms/`) no tiene tests automáticos: necesita discos de verdad.
+- **Papelera:** `tests/Xpress.Engine.Platform.Tests` prueba la de Linux en carpetas temporales. Las
+  de Windows y macOS usan la del sistema y se prueban a mano.
 - **No hay tests automáticos de la interfaz.**
 - **No verificado en hardware real lento** dentro de la suite: la lentitud se simula con
   `XPRESS_DEMO_MBPS` y `XPRESS_DEMO_READ_MBPS`.

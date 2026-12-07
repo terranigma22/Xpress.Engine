@@ -29,10 +29,12 @@ español.
 |---|---|
 | `src/Xpress.Engine.Copy` | El engine (`net11.0`), sin dependencias externas: solo BCL |
 | `src/Xpress.Engine.Devices` | Dispositivos para cualquier app .NET: detección (tipo, bus, identidad) por sistema detrás de `IDeviceProvider`, `DeviceWatcher` y el auto-enganche `DeviceAttacher` |
+| `src/Xpress.Engine.Platform` | Lo de cada sistema que el núcleo no lleva: la papelera (`RecycleBin.Default`) para mover |
 | `src/Xpress.Engine.Host` | Librería ASP.NET para UIs no .NET: endpoints (`app.MapXpressEngine()`), DTO, ajustes, «Hoy», sesiones guardadas y pipe (`services.AddXpressEngine()`) |
 | `src/Xpress.Engine.Server` | Ejecutable fino `xpress-engine-server` sobre el Host: puerto, proceso padre, pipe y modo demo |
 | `tests/Xpress.Engine.Copy.Tests` | Tests de integración, xunit v3, con carpetas temporales reales |
 | `tests/Xpress.Engine.Devices.Tests` | Auto-enganche y vigilancia con un proveedor falso (sin discos reales) |
+| `tests/Xpress.Engine.Platform.Tests` | La papelera de Linux en carpetas temporales |
 | `tests/Xpress.Engine.Host.Tests` | El host en Kestrel con ajustes temporales y dispositivos falsos |
 | `samples/Xpress.Engine.Copy.Tui` | Copiador de terminal (Spectre.Console) para probar el engine a mano |
 | `samples/Xpress.Engine.Desktop` | Solo la UI de Tauri; arranca `xpress-engine-server` |
@@ -87,6 +89,8 @@ Dentro del engine, una carpeta por área (mapa completo en `docs/arquitectura.md
   dispositivo sin certeza (marca de sesión, o identidad con todas las claves comunes iguales más
   ficheros ya completados presentes). Ante la duda, no se reengancha y se avisa.
 - El engine nunca crea la raíz de un destino: si no existe, el dispositivo no está.
+- Un origen movido solo se borra cuando todos sus destinos lo tienen completo y verificado y nadie
+  más lo va a leer; ante la duda, se queda.
 - **Los contadores de un destino dicen lo que hay en el dispositivo** (ficheros, bytes, %): lo
   entregado en la sesión que sigue allí más lo pendiente. Si algo entregado se borra (desde la app o
   desde fuera), deja de contar; si vuelve a copiarse, cuenta otra vez, pero **una ruta nunca se cobra
@@ -147,7 +151,7 @@ dotnet test tests/Xpress.Engine.Copy.Tests
 ```
 
 ```bash
-dotnet test tests/Xpress.Engine.Devices.Tests && dotnet test tests/Xpress.Engine.Host.Tests
+dotnet test tests/Xpress.Engine.Devices.Tests && dotnet test tests/Xpress.Engine.Host.Tests && dotnet test tests/Xpress.Engine.Platform.Tests
 ```
 
 ```bash

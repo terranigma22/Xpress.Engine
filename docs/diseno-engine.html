@@ -98,6 +98,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <a href="#seguridad">Escritura segura</a>
 <a href="#corte">Si se corta a mitad</a>
 <a href="#desconexion">Desconexión</a>
+<a href="#mover">Mover</a>
 <a href="#valores">Valores por defecto</a>
 <a href="#uso">Ejemplo mínimo</a>
 <a href="#enchufar">Enchufar piezas</a>
@@ -332,6 +333,22 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 </ul>
 <div class="note"><b>Implementado y probado en el Mac</b> (moviendo la carpeta del destino para simular la desconexión): esperar sin gastar reintentos, volver por la misma ruta o por otra con la marca, otra memoria en la misma ruta, identidad con y sin prueba de ficheros, coincidencia ambigua, reenganche manual y cancelación. Falta probarlo con dispositivos reales y en Windows. <b>Abierto a revisión:</b> qué pasa con la marca si el cliente quita la memoria cuando ya terminó pero la sesión sigue registrada; si el aviso de "mismos datos" debe ir siempre o solo una vez por dispositivo; y el nombre y el formato exactos del fichero de marca.</div>
 
+<h2 id="mover">Mover a varios destinos</h2>
+<p>Mover es copiar y, después, quitar el origen. Con muchos destinos a la vez el peligro es quitarlo cuando uno ya lo tiene pero otro aún no (en cola, en pausa, desconectado, reintentando o un aislado que lee a su hora). Por eso <b>un origen movido solo se quita cuando todos sus destinos lo tienen completo y verificado y nadie más lo va a leer; ante la duda, se queda.</b></p>
+<pre><span class="k">var</span> job = engine.Copy(<span class="s">@"D:\Fotos"</span>, to: [<span class="s">@"E:\"</span>, <span class="s">@"G:\"</span>], <span class="k">new</span> <span class="t">CopyOptions</span> { Move = <span class="k">new</span> <span class="t">MoveOptions</span>() });</pre>
+<ul>
+<li><b>Quién decide:</b> <code>Jobs/MoveLedger</code> apunta, por cada origen, un tramo por destino (por su sesión). Se decide bajo el candado del núcleo cada vez que termina, se cancela o deja de leer una transferencia que lo afecta; se comprueba en disco y se quita fuera, en segundo plano.</li>
+<li><b>Cuándo se quita:</b> todos los tramos completados (o ya estaban iguales en el destino), ninguna otra transferencia abierta o reintentable del engine lee ese origen (otro <code>Copy</code>, un reintento, una reconexión), el origen tiene el mismo tamaño y fecha que al leerlo, y cada destino tiene el fichero con su nombre final, su tamaño y su fecha.</li>
+<li><b>Cuándo se queda</b> (<code>SourceKept</code> con su <code>ReasonCode</code>): un destino falló del todo o se saltó por otra razón (<code>MoveIncomplete</code>), se canceló el fichero (<code>MoveCancelled</code>), el origen cambió (<code>SourceChangedBeforeRemoval</code>) o no se pudo quitar (<code>RemoveFailed</code>). Una pausa, una desconexión o un reintento no deciden nada: el origen espera.</li>
+<li><b>Quitar un destino</b> (<code>Target.Cancel</code>) lo saca de la cuenta: el origen se quita si todos los que quedan lo tienen (al menos uno).</li>
+<li><b>Destinos aislados:</b> cuenta quién terminó de escribir y verificar, no quién leyó. Que el lector compartido ya haya leído no adelanta nada mientras el aislado no termine.</li>
+<li><b>Diario:</b> los movimientos se guardan con sus tramos; tras un apagón, <code>Restore</code> los rehace y el origen solo se quita cuando se cumplen otra vez las reglas.</li>
+<li><b>Carpetas:</b> con <code>RemoveEmptyFolders</code>, las carpetas del origen que quedan vacías se quitan de abajo arriba hasta la carpeta tirada; nunca la raíz de un volumen ni una carpeta con algo dentro.</li>
+<li><b>Lo que no se permite:</b> mover con <code>Differences</code>, <code>Mirror</code> o <code>Sync</code> (<code>MoveOnlyCopy</code>), pedir la papelera sin papelera enchufada (<code>MoveNeedsRecycleBin</code>) y clonar la lista de una tirada que mueve (<code>CloneNoMove</code>): fallan al llamar. Volver a leer un origen ya movido falla con <code>SourceMoved</code>.</li>
+<li><b>Papelera:</b> <code>Removal = SourceRemoval.Recycle</code> usa <code>EngineServices.RecycleBin</code>. El núcleo no lleva ninguna (es código de cada sistema): <code>Xpress.Engine.Platform</code> trae <code>RecycleBin.Default</code> para Windows (Explorador), macOS (Finder) y Linux (freedesktop).</li>
+</ul>
+<p class="muted">Eventos: <code>SourceRemoved</code> (quitado, y si fue a la papelera) y <code>SourceKept</code>. <code>JobResult</code> suma <code>SourcesRemoved</code> y <code>SourcesKept</code>; el trabajo no termina hasta saber qué pasó con cada origen.</p>
+
 <h2 id="valores">Valores por defecto</h2>
 <p>Todo tiene un valor por defecto: <b>solo se escribe lo que se quiere cambiar</b>. Los valores son fijos y documentados, iguales para cualquier destino. El engine no los deduce del dispositivo. Por defecto se elige siempre lo que funciona en cualquier sitio y es seguro; lo más agresivo se activa a mano.</p>
 <table>
@@ -357,6 +374,10 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 <tr><td>Escritura con <code>.xpart</code></td><td>activada</td><td>Un fichero con su nombre final siempre está completo.</td></tr>
 <tr><td><code>SlowTargetPolicy</code></td><td><code>Wait</code></td><td>El comportamiento actual, hasta que el benchmark demuestre otra cosa.</td></tr>
 <tr><td><code>CopyOptions.Structure</code></td><td><code>KeepFolder</code></td><td>Se copia la carpeta seleccionada con lo que contiene.</td></tr>
+<tr><td><code>CopyOptions.Move</code></td><td>null (copiar)</td><td>Mover es una decisión de cada tirada.</td></tr>
+<tr><td><code>MoveOptions.Removal</code></td><td><code>Delete</code></td><td>Borrado definitivo: funciona en cualquier sistema sin enchufar nada. <code>Recycle</code> necesita <code>EngineServices.RecycleBin</code>.</td></tr>
+<tr><td><code>MoveOptions.RemoveEmptyFolders</code></td><td>activado</td><td>Mover una carpeta no deja su esqueleto vacío en el origen.</td></tr>
+<tr><td><code>EngineServices.RecycleBin</code></td><td>ninguna</td><td>El núcleo no lleva código de una sola plataforma; <code>Xpress.Engine.Platform.RecycleBin.Default</code> es la del sistema.</td></tr>
 <tr><td><code>CopyOptions.SkipIdentical</code></td><td>activado (mismo tamaño y fecha ±100 s)</td><td>La regla que usa hoy Xpress.</td></tr>
 <tr><td><code>TargetConfig.Resume</code></td><td><code>Restart</code></td><td>Tras un corte se copia el fichero entero: lo más seguro. <code>Checkpoint</code> se activa a mano.</td></tr>
 <tr><td>Reintentos y watchdog</td><td>2 reintentos, 60 s sin progreso</td><td>Los valores actuales de Xpress.</td></tr>
@@ -401,7 +422,10 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 
 <span class="c">// En cualquier momento, desde la UI:</span>
 usb.Pause();  usb.Resume();  externo.Priority = <span class="s">10</span>;  job.CancelFile(fileId);
-engine.AddFiles(job, <span class="s">@"D:\Pelis\Estreno.mkv"</span>);   <span class="c">// ficheros en vivo</span></pre>
+engine.AddFiles(job, <span class="s">@"D:\Pelis\Estreno.mkv"</span>);   <span class="c">// ficheros en vivo</span>
+
+<span class="c">// Mover: el origen se quita cuando externo y usb lo tienen completo</span>
+engine.Copy([<span class="s">@"D:\Fotos"</span>], [externo, usb], <span class="k">new</span> <span class="t">CopyOptions</span> { Move = <span class="k">new</span> <span class="t">MoveOptions</span>() });</pre>
 
 <h2 id="enchufar">Enchufar piezas</h2>
 <p class="muted">Las piezas que el engine usa por dentro se pueden cambiar por las del cliente con <code>EngineServices</code>. Lo que no se indica usa la de serie (ver «Valores por defecto»): sin <code>EngineServices</code>, el engine funciona exactamente igual.</p>
@@ -410,6 +434,7 @@ engine.AddFiles(job, <span class="s">@"D:\Pelis\Estreno.mkv"</span>);   <span cl
     FileFilter       = <span class="k">new</span> <span class="t">SoloVideos</span>(),        <span class="c">// IFileFilter: qué trae una carpeta tirada</span>
     PriorityStrategy = <span class="k">new</span> <span class="t">LoMasPequenoPrimero</span>(), <span class="c">// IPriorityStrategy: qué lee ahora cada lector</span>
     HistorySink      = <span class="k">new</span> <span class="t">HistorialEnBaseDeDatos</span>(), <span class="c">// IHistorySink: dónde va el historial del día</span>
+    RecycleBin       = <span class="t">RecycleBin</span>.Default,          <span class="c">// IRecycleBin: mover a la papelera (Xpress.Engine.Platform)</span>
 });
 
 <span class="c">// La app depende de la interfaz y la simula en sus pruebas:</span>
