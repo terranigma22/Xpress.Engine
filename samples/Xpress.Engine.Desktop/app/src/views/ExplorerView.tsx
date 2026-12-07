@@ -462,6 +462,7 @@ export function ExplorerView({ target, device, path, onPath, onBack, fail, dropp
         {target.deleting && (
           <span className="deleting" role="status">
             Borrando {target.deleting.files.toLocaleString('es')} de {target.deleting.total.toLocaleString('es')}…
+            {target.deleting.queued > 0 && ` (${target.deleting.queued} más en cola)`}
             <i className="track"><i style={{ width: `${target.deleting.total ? (100 * target.deleting.files) / target.deleting.total : 0}%` }} /></i>
           </span>
         )}

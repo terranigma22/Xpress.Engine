@@ -400,6 +400,7 @@ button.folder:hover{border-color:var(--accent)}
 .etable th{position:sticky;top:0;z-index:1;background:var(--win);text-align:left;font-size:11px;font-weight:500;color:var(--mute);padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 .etable td{padding:0 8px;height:32px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .etable .r{text-align:right}
+.etable td.vspace{padding:0;border:0}
 .etable tr{cursor:default}
 .etable tr.sel{background:var(--sel)}
 .ename{display:flex;align-items:center;gap:8px;min-width:0}

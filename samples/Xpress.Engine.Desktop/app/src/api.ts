@@ -186,7 +186,7 @@ export interface TargetView {
   /** Ficheros ya leídos que esperan su turno en este destino. */
   queued: number;
   /** Borrando en segundo plano (desde el explorador): ficheros hechos de cuántos. */
-  deleting?: { files: number; total: number } | null;
+  deleting?: { files: number; total: number; queued: number } | null;
   /** Ficheros en su lista de trabajo (copiados, por copiar, con error y cancelados). */
   workCount: number;
 }
@@ -434,7 +434,7 @@ export const api = {
   firstWork: (id: number, ids: number[]) =>
     call<{ first: number }>(`/targets/${id}/work/first`, { method: 'POST', body: JSON.stringify({ ids }) }),
   deleteEntries: (id: number, paths: string[]) =>
-    call<{ files: number; bytes: number; running: boolean; failed: { path: string; reason: string }[] }>(`/targets/${id}/delete`, { method: 'POST', body: JSON.stringify({ paths }) }),
+    call<{ files: number; bytes: number; running: boolean; queued: number; failed: { path: string; reason: string }[] }>(`/targets/${id}/delete`, { method: 'POST', body: JSON.stringify({ paths }) }),
   pause: () => call<void>('/pause', { method: 'POST' }),
   resume: () => call<void>('/resume', { method: 'POST' }),
   /** Clonar lista: los destinos reciben lo que tiene el origen, en la misma ruta. */

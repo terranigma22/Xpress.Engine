@@ -63,8 +63,8 @@ public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, Device
         IsConnected = t.IsConnected,
         // Cuántos ficheros tiene su lista de trabajo (la pestaña del explorador lo enseña).
         WorkCount = engine.FindTarget(t.Id)?.WorkCount ?? 0,
-        // Borrando en segundo plano: cuántos ficheros de cuántos.
-        Deleting = deletes.ProgressOf(t.Id) is { } dp ? new { dp.Files, dp.Total } : null,
+        // Borrando en segundo plano: cuántos ficheros de cuántos, y cuántos borrados esperan detrás.
+        Deleting = deletes.StatusOf(t.Id) is { } ds ? new { Files = ds.Current?.Files ?? 0, Total = ds.Current?.Total ?? 0, ds.Queued } : null,
         // Cómo va el indexado del explorador (no afecta a la copia).
         Index = t.Index is { } idx
             ? new { Depth = DeviceScanner.IndexDepthText(idx.Depth), idx.Folders, idx.Pending, idx.Complete, idx.DiskReads }

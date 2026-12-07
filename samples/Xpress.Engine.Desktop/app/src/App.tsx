@@ -40,13 +40,16 @@ function usePoll<T>(load: () => Promise<T>, ms: number): [T | undefined, boolean
   const [online, setOnline] = useState(true);
   useEffect(() => {
     let alive = true;
+    // La siguiente petición sale cuando llega la respuesta (nunca dos a la vez): si el servidor tarda,
+    // la UI no amontona peticiones que luego llegan todas juntas.
+    let timer: number | undefined;
     const tick = async () => {
       try { const v = await load(); if (alive) { setValue(v); setOnline(true); } }
       catch { if (alive) setOnline(false); }
+      if (alive) timer = window.setTimeout(tick, ms);
     };
     void tick();
-    const id = setInterval(tick, ms);
-    return () => { alive = false; clearInterval(id); };
+    return () => { alive = false; clearTimeout(timer); };
   }, [load, ms]);
   return [value, online];
 }
@@ -103,16 +106,23 @@ export default function App() {
   const [sessions, setSessions] = useState<SessionView[]>([]);
   const lastSeq = useRef(0);
 
+  // El registro, encadenado como la foto: nunca dos peticiones a la vez (con el mismo lastSeq,
+  // las dos traerían las mismas líneas).
   useEffect(() => {
-    const id = setInterval(async () => {
+    let alive = true;
+    let timer: number | undefined;
+    const tick = async () => {
       try {
         const items = await api.events(lastSeq.current);
-        if (items.length === 0) return;
-        lastSeq.current = items[items.length - 1].seq;
-        setFeed(prev => [...items.reverse(), ...prev].slice(0, 300));
+        if (alive && items.length > 0) {
+          lastSeq.current = items[items.length - 1].seq;
+          setFeed(prev => [...items.reverse(), ...prev].slice(0, 300));
+        }
       } catch { /* el servidor aún no está */ }
-    }, 500);
-    return () => clearInterval(id);
+      if (alive) timer = window.setTimeout(tick, 500);
+    };
+    void tick();
+    return () => { alive = false; clearTimeout(timer); };
   }, []);
 
   // Los ajustes se piden hasta conseguirlos: al arrancar, el servidor puede no estar listo todavía.

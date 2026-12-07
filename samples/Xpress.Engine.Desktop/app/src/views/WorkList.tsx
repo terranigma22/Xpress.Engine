@@ -43,8 +43,12 @@ function keepOrder(prev: Row[] | undefined, next: WorkItem[]): Row[] {
     .map(x => x.r);
 }
 
-/** Cuántas filas se pintan como mucho (una sesión larga entrega miles). */
-const maxRows = 3000;
+/**
+ * Lista virtualizada, como el ListView del Copier: solo se pintan las filas que se ven (más un margen),
+ * aunque la lista tenga decenas de miles. La altura de fila se mide en la primera que se pinta.
+ */
+const defaultRowHeight = 33;
+const overscan = 12;
 
 function StateCell({ w }: { w: WorkItem }) {
   switch (w.state) {
@@ -91,13 +95,36 @@ export function WorkList({ target, canDelete, onBack, fail }: {
   const [askCancel, setAskCancel] = useState(false);
   const [askDelete, setAskDelete] = useState(false);
   const [tick, setTick] = useState(0);
+  const selected = useMemo(() => new Set(selection), [selection]);
+  // Lo que se ve de la lista: desde dónde y cuánto alto (para pintar solo esas filas).
+  const [view, setView] = useState({ top: 0, height: 800 });
+  const [rowHeight, setRowHeight] = useState(defaultRowHeight);
+  const firstRow = useRef<HTMLTableRowElement | null>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const update = () => setView(v => (v.top === list.scrollTop && v.height === list.clientHeight ? v : { top: list.scrollTop, height: list.clientHeight }));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(list);
+    list.addEventListener('scroll', update, { passive: true });
+    return () => { observer.disconnect(); list.removeEventListener('scroll', update); };
+  }, []);
+  useEffect(() => {
+    const h = firstRow.current?.getBoundingClientRect().height;
+    if (h && Math.abs(h - rowHeight) > 0.5) setRowHeight(h);
+  });
 
-  // Cada segundo mientras se mira (el orden y el % cambian); para lo que ya acabó basta.
+  // Cada segundo mientras se mira (el orden y el % cambian). La siguiente petición sale cuando llega
+  // la respuesta, nunca dos a la vez (como el temporizador del Copier, que no se solapa).
   useEffect(() => {
     let alive = true;
-    api.work(target.id).then(w => { if (alive) setItems(prev => keepOrder(prev, w)); }).catch(() => { /* la siguiente vez */ });
-    const id = setTimeout(() => setTick(t => t + 1), 1000);
-    return () => { alive = false; clearTimeout(id); };
+    let timer: number | undefined;
+    api.work(target.id)
+      .then(w => { if (alive) setItems(prev => keepOrder(prev, w)); })
+      .catch(() => { /* la siguiente vez */ })
+      .finally(() => { if (alive) timer = window.setTimeout(() => setTick(t => t + 1), 1000); });
+    return () => { alive = false; clearTimeout(timer); };
   }, [target.id, tick]);
   useEffect(() => {
     const close = () => setMenu(null);
@@ -111,7 +138,7 @@ export function WorkList({ target, canDelete, onBack, fail }: {
     return c;
   }, [items]);
   const shown = useMemo(() => (items ?? []).filter(x => filter === 'all' || x.w.state === filter), [items, filter]);
-  const chosen = shown.filter(x => selection.includes(x.key)).map(x => x.w);
+  const chosen = useMemo(() => shown.filter(x => selected.has(x.key)).map(x => x.w), [shown, selected]);
   const canFirst = chosen.filter(w => w.state === 'queued' && w.id > 0);
   const canCancel = chosen.filter(w => (w.state === 'queued' || w.state === 'copying') && w.id > 0);
   // Eliminar: lo que falta, lo fallido y lo cancelado sale de la lista (lo que espera no se copia);
@@ -119,12 +146,15 @@ export function WorkList({ target, canDelete, onBack, fail }: {
   const toRemove = chosen.filter(w => w.state !== 'done' && w.id > 0);
   const toDelete = canDelete ? chosen.filter(w => w.state === 'done') : [];
   const toEliminate = toRemove.length + toDelete.length;
-  const pendingBytes = (items ?? []).map(x => x.w).filter(w => w.state === 'queued' || w.state === 'copying').reduce((n, w) => n + w.length - w.written, 0);
+  const pendingBytes = useMemo(() => (items ?? []).reduce((n, { w }) => (w.state === 'queued' || w.state === 'copying' ? n + w.length - w.written : n), 0), [items]);
+  // Las filas que se ven, con un margen arriba y abajo.
+  const start = Math.max(0, Math.floor(view.top / rowHeight) - overscan);
+  const end = Math.min(shown.length, Math.ceil((view.top + view.height) / rowHeight) + overscan);
 
   // Como en el explorador: clic, ⌘/Ctrl+clic para sumar o quitar, Mayús+clic para un tramo.
   const select = (key: string, ev: React.MouseEvent) => {
     if (ev.metaKey || ev.ctrlKey) {
-      setSelection(s => (s.includes(key) ? s.filter(k => k !== key) : [...s, key]));
+      setSelection(s => (selected.has(key) ? s.filter(k => k !== key) : [...s, key]));
       setAnchor(key);
     } else if (ev.shiftKey && anchor) {
       const keys = shown.map(x => x.key);
@@ -158,7 +188,15 @@ export function WorkList({ target, canDelete, onBack, fail }: {
         // El tramo desde el ancla; el último es el de la flecha, para seguir desde él.
         setSelection([...keys.slice(a, b + 1).filter(k => k !== next), next]);
       } else { setSelection([next]); setAnchor(next); }
-      document.querySelector(`[data-key="${CSS.escape(next)}"]`)?.scrollIntoView({ block: 'nearest' });
+      // La fila puede no estar pintada (lista virtualizada): se lleva el scroll a su sitio.
+      const list = listRef.current;
+      const at2 = keys.indexOf(next);
+      if (list && at2 >= 0) {
+        const top = at2 * rowHeight;
+        const head = list.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+        if (top < list.scrollTop) list.scrollTop = top;
+        else if (top + rowHeight + head > list.scrollTop + list.clientHeight) list.scrollTop = top + rowHeight + head - list.clientHeight;
+      }
     }
   };
   const keyRef = useRef(onKey);
@@ -210,13 +248,14 @@ export function WorkList({ target, canDelete, onBack, fail }: {
           <colgroup><col /><col className="c-state" /><col className="c-size" /></colgroup>
           <thead><tr><th>Fichero</th><th>Estado</th><th className="r">Tamaño</th></tr></thead>
           <tbody>
-            {shown.slice(0, maxRows).map(({ w, key }) => (
-              <tr key={key} data-key={key} aria-selected={selection.includes(key)} className={selection.includes(key) ? 'sel' : ''}
+            {start > 0 && <tr aria-hidden="true"><td colSpan={3} className="vspace" style={{ height: start * rowHeight }} /></tr>}
+            {shown.slice(start, end).map(({ w, key }, i) => (
+              <tr key={key} ref={i === 0 ? firstRow : undefined} data-key={key} aria-selected={selected.has(key)} className={selected.has(key) ? 'sel' : ''}
                 onClick={ev => select(key, ev)}
                 onContextMenu={ev => {
                   ev.preventDefault();
                   ev.stopPropagation();
-                  if (!selection.includes(key)) setSelection([key]);
+                  if (!selected.has(key)) setSelection([key]);
                   setMenu({ x: Math.min(ev.clientX, window.innerWidth - 220), y: Math.min(ev.clientY, window.innerHeight - 120) });
                 }}>
                 <td><div className="ename"><Icon name="file" size={16} /><span className={w.state === 'queued' ? 'mute' : ''} data-tip={w.path}>{w.path}</span></div></td>
@@ -224,6 +263,7 @@ export function WorkList({ target, canDelete, onBack, fail }: {
                 <td className="r">{formatBytes(w.length)}</td>
               </tr>
             ))}
+            {end < shown.length && <tr aria-hidden="true"><td colSpan={3} className="vspace" style={{ height: (shown.length - end) * rowHeight }} /></tr>}
           </tbody>
         </table>
       )}
@@ -233,7 +273,7 @@ export function WorkList({ target, canDelete, onBack, fail }: {
     </main>
 
     <div className="efoot">
-      <span>{shown.length.toLocaleString('es')} fichero{shown.length === 1 ? '' : 's'}{shown.length > maxRows ? ` (se muestran ${maxRows.toLocaleString('es')})` : ''}</span>
+      <span>{shown.length.toLocaleString('es')} fichero{shown.length === 1 ? '' : 's'}</span>
       {pendingBytes > 0 && <span>Queda {formatBytes(pendingBytes)}</span>}
       {chosen.length > 0 && <span>{chosen.length} seleccionado{chosen.length === 1 ? '' : 's'}</span>}
     </div>

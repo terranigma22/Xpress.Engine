@@ -155,6 +155,35 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
     }
 
     [Fact]
+    public async Task Deletes_on_the_same_target_queue_up_instead_of_being_refused()
+    {
+        // Como el Copier: un borrado no espera a que acabe el anterior para pedirse; se encola.
+        var engine = host.Services.GetRequiredService<CopyEngine>();
+        var deletes = host.Services.GetRequiredService<Services.DeleteService>();
+        var root = Path.Combine(host.DataDir, "destino-borrar");
+        foreach (var folder in new[] { "uno", "dos", "tres" })
+        {
+            Directory.CreateDirectory(Path.Combine(root, folder));
+            for (var i = 0; i < 500; i++) File.WriteAllBytes(Path.Combine(root, folder, $"f{i}.bin"), [1]);
+        }
+        var target = engine.AddTarget(root);
+
+        var outcomes = await Task.WhenAll(
+            deletes.DeleteAsync(target, ["uno"]),
+            deletes.DeleteAsync(target, ["dos"]),
+            deletes.DeleteAsync(target, ["tres"]));
+
+        Assert.All(outcomes, o => Assert.Null(o.Error));
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+        while (Directory.EnumerateDirectories(root).Any() || deletes.StatusOf(target.Id) is not null)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Los borrados en cola no terminaron.");
+            await Task.Delay(50, Ct);
+        }
+        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+    }
+
+    [Fact]
     public void The_host_plugs_the_system_recycle_bin()
     {
         // Sin papelera, mover a la papelera lanzaría al llamar a Copy; con ella, valida.
