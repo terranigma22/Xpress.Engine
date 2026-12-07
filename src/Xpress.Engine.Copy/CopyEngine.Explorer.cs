@@ -316,17 +316,25 @@ public sealed partial class CopyEngine
         EnsureConnected(target);
         var root = Path.GetFullPath(target.Root);
         var items = paths.Select(p => ExplorerPath(target, p, allowRoot: false)).Distinct(Planner.PathComparer).ToList();
+        return WhileDeleting(target, items, () => DeleteCore(target, root, items, progress));
+    }
+
+    /// <summary>
+    /// Ejecuta un borrado en el destino: se niega sin hacer nada si algo de <paramref name="items"/> se
+    /// está copiando o espera turno. Mientras dura, el planificador no decide nada para este destino: si
+    /// no, podría omitir un fichero «idéntico» que se borra justo después, o el borrado quitaría una copia nueva.
+    /// </summary>
+    private T WhileDeleting<T>(Target target, IReadOnlyList<string> items, Func<T> work)
+    {
         lock (Sync)
         {
             foreach (var full in items) ThrowIfBusy(target, full);
-            // Mientras se borra, el planificador no decide nada para este destino: si no, podría omitir
-            // un fichero «idéntico» que se borra justo después, o el borrado quitaría una copia nueva.
             target.DeletesRunning++;
             target.DeletesDone ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
         try
         {
-            return DeleteCore(target, root, items, progress);
+            return work();
         }
         finally
         {
@@ -438,12 +446,17 @@ public sealed partial class CopyEngine
     /// <summary>Hay trabajo vivo en esa ruta (o dentro, si es carpeta). Bajo <see cref="Sync"/>.</summary>
     private void ThrowIfBusy(Target target, string full)
     {
+        if (IsBusy(target, full)) throw new InvalidOperationException($"Se está copiando «{Path.GetFileName(full)}»: cancélalo antes.");
+    }
+
+    /// <summary>Hay trabajo vivo en esa ruta (o dentro, si es carpeta). Bajo <see cref="Sync"/>.</summary>
+    private bool IsBusy(Target target, string full)
+    {
         var inside = WithSeparator(full);
-        var busy = _transfers.Values.Any(t => t.Target == target && !t.IsTerminal
+        return _transfers.Values.Any(t => t.Target == target && !t.IsTerminal
             && (Planner.PathComparer.Equals(t.DestinationPath, full)
                 || t.DestinationPath.StartsWith(inside, PathCase)
                 || full.StartsWith(t.DestinationPath + ".", PathCase) && full.EndsWith(FileWriter.PartialExtension, PathCase)));
-        if (busy) throw new InvalidOperationException($"Se está copiando «{Path.GetFileName(full)}»: cancélalo antes.");
     }
 
     /// <summary>

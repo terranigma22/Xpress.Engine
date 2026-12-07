@@ -219,6 +219,14 @@ public sealed class Target
     /// </summary>
     public DeleteResult Delete(IEnumerable<string> paths, IProgress<DeleteProgress>? progress = null) => _engine.Delete(this, paths, progress);
 
+    /// <summary>
+    /// Quita lo que dice <paramref name="plan"/> (de <see cref="CopyEngine.PlanRemoval"/>), con las
+    /// mismas reglas que <see cref="Delete"/>: se niega sin borrar nada si algo de ahí se está copiando,
+    /// lo quitado deja de contar como entregado y va al historial. Después quita las carpetas de la
+    /// tirada que se quedaron vacías.
+    /// </summary>
+    public DeleteResult RemoveDropped(RemovalPlan plan, IProgress<DeleteProgress>? progress = null) => _engine.RemoveDropped(this, plan, progress);
+
     /// <summary>Parciales (.xpart) que no se pudieron borrar porque el dispositivo no estaba. Bajo Sync.</summary>
     internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);
 

@@ -105,6 +105,22 @@ public sealed record FileMoved(long JobId, int TargetId, string From, string To,
 /// <summary>Un fichero de una vista previa de sincronización (ruta dentro del destino).</summary>
 public sealed record SyncFile(string Path, long Length);
 
+/// <summary>
+/// Lo que quitaría de un destino <see cref="CopyEngine.PlanRemoval"/>: lo contrario de una tirada.
+/// </summary>
+/// <param name="TargetId">El destino.</param>
+/// <param name="Root">Su raíz.</param>
+/// <param name="Remove">Ficheros que se quitan: los que la tirada dejaría ahí y son el mismo fichero.</param>
+/// <param name="Different">Están en esa ruta pero son otro fichero (otro tamaño o fecha): se dejan.</param>
+/// <param name="Missing">Cuántos de lo tirado no están en el destino.</param>
+/// <param name="Folders">Carpetas de la tirada que se quitan si se quedan vacías, de la más honda hacia arriba.</param>
+/// <param name="Refused">Por qué no se puede (dispositivo desconectado), o null.</param>
+public sealed record RemovalPlan(int TargetId, string Root, IReadOnlyList<SyncFile> Remove, IReadOnlyList<SyncFile> Different,
+    int Missing, IReadOnlyList<string> Folders, string? Refused)
+{
+    public long RemoveBytes => Remove.Sum(f => f.Length);
+}
+
 /// <summary>Un fichero que se movería dentro del destino.</summary>
 public sealed record SyncMove(string From, string To, long Length);
 
