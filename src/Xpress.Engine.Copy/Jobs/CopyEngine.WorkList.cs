@@ -32,7 +32,7 @@ public sealed partial class CopyEngine
             // no sale: cancelar lo saca de la lista (los contadores de la sesión sí lo cuentan).
             foreach (var t in FailedShown(target, live))
                 items.Add(new WorkItem(t.Id, RelativeOf(t), t.File.Length, WorkState.Failed, Reason: t.FailReason));
-            foreach (var d in target.Deliveries.All.OrderBy(d => d.LastCopiedUtc))
+            foreach (var d in target.Work.Deliveries.All.OrderBy(d => d.LastCopiedUtc))
                 items.Add(new WorkItem(0, d.RelativePath, d.Length, WorkState.Done));
             return items;
         }
@@ -47,19 +47,19 @@ public sealed partial class CopyEngine
                 .Select(t => t.DestinationPath).ToList();
             return live.Count
                 + FailedShown(target, new HashSet<string>(live, Planner.PathComparer)).Count()
-                + target.Deliveries.Count;
+                + target.Work.Deliveries.Count;
         }
     }
 
     /// <summary>Los fallos que salen en la lista: los que no se están reintentando ni vuelven a estar en marcha.</summary>
     private IEnumerable<Transfer> FailedShown(Target target, HashSet<string> live) =>
-        target.Failed.Where(f => !_state.Transfers.ContainsKey(f.Id) && !live.Contains(f.DestinationPath));
+        target.Work.Failed.Where(f => !_state.Transfers.ContainsKey(f.Id) && !live.Contains(f.DestinationPath));
 
     /// <summary>Su sitio en la cola de su lector (los aislados copian en ese orden).</summary>
     private int QueuePosition(Transfer t)
     {
         if (!t.Queued) return -1;
-        var pending = t.Target.IsIsolated ? t.Target.Isolated?.Pending : _readers.Find(t.Volume)?.Pending;
+        var pending = t.Target.IsIsolated ? t.Target.Work.Isolated?.Pending : _readers.Find(t.Volume)?.Pending;
         return pending?.IndexOf(t) ?? int.MaxValue;
     }
 
@@ -86,12 +86,12 @@ public sealed partial class CopyEngine
                     t.RemovedFromWork = true;
                     live.Add(id);
                     // Un fallo que esperaba reintento también está en la lista de fallidos.
-                    target.Failed.Remove(t);
+                    target.Work.Failed.Remove(t);
                     removed++;
                 }
-                else if (target.Failed.FirstOrDefault(f => f.Id == id) is { } failed)
+                else if (target.Work.Failed.FirstOrDefault(f => f.Id == id) is { } failed)
                 {
-                    target.Failed.Remove(failed);
+                    target.Work.Failed.Remove(failed);
                     _journal.MarkDirty();
                     removed++;
                 }
@@ -116,7 +116,7 @@ public sealed partial class CopyEngine
                 || t.State == TransferState.Running) return false;
             t.First = true;
             t.FirstOrder = ++_firstOrder;
-            if (target.IsIsolated && t.Queued && target.Isolated is { } worker)
+            if (target.IsIsolated && t.Queued && target.Work.Isolated is { } worker)
             {
                 worker.Pending.Remove(t);
                 var at = worker.Pending.FindIndex(p => !p.First);

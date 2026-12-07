@@ -71,16 +71,16 @@ public sealed partial class CopyEngine
             // Lo movido sigue contando, con su ruta nueva.
             var oldRel = Rel(from);
             var newRel = Rel(to);
-            target.Deliveries.Move(oldRel, newRel);
-            target.FilesMoved++;
+            target.Work.Deliveries.Move(oldRel, newRel);
+            target.Work.FilesMoved++;
             _history.Device(target, HistoryEvent.Moved, newRel, oldRel, length);
             _hub.Publish(new FileMoved(job.Id, target.Id, oldRel, newRel, length));
         }
         foreach (var (path, length) in done.Deleted ?? [])
         {
             // Ya no está: deja de contar en el dispositivo.
-            target.Deliveries.Forget(Rel(path));
-            target.FilesDeleted++;
+            target.Work.Deliveries.Forget(Rel(path));
+            target.Work.FilesDeleted++;
             _history.Device(target, HistoryEvent.Deleted, Rel(path), "", length);
             _hub.Publish(new FileDeleted(job.Id, target.Id, Rel(path), length));
         }

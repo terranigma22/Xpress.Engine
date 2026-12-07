@@ -38,9 +38,9 @@ public sealed partial class CopyEngine : IExplorerHost
                     t.Writing ? EntryState.Copying : EntryState.Queued,
                     t.Writing && t.File.Length > 0 ? Math.Clamp((double)t.BytesWritten / t.File.Length, 0, 1) : 0,
                     t.File.Length))];
-            var failed = target.Failed.Where(t => t.DestinationPath.StartsWith(prefix, PathCase))
+            var failed = target.Work.Failed.Where(t => t.DestinationPath.StartsWith(prefix, PathCase))
                 .Select(t => t.DestinationPath).ToHashSet(Planner.PathComparer);
-            var delivered = target.Deliveries.Paths.ToHashSet(Planner.PathComparer);
+            var delivered = target.Work.Deliveries.Paths.ToHashSet(Planner.PathComparer);
             return new ExplorerView(live, failed, delivered);
         }
     }
@@ -74,8 +74,8 @@ public sealed partial class CopyEngine : IExplorerHost
         {
             foreach (var full in items)
                 if (IsBusy(target, full)) throw new InvalidOperationException($"Se está copiando «{Path.GetFileName(full)}»: cancélalo antes.");
-            target.DeletesRunning++;
-            target.DeletesDone ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            target.Work.DeletesRunning++;
+            target.Work.DeletesDone ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
         try
         {
@@ -86,10 +86,10 @@ public sealed partial class CopyEngine : IExplorerHost
             TaskCompletionSource? done = null;
             lock (Sync)
             {
-                if (--target.DeletesRunning == 0)
+                if (--target.Work.DeletesRunning == 0)
                 {
-                    done = target.DeletesDone;
-                    target.DeletesDone = null;
+                    done = target.Work.DeletesDone;
+                    target.Work.DeletesDone = null;
                 }
             }
             done?.TrySetResult();   // fuera del candado
@@ -101,7 +101,7 @@ public sealed partial class CopyEngine : IExplorerHost
         lock (Sync)
             foreach (var (rel, length) in deleted)
             {
-                target.Deliveries.Forget(rel);
+                target.Work.Deliveries.Forget(rel);
                 _history.Device(target, HistoryEvent.Deleted, rel, "", length);
                 _hub.Publish(new FileDeleted(0, target.Id, rel, length));
             }
@@ -115,7 +115,7 @@ public sealed partial class CopyEngine : IExplorerHost
             {
                 if (back.Contains(rel) || _state.ActiveDestinations.ContainsKey(Path.GetFullPath(Path.Combine(root, rel)))) continue;
                 // Ya no está: una tirada nueva lo vuelve a copiar y deja de contar en el dispositivo.
-                target.Deliveries.Forget(rel);
+                target.Work.Deliveries.Forget(rel);
                 _history.Device(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
                 _hub.Publish(new FileDeleted(0, target.Id, rel, length));
             }
@@ -130,7 +130,7 @@ public sealed partial class CopyEngine : IExplorerHost
 
     void IExplorerHost.Renamed(Target target, string oldRel, string newRel)
     {
-        lock (Sync) target.Deliveries.RenamePrefix(oldRel, newRel, PathCase);
+        lock (Sync) target.Work.Deliveries.RenamePrefix(oldRel, newRel, PathCase);
     }
 
     /// <summary>Hay trabajo vivo en esa ruta (o dentro, si es carpeta). Bajo <see cref="Sync"/>.</summary>

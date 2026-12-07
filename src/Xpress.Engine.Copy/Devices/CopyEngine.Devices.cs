@@ -25,11 +25,11 @@ public sealed partial class CopyEngine
     /// </summary>
     private void RetryFailed(Target target, bool all = false)
     {
-        var retry = target.Failed.Where(t => all || t.Transient).ToList();
+        var retry = target.Work.Failed.Where(t => all || t.Transient).ToList();
         foreach (var t in retry)
         {
-            target.Failed.Remove(t);
-            target.FilesFailed--;
+            target.Work.Failed.Remove(t);
+            target.Work.FilesFailed--;
             // Si otra copia ya va a ese mismo fichero, esa manda: este deja de contar como fallido.
             if (_state.ActiveDestinations.ContainsKey(t.DestinationPath)) continue;
             t.State = TransferState.Pending;
@@ -60,7 +60,7 @@ public sealed partial class CopyEngine
     /// <summary>Un parcial que quedó en el dispositivo (dañado, retenido o sin borrar): se intenta borrar al volver y al terminar.</summary>
     internal void NoteLeftover(Transfer t, string partial)
     {
-        lock (Sync) t.Target.Leftovers.Add(Path.GetRelativePath(t.Target.Root, partial));
+        lock (Sync) t.Target.Work.Leftovers.Add(Path.GetRelativePath(t.Target.Root, partial));
     }
 
     /// <summary>Borra los parciales que quedaron en el dispositivo y que ya nadie está escribiendo. Nunca lanza.</summary>
@@ -72,8 +72,8 @@ public sealed partial class CopyEngine
             if (!target.IsConnected) return;
             var writing = _state.Transfers.Values.Where(t => t.Target == target && t.State == TransferState.Running)
                 .Select(t => t.DestinationPath + FileWriter.PartialExtension).ToHashSet(Planner.PathComparer);
-            paths = [.. target.Leftovers.Select(r => Path.Combine(target.Root, r)).Where(p => !writing.Contains(p))];
-            target.Leftovers.Clear();
+            paths = [.. target.Work.Leftovers.Select(r => Path.Combine(target.Root, r)).Where(p => !writing.Contains(p))];
+            target.Work.Leftovers.Clear();
         }
         foreach (var path in paths)
         {
@@ -106,7 +106,7 @@ public sealed partial class CopyEngine
             _journal.MarkDirty();
         }
         // Reconocido por su marca, la tiene; si no, se reescribirá antes del próximo fichero.
-        target.MarkerOnDisk = how == "marca";
+        target.Marker.OnDisk = how == "marca";
         target.Offline = new CancellationTokenSource();   // la vieja no se libera: puede estar cancelándose
         target.SetConnected(true);
         _hub.Publish(new TargetReconnected(target.Id, oldRoot, newRoot, how));
@@ -132,7 +132,7 @@ public sealed partial class CopyEngine
             var other = _state.Targets.FirstOrDefault(t => t != target && t.IsConnected && Planner.PathComparer.Equals(t.Root, full));
             if (other is not null)
             {
-                if (other.Deliveries.FilesTotal + other.FilesSkipped + other.FilesFailed > 0 || other.Running.Count > 0)
+                if (other.Work.Deliveries.FilesTotal + other.Work.FilesSkipped + other.Work.FilesFailed > 0 || other.Work.Running.Count > 0)
                     throw new InvalidOperationException($"En '{full}' ya hay otro destino con trabajo.");
                 _state.Targets.Remove(other);
                 other.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene

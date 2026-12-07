@@ -20,25 +20,25 @@ public sealed partial class CopyEngine
             targets = _state.Targets.Select(t =>
             {
                 indexes.Add(_explorer.IndexOf(t));
-                var deliveries = t.Deliveries;
-                var done = deliveries.CompletedBytes + t.RunningBytes;
+                var deliveries = t.Work.Deliveries;
+                var done = deliveries.CompletedBytes + t.Work.RunningBytes;
                 // Una recopia reemplaza al fichero ya entregado: no suma a lo entregado (no es una entrega
                 // nueva), pero en lo que se ve vuelve a estar por copiar. Copiar 6, borrarlos y volver a
                 // tirarlos se ve como una copia normal: de 0 a 6, no de 6 a 12.
-                var repeatWritten = t.Running.Where(r => !r.CountsAsNew).Sum(r => r.BytesWritten);
+                var repeatWritten = t.Work.Running.Where(r => !r.CountsAsNew).Sum(r => r.BytesWritten);
                 // Lo cancelado desde la última tirada sigue en el total: cancelar no se ve como «100 %».
-                var progressTotal = deliveries.TotalBytes + t.CancelledRecentBytes;
-                var progressDone = Math.Clamp(done - t.RepeatBytesOpen + repeatWritten, 0, progressTotal);
-                var remaining = Math.Max(0, deliveries.TotalBytes - done) + Math.Max(0, t.RepeatBytesOpen - repeatWritten);
+                var progressTotal = deliveries.TotalBytes + t.Work.CancelledRecentBytes;
+                var progressDone = Math.Clamp(done - t.Work.RepeatBytesOpen + repeatWritten, 0, progressTotal);
+                var remaining = Math.Max(0, deliveries.TotalBytes - done) + Math.Max(0, t.Work.RepeatBytesOpen - repeatWritten);
                 // La ETA sale de la media, no de la instantánea: así no salta con la caché del sistema.
                 TimeSpan? eta = t.Speed.Average > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.Speed.Average) : null;
                 return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.IsConnected, t.Priority,
-                    done, deliveries.TotalBytes, deliveries.FilesDone, deliveries.FilesTotal, t.FilesFailed, t.FilesSkipped,
+                    done, deliveries.TotalBytes, deliveries.FilesDone, deliveries.FilesTotal, t.Work.FilesFailed, t.Work.FilesSkipped,
                     t.Speed.Average, t.Speed.Current, eta,
-                    [.. t.Running.OrderBy(r => r.Id).Select(r => new RunningFile(r.Id, RelativeOf(r), r.BytesWritten, r.File.Length, r.Writing))],
-                    t.FilesRecopied, t.Speed.WorkingTime, progressDone, progressTotal, t.RepeatsOpen,
-                    t.FilesCancelled, t.CancelledRecentFiles, t.FilesDeleted, t.FilesMoved,
-                    RamInUse: t.IsolatedBudget?.InUse ?? t.SharedQueued,
+                    [.. t.Work.Running.OrderBy(r => r.Id).Select(r => new RunningFile(r.Id, RelativeOf(r), r.BytesWritten, r.File.Length, r.Writing))],
+                    t.Work.FilesRecopied, t.Speed.WorkingTime, progressDone, progressTotal, t.Work.RepeatsOpen,
+                    t.Work.FilesCancelled, t.Work.CancelledRecentFiles, t.Work.FilesDeleted, t.Work.FilesMoved,
+                    RamInUse: t.IsolatedBudget?.InUse ?? t.Work.SharedQueued,
                     RamLimit: t.IsolatedBudget?.Capacity ?? Memory.SharedRamWithExtraOf(t));
             }).ToList();
             // Lo que le queda a cada lector: cada fichero de origen una vez, aunque vaya a varios destinos.
@@ -49,7 +49,7 @@ public sealed partial class CopyEngine
             }
             readers = [
                 .. _readers.Live.Select(r => WithPending(r.Stats, r.Pending)),
-                .. _state.Targets.Where(t => t.Isolated is not null).Select(t => WithPending(t.Isolated!.Stats, t.Isolated!.Pending))];
+                .. _state.Targets.Where(t => t.Work.Isolated is not null).Select(t => WithPending(t.Work.Isolated!.Stats, t.Work.Isolated!.Pending))];
 
             ramInUse = Memory.Shared.InUse;
             ramCapacity = Memory.Shared.Capacity;

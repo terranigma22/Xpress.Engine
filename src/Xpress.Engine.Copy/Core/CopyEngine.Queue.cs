@@ -12,7 +12,7 @@ public sealed partial class CopyEngine
         lock (Sync)
         {
             kicks = [.. _readers.Live.Select(r => (Action)r.Kick),
-                .. _state.Targets.Where(t => t.Isolated is not null).Select(t => (Action)t.Isolated!.Kick)];
+                .. _state.Targets.Where(t => t.Work.Isolated is not null).Select(t => (Action)t.Work.Isolated!.Kick)];
         }
         foreach (var kick in kicks) kick();
     }
@@ -66,11 +66,11 @@ public sealed partial class CopyEngine
 
         if (t.Target.IsIsolated)
         {
-            var worker = t.Target.Isolated;
+            var worker = t.Target.Work.Isolated;
             if (worker is null)
             {
                 worker = new IsolatedWorker(this, t.Target);
-                t.Target.Isolated = worker;
+                t.Target.Work.Isolated = worker;
                 worker.Start(_shutdown.Token);
             }
             worker.Pending.Add(t);
@@ -87,7 +87,7 @@ public sealed partial class CopyEngine
     {
         if (!t.Queued) return;
         t.Queued = false;
-        if (t.Target.IsIsolated) t.Target.Isolated?.Pending.Remove(t);
+        if (t.Target.IsIsolated) t.Target.Work.Isolated?.Pending.Remove(t);
         else _readers.Find(t.Volume)?.Pending.Remove(t);
     }
 
@@ -103,9 +103,9 @@ public sealed partial class CopyEngine
     /// <summary>Un escritor aislado se queda sin trabajo: desaparece. Bajo <see cref="Sync"/>.</summary>
     internal void IsolatedFinished(Target target, IsolatedWorker worker)
     {
-        if (ReferenceEquals(target.Isolated, worker))
+        if (ReferenceEquals(target.Work.Isolated, worker))
         {
-            target.Isolated = null;
+            target.Work.Isolated = null;
             _state.FinishedLoops.Add(worker.Loop);
             // El escritor terminó: su RAM guardada se suelta ya, sin esperar a que el engine entero
             // se quede sin trabajo. Así varios dispositivos no acumulan búferes ociosos.
@@ -130,8 +130,8 @@ public sealed partial class CopyEngine
     private void LeaveRunning(Transfer t)
     {
         t.Writing = false;
-        t.Target.Running.Remove(t);
+        t.Target.Work.Running.Remove(t);
         var written = t.ResetBytes();
-        if (t.CountsAsNew) t.Target.AddRunningBytes(-written);
+        if (t.CountsAsNew) t.Target.Work.AddRunningBytes(-written);
     }
 }

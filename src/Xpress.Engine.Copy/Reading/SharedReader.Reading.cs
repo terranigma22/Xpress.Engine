@@ -59,8 +59,8 @@ internal sealed partial class SharedReader
             lock (_engine.Sync)
             {
                 // Cada destino escribe sus ficheros de uno en uno y en orden: este espera al anterior.
-                lane.Previous = t.Target.SharedTail;
-                t.Target.SharedTail = lane.Done.Task;
+                lane.Previous = t.Target.Work.SharedTail;
+                t.Target.Work.SharedTail = lane.Done.Task;
                 _lanes.Add(lane.Done.Task);
                 _active.Add(lane);
             }
@@ -108,7 +108,7 @@ internal sealed partial class SharedReader
             if (_engine.Memory.LimitRam)
             {
                 // «Limitar RAM»: ningún destino pasa de su tope ni a mitad de fichero.
-                while (live.Any(l => l.IsAlive && l.Transfer.Target.SharedQueued + size > _engine.Memory.SharedRamWithExtraOf(l.Transfer.Target)))
+                while (live.Any(l => l.IsAlive && l.Transfer.Target.Work.SharedQueued + size > _engine.Memory.SharedRamWithExtraOf(l.Transfer.Target)))
                 {
                     _step = $"limitando RAM offset={offset}";
                     Stats.State = ReaderState.WaitingWriters;
@@ -195,7 +195,7 @@ internal sealed partial class SharedReader
                 block.Release();
                 return;
             }
-            lane.Transfer.Target.AddSharedQueued(block.Length);
+            lane.Transfer.Target.Work.AddSharedQueued(block.Length);
         }
         catch (ChannelClosedException)
         {

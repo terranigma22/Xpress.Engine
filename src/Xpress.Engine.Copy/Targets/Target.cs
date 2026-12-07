@@ -145,13 +145,6 @@ public sealed class Target
     internal bool Responds() => _engine.DeviceProbe.Responds(this);
 
     /// <summary>
-    /// Ficheros que fallaron hacia este dispositivo: no se pierden. Los de un error no definitivo
-    /// se copian otra vez solos si el dispositivo se desconecta o vuelve; todos, con
-    /// <see cref="RetryFailed"/>. Bajo Sync.
-    /// </summary>
-    internal List<Transfer> Failed { get; } = [];
-
-    /// <summary>
     /// «Copiar ficheros con errores» (como el Copier): vuelve a poner en cola todo lo que falló
     /// hacia este destino en la sesión, también por un error definitivo (por ejemplo, si ya hay
     /// espacio).
@@ -208,60 +201,23 @@ public sealed class Target
     /// </summary>
     public DeleteResult RemoveDropped(RemovalPlan plan, IProgress<DeleteProgress>? progress = null) => _engine.Explorer.RemoveDropped(this, plan, progress);
 
-    /// <summary>Parciales (.xpart) que no se pudieron borrar porque el dispositivo no estaba. Bajo Sync.</summary>
-    internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);
-
     /// <summary>Su velocidad: la actualiza el bucle de telemetría.</summary>
     internal TargetSpeed Speed { get; }
     internal void SetRoot(string root) => _root = root;
 
-    // Marca de sesión: un candado propio para escribirla o borrarla (E/S fuera del candado del engine).
-    internal Lock MarkerLock { get; } = new();
 
-    internal bool MarkerOnDisk { get; set; }
-    internal bool MarkerFailed { get; set; }
+    /// <summary>Su trabajo tal como lo lleva el núcleo (bajo <see cref="CopyEngine.Sync"/>).</summary>
+    internal TargetWork Work { get; } = new();
 
-    /// <summary>
-    /// Las entregas de este destino y los contadores que salen de ellas. Es el único sitio que sabe
-    /// cuántos ficheros y bytes hay en el dispositivo. Bajo <see cref="CopyEngine.Sync"/>.
-    /// </summary>
-    internal TargetDeliveries Deliveries { get; } = new();
-
-    /// <summary>Le queda trabajo pendiente o en curso. Bajo Sync.</summary>
-    internal bool HasOpenWork => Deliveries.FilesDone < Deliveries.FilesTotal || RepeatsOpen > 0 || Running.Count > 0;
-
-    /// <summary>Borrados desde el explorador en curso en este destino. Bajo Sync.</summary>
-    internal int DeletesRunning { get; set; }
-
-    /// <summary>Se completa cuando no queda ningún borrado en curso: el planificador lo espera. Bajo Sync.</summary>
-    internal TaskCompletionSource? DeletesDone { get; set; }
-
-    /// <summary>Recopias (ficheros ya entregados que se vuelven a copiar) pendientes o en curso. Bajo Sync.</summary>
-    internal int RepeatsOpen { get; set; }
-    /// <summary>Bytes de las recopias pendientes o en curso (solo para la ETA). Bajo Sync.</summary>
-    internal long RepeatBytesOpen { get; set; }
-    /// <summary>Recopias terminadas en la sesión. Bajo Sync.</summary>
-    internal int FilesRecopied { get; set; }
-    /// <summary>Bytes de las recopias terminadas: solo para el progreso que se ve, nunca para lo que se cuenta. Bajo Sync.</summary>
-    internal long RecopiedBytes { get; set; }
-
-    /// <summary>Ficheros cancelados en la sesión. Bajo Sync.</summary>
-    internal int FilesCancelled { get; set; }
-    /// <summary>
-    /// Lo cancelado desde la última tirada a este destino: sigue en el progreso que se ve (para que
-    /// cancelar no parezca «completado al 100 %») hasta que se le tire algo nuevo. Bajo Sync.
-    /// </summary>
-    internal int CancelledRecentFiles { get; set; }
-
-    internal long CancelledRecentBytes { get; set; }
-
+    /// <summary>Su marca de sesión.</summary>
+    internal TargetMarker Marker { get; } = new();
     /// <summary>
     /// Lo entregado a este destino en la sesión: cada fichero una sola vez, con cuántas veces se
     /// copió. Es la base para estadísticas y cobros.
     /// </summary>
     public IReadOnlyList<DeliveredFile> GetDelivered()
     {
-        lock (_engine.Sync) return [.. Deliveries.All];
+        lock (_engine.Sync) return [.. Work.Deliveries.All];
     }
 
     /// <summary>
@@ -290,39 +246,7 @@ public sealed class Target
     /// </summary>
     public bool CopyFirst(long transferId) => _engine.CopyFirst(this, transferId);
 
-    /// <summary>
-    /// Bytes compartidos que este destino tiene esperando a ser escritos. Con su tope
-    /// (<see cref="MemoryManager.SharedRamOf"/>) decide si el lector le da el siguiente fichero ya o
-    /// después. En <see cref="MemoryMode.Throughput"/> un destino lento no frena a los rápidos; en
-    /// <see cref="MemoryMode.Bounded"/> el lector espera al más lento solo cuando el fichero no cabe
-    /// entero en la RAM libre o se limita la RAM, como el Copier. Con Interlocked.
-    /// </summary>
-    private long _sharedQueued;
-    internal long SharedQueued => Interlocked.Read(ref _sharedQueued);
-    internal void AddSharedQueued(long bytes) => Interlocked.Add(ref _sharedQueued, bytes);
-
-    /// <summary>
-    /// El último fichero compartido en cola de este destino: cada uno espera al anterior, así un
-    /// destino escribe sus ficheros de uno en uno y en orden (un disco mecánico no salta entre dos).
-    /// Bajo Sync.
-    /// </summary>
-    internal Task SharedTail { get; set; } = Task.CompletedTask;
-
-    /// <summary>Escritor aislado temporal: existe solo mientras este destino tiene trabajo. Bajo Sync.</summary>
-    internal IsolatedWorker? Isolated { get; set; }
-
     /// <summary>RAM de lectura aislada de este destino (su tope dura más que cada escritor).</summary>
     internal RamBudget? IsolatedBudget { get; }
 
-    // Estado bajo CopyEngine.Sync.
-    internal HashSet<Transfer> Running { get; } = [];
-    internal int FilesFailed { get; set; }
-    internal int FilesSkipped { get; set; }
-    internal int FilesDeleted { get; set; }
-    internal int FilesMoved { get; set; }
-
-    // Contadores con Interlocked.
-    private long _runningBytes;
-    internal long RunningBytes => Interlocked.Read(ref _runningBytes);
-    internal void AddRunningBytes(long bytes) => Interlocked.Add(ref _runningBytes, bytes);
 }

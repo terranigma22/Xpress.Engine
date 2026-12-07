@@ -388,7 +388,7 @@ public sealed class RecopyTests
         for (var i = 0; i < 8; i++)
         {
             File.Delete(Path.Combine(dst.Path, "Lote", $"f{i:00}.bin"));
-            lock (engine.Sync) target.Deliveries.Forget(Path.Combine("Lote", $"f{i:00}.bin"));
+            lock (engine.Sync) target.Work.Deliveries.Forget(Path.Combine("Lote", $"f{i:00}.bin"));
         }
         var gone = engine.GetSnapshot().Targets.Single();
         Assert.Equal((12, 12), (gone.FilesDone, gone.FilesTotal));
@@ -440,7 +440,7 @@ public sealed class RecopyTests
         io.BeforeWrite = (_, _) =>
         {
             if (Interlocked.Exchange(ref noticed, 1) == 0)
-                lock (engine.Sync) target.Deliveries.Forget(Path.Combine("Show", "E01.mkv"));
+                lock (engine.Sync) target.Work.Deliveries.Forget(Path.Combine("Show", "E01.mkv"));
             return Task.CompletedTask;
         };
         await engine.Copy([file], [target], new CopyOptions { Structure = Structure.KeepFolder }).Completion.WaitAsync(Timeout, Ct);

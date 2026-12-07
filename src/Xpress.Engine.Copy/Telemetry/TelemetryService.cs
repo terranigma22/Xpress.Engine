@@ -86,12 +86,12 @@ internal sealed class TelemetryService(
     {
         var speed = target.Speed;
         speed.Update(options.TelemetryInterval,
-            writing: target.Running.Count > 0,
+            writing: target.Work.Running.Count > 0,
             paused: !target.CanWork,
-            idle: target.Running.Count == 0 && target.Deliveries.FilesDone == target.Deliveries.FilesTotal,
+            idle: target.Work.Running.Count == 0 && target.Work.Deliveries.FilesDone == target.Work.Deliveries.FilesTotal,
             window: options.SpeedWindow);
         // Una escritura que no avanza: ¿sigue ahí el dispositivo? Si no, se corta.
-        if (target.CanWork && !speed.Probing && target.Running.Any(r => r.Writing)
+        if (target.CanWork && !speed.Probing && target.Work.Running.Any(r => r.Writing)
             && clock.UtcNow - speed.LastProgressUtc > timings.StallProbeAfter)
         {
             speed.Probing = true;

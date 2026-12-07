@@ -91,7 +91,7 @@ public sealed class PerformanceTests
         long worst = 0;
         io.BeforeWrite = async (target, _) =>
         {
-            worst = Math.Max(worst, target.SharedQueued);
+            worst = Math.Max(worst, target.Work.SharedQueued);
             if (target == tb) await Task.Delay(5);
         };
 
@@ -119,7 +119,7 @@ public sealed class PerformanceTests
         long worst = 0;
         io.BeforeWrite = async (target, _) =>
         {
-            worst = Math.Max(worst, target.SharedQueued);
+            worst = Math.Max(worst, target.Work.SharedQueued);
             if (target == tb) await Task.Delay(5);
         };
 
@@ -184,9 +184,9 @@ public sealed class PerformanceTests
         var job = engine.Copy([file], [ta]);
         while (Volatile.Read(ref writes) == 0) await Task.Delay(5, Ct);
         await Task.Delay(300, Ct);
-        var queued = ta.SharedQueued;
+        var queued = ta.Work.SharedQueued;
         await Task.Delay(300, Ct);
-        Assert.Equal(queued, ta.SharedQueued);      // el lector no lee más mientras falte RAM libre
+        Assert.Equal(queued, ta.Work.SharedQueued);      // el lector no lee más mientras falte RAM libre
 
         probe.Free = 4L * 1024 * 1024 * 1024;
         gate.SetResult();
@@ -244,7 +244,7 @@ public sealed class PerformanceTests
         await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single(t => t.Id == slow.Id).Running.Count > 0, "el lento empieza");
         var fastJob = engine.Copy([fastFile], [fast]);
         await fastJob.Completion.WaitAsync(Timeout, Ct);
-        await WaitUntilAsync(() => fast.Isolated is null, "el escritor rápido termina");
+        await WaitUntilAsync(() => fast.Work.Isolated is null, "el escritor rápido termina");
 
         Assert.False(slowJob.Completion.IsCompleted, "el lento sigue copiando");
         // El rápido ya soltó sus búferes; antes se quedaban retenidos hasta que el engine entero parase.

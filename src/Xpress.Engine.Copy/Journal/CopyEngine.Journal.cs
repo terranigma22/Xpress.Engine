@@ -14,12 +14,12 @@ public sealed partial class CopyEngine
             var targets = new List<JournalTarget>();
             foreach (var target in _state.Targets)
             {
-                var open = _state.Transfers.Values.Where(t => t.Target == target).Concat(target.Failed.Where(f => f.Transient))
+                var open = _state.Transfers.Values.Where(t => t.Target == target).Concat(target.Work.Failed.Where(f => f.Transient))
                     .OrderBy(t => t.Id).Select(FileOf).ToList();
-                var failed = target.Failed.Where(f => !f.Transient).OrderBy(t => t.Id).Select(FileOf).ToList();
+                var failed = target.Work.Failed.Where(f => !f.Transient).OrderBy(t => t.Id).Select(FileOf).ToList();
                 if (open.Count + failed.Count == 0) continue;
                 targets.Add(new JournalTarget(target.SessionId, target.Root, target.Identity.Values, JournalConfig.Of(target.Config),
-                    target.MarkerFailed, [.. target.Deliveries.All], open, failed, target.Labels));
+                    target.Marker.Failed, [.. target.Work.Deliveries.All], open, failed, target.Labels));
             }
             return targets.Count == 0 ? null : new JournalSession(Clock.UtcNow, targets);
         }
@@ -102,15 +102,15 @@ public sealed partial class CopyEngine
                     }
                     target = new Target(this, _state.NextTargetId(), root, config, identity, entry.SessionId)
                     {
-                        MarkerFailed = entry.MarkerFailed,
-                        MarkerOnDisk = found is not null,   // su marca está ahí: se quita al terminar
                         Labels = entry.Labels ?? new Dictionary<string, string>(),
                     };
+                    target.Marker.Failed = entry.MarkerFailed;
+                    target.Marker.OnDisk = found is not null;   // su marca está ahí: se quita al terminar
                     target.SetConnected(found is not null);
                     _state.Targets.Add(target);
                 }
-                foreach (var d in entry.Delivered) target.Deliveries.Restore(d);
-                target.Deliveries.TrimSample();
+                foreach (var d in entry.Delivered) target.Work.Deliveries.Restore(d);
+                target.Work.Deliveries.TrimSample();
                 restored.Add((entry, target));
             }
 
@@ -123,7 +123,7 @@ public sealed partial class CopyEngine
                     if (_state.ActiveDestinations.ContainsKey(t.DestinationPath)) continue;   // ya va hacia ahí
                     job.Transfers.Add(t);
                     t.Repeat = IsDelivered(target, f.Destination);
-                    t.Returning = t.Repeat && !target.Deliveries.Contains(f.Destination);
+                    t.Returning = t.Repeat && !target.Work.Deliveries.Contains(f.Destination);
                     t.Restored = true;
                     Count(t, +1);
                     job.Open++;
@@ -137,13 +137,13 @@ public sealed partial class CopyEngine
                     var t = RestoredTransfer(job, target, f, VolumeFor);
                     job.Transfers.Add(t);
                     t.State = TransferState.Failed;
-                    target.FilesFailed++;
-                    target.Failed.Add(t);
+                    target.Work.FilesFailed++;
+                    target.Work.Failed.Add(t);
                 }
             }
             _journal.MarkDirty();
             job.TryFinish(_hub);
-            foreach (var target in job.Targets.Where(t => !t.HasOpenWork)) _markers.ReleaseLater(target);
+            foreach (var target in job.Targets.Where(t => !t.Work.HasOpenWork)) _markers.ReleaseLater(target);
         }
         Kick();
         return job;
@@ -151,8 +151,8 @@ public sealed partial class CopyEngine
 
     /// <summary>Un destino conectado sin nada hecho ni pendiente (recién registrado). Bajo <see cref="Sync"/>.</summary>
     private bool IsEmptyConnected(Target t) =>
-        t.IsConnected && t.Deliveries.FilesTotal + t.FilesSkipped + t.FilesFailed + t.RepeatsOpen == 0 && t.Running.Count == 0
-        && t.Deliveries.Count == 0 && !_state.Transfers.Values.Any(x => x.Target == t);
+        t.IsConnected && t.Work.Deliveries.FilesTotal + t.Work.FilesSkipped + t.Work.FilesFailed + t.Work.RepeatsOpen == 0 && t.Work.Running.Count == 0
+        && t.Work.Deliveries.Count == 0 && !_state.Transfers.Values.Any(x => x.Target == t);
 
     private Transfer RestoredTransfer(CopyJob job, Target target, JournalFile f, Func<string, string> volumeOf)
     {
@@ -189,7 +189,7 @@ public sealed partial class CopyEngine
                 Dequeue(t);
                 CompleteAlreadyThere(t);
             }
-            idle = !target.HasOpenWork;
+            idle = !target.Work.HasOpenWork;
         }
         if (idle) _markers.ReleaseIfIdle(target);
     }

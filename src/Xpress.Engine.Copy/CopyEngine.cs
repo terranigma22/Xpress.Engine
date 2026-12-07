@@ -196,7 +196,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         {
             if (!_state.Targets.Contains(from)) throw new ArgumentException("El origen debe estar registrado en este engine.", nameof(from));
             var list = new Dictionary<string, string>(Planner.PathComparer);
-            foreach (var d in from.Deliveries.All) list[d.RelativePath] = d.SourcePath;
+            foreach (var d in from.Work.Deliveries.All) list[d.RelativePath] = d.SourcePath;
             // Lo que tiene en cola o copiándose (lo cancelado y lo fallido ya no está aquí).
             foreach (var t in _state.Transfers.Values.Where(t => t.Target == from)) list[RelativeOf(t)] = t.File.FullPath;
             items = [.. list.Select(e => (e.Value, e.Key))];
@@ -228,7 +228,7 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
             lock (Sync)
             {
                 loops = [.. _readers.Live.Select(r => r.Loop),
-                    .. _state.Targets.Where(t => t.Isolated is not null).Select(t => t.Isolated!.Loop),
+                    .. _state.Targets.Where(t => t.Work.Isolated is not null).Select(t => t.Work.Isolated!.Loop),
                     .. _state.FinishedLoops];
                 _state.FinishedLoops.Clear();
             }

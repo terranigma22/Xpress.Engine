@@ -87,7 +87,7 @@ internal sealed partial class SharedReader
     /// <summary>Suelta un bloque de un carril y descuenta la RAM que este destino tenía esperando.</summary>
     private static void Release(Lane lane, Block block)
     {
-        lane.Transfer.Target.AddSharedQueued(-block.Length);
+        lane.Transfer.Target.Work.AddSharedQueued(-block.Length);
         block.Release();
     }
 

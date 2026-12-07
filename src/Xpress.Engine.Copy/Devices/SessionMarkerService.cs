@@ -11,21 +11,21 @@ internal sealed class SessionMarkerService(Lock coreSync, BackgroundWork backgro
     public void Ensure(Target target)
     {
         if (!target.Config.SessionMarker) return;
-        lock (target.MarkerLock)
+        lock (target.Marker.Lock)
         {
-            if (target.MarkerOnDisk) return;
+            if (target.Marker.OnDisk) return;
             try
             {
                 SessionMarker.Write(target.Root, target.SessionId);
-                target.MarkerOnDisk = true;
-                target.MarkerFailed = false;
+                target.Marker.OnDisk = true;
+                target.Marker.Failed = false;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // Si el dispositivo sigue ahí, no admite la marca (llena, solo lectura...): se
                 // reconocerá por identidad y ficheros completados. Si se acaba de desconectar, no
                 // cuenta: lo detectará la escritura del fichero.
-                if (target.RootExists) target.MarkerFailed = true;
+                if (target.RootExists) target.Marker.Failed = true;
             }
         }
     }
@@ -36,17 +36,17 @@ internal sealed class SessionMarkerService(Lock coreSync, BackgroundWork backgro
         // Al cerrar el engine, lo que queda se cancela, pero sigue pendiente en el diario: la marca se
         // queda para reconocer el dispositivo al continuar.
         if (shutdown.IsCancellationRequested) return;
-        lock (target.MarkerLock)
+        lock (target.Marker.Lock)
         {
             bool open;
-            lock (coreSync) open = target.HasOpenWork;
+            lock (coreSync) open = target.Work.HasOpenWork;
             // Con ficheros fallidos que se copiarán al volver, la marca se queda: es la que lo reconoce.
-            lock (coreSync) open |= target.Failed.Any(f => f.Transient);
-            if (open || !target.MarkerOnDisk || !target.IsConnected) return;
+            lock (coreSync) open |= target.Work.Failed.Any(f => f.Transient);
+            if (open || !target.Marker.OnDisk || !target.IsConnected) return;
             try
             {
                 SessionMarker.Delete(target.Root);
-                target.MarkerOnDisk = false;
+                target.Marker.OnDisk = false;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

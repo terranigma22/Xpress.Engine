@@ -46,15 +46,15 @@ internal sealed partial class SharedReader
     {
         // Un ayudante solo lee lo que tiene; nadie lee para un destino que ya recibe otra lectura.
         var ready = Pending.Where(t => t.Target.CanWork && !_readingFor.Contains(t.Target)
-            && (!extra || t.Target.SharedQueued == 0)
+            && (!extra || t.Target.Work.SharedQueued == 0)
             && (helper is null || helper.Has.GetValueOrDefault(t.File.FullPath) is not null)).ToList();
         // Como GetFileToRead del Copier: abre una lectura quien está por debajo de su RAM por proceso;
         // se suman a ella los demás destinos del fichero que estén dentro del margen extra.
-        var hasRoom = ready.Where(t => t.Target.SharedQueued < _engine.Memory.SharedRamOf(t.Target)).ToList();
+        var hasRoom = ready.Where(t => t.Target.Work.SharedQueued < _engine.Memory.SharedRamOf(t.Target)).ToList();
         waitingForRoom = ready.Count > 0 && hasRoom.Count == 0;
         var leaders = hasRoom.Select(t => t.File.FullPath).ToHashSet(StringComparer.Ordinal);
         var groups = ready
-            .Where(t => leaders.Contains(t.File.FullPath) && t.Target.SharedQueued < _engine.Memory.SharedRamWithExtraOf(t.Target))
+            .Where(t => leaders.Contains(t.File.FullPath) && t.Target.Work.SharedQueued < _engine.Memory.SharedRamWithExtraOf(t.Target))
             .GroupBy(t => t.File.FullPath, StringComparer.Ordinal)
             .ToList();
         var group = groups.Count == 0 ? null : PickGroup(groups, ready);

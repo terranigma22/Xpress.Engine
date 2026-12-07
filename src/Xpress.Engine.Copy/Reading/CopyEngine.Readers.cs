@@ -54,7 +54,7 @@ public sealed partial class CopyEngine
         lock (Sync)
         {
             work = [.. _state.Transfers.Values
-                .Concat(_state.Targets.SelectMany(t => t.Failed.Where(f => f.Transient)))
+                .Concat(_state.Targets.SelectMany(t => t.Work.Failed.Where(f => f.Transient)))
                 .Distinct()
                 .Where(t => !t.IsCancelled && Planner.PathComparer.Equals(t.Volume, volume))
                 .Select(t => (t, t.File.FullPath))];
@@ -76,7 +76,7 @@ public sealed partial class CopyEngine
             {
                 // Pudo terminar, cancelarse o moverse mientras se comprobaba el disco nuevo.
                 if (t.IsCancelled || !Planner.PathComparer.Equals(t.File.FullPath, path)) continue;
-                if (t.IsTerminal && !t.Target.Failed.Contains(t)) continue;
+                if (t.IsTerminal && !t.Target.Work.Failed.Contains(t)) continue;
                 var info = found[path];
                 var queued = t.Queued;
                 if (queued) Dequeue(t);

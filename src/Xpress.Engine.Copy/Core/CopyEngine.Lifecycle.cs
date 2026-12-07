@@ -10,7 +10,7 @@ public sealed partial class CopyEngine
         lock (Sync)
         {
             t.State = TransferState.Running;
-            t.Target.Running.Add(t);
+            t.Target.Work.Running.Add(t);
         }
     }
 
@@ -46,7 +46,7 @@ public sealed partial class CopyEngine
     internal void OnProgress(Transfer t, int bytes)
     {
         t.AddBytes(bytes);
-        if (t.CountsAsNew) t.Target.AddRunningBytes(bytes);
+        if (t.CountsAsNew) t.Target.Work.AddRunningBytes(bytes);
         t.Target.Speed.AddWritten(bytes);
     }
 
@@ -57,7 +57,7 @@ public sealed partial class CopyEngine
         {
             LeaveRunning(t);
             t.State = TransferState.Completed;
-            var deliveries = t.Target.Deliveries;
+            var deliveries = t.Target.Work.Deliveries;
             Deliver(t);
             ForgetFailed(t);   // ya está en el dispositivo: un fallo anterior de esa ruta deja de contar
             t.Job.Open--;
@@ -67,7 +67,7 @@ public sealed partial class CopyEngine
             _journal.MarkDirty();
             _history.File(t, HistoryEvent.Copied);
             _hub.Publish(new FileCompleted(t.Info, t.Repeat));
-            idle = !t.Target.HasOpenWork;
+            idle = !t.Target.Work.HasOpenWork;
             if (!idle) t.Job.TryFinish(_hub);
         }
         if (!idle) return;
@@ -87,20 +87,20 @@ public sealed partial class CopyEngine
             if (t.Queued) Dequeue(t);
             t.State = TransferState.Cancelled;
             Count(t, -1);
-            t.Target.FilesCancelled++;
+            t.Target.Work.FilesCancelled++;
             // Quitado de la lista de trabajo: el usuario lo sacó del trabajo, no lo dejó a medias. No
             // cuenta en lo que se ve de la tirada (el destino acaba «terminado», no «cancelado»).
             if (!t.RemovedFromWork)
             {
-                t.Target.CancelledRecentFiles++;
-                t.Target.CancelledRecentBytes += t.File.Length;
+                t.Target.Work.CancelledRecentFiles++;
+                t.Target.Work.CancelledRecentBytes += t.File.Length;
             }
             t.Job.Open--;
             Forget(t);
             _journal.MarkDirty();
             _hub.Publish(new FileCancelled(t.Info));
             t.Job.TryFinish(_hub);
-            if (!t.Target.HasOpenWork) _markers.ReleaseLater(t.Target);
+            if (!t.Target.Work.HasOpenWork) _markers.ReleaseLater(t.Target);
         }
     }
 
@@ -248,12 +248,12 @@ public sealed partial class CopyEngine
     {
         if (!t.CountsAsNew)
         {
-            t.Target.RepeatsOpen += sign;
-            t.Target.RepeatBytesOpen += sign * t.File.Length;
+            t.Target.Work.RepeatsOpen += sign;
+            t.Target.Work.RepeatBytesOpen += sign * t.File.Length;
         }
         else
         {
-            t.Target.Deliveries.Plan(sign, t.File.Length);
+            t.Target.Work.Deliveries.Plan(sign, t.File.Length);
         }
     }
 
@@ -265,7 +265,7 @@ public sealed partial class CopyEngine
     /// vuelve a copiar (desde otro origen, o con otra fecha u otro tamaño) se reemplaza, pero nunca
     /// se cuenta ni se cobra dos veces. Bajo <see cref="Sync"/>.
     /// </summary>
-    private static bool IsDelivered(Target target, string relative) => target.Deliveries.WasDelivered(relative);
+    private static bool IsDelivered(Target target, string relative) => target.Work.Deliveries.WasDelivered(relative);
 
     /// <summary>
     /// Anota la entrega y la cuenta en el dispositivo. Una recopia de algo que se borró mientras
@@ -275,12 +275,12 @@ public sealed partial class CopyEngine
     /// </summary>
     private void Deliver(Transfer t)
     {
-        var deliveries = t.Target.Deliveries;
+        var deliveries = t.Target.Work.Deliveries;
         if (t.Repeat)
         {
             Count(t, -1);   // una recopia no es una entrega nueva: sale de lo abierto
-            t.Target.FilesRecopied++;
-            t.Target.RecopiedBytes += t.File.Length;
+            t.Target.Work.FilesRecopied++;
+            t.Target.Work.RecopiedBytes += t.File.Length;
             // Vuelve a estar en el dispositivo: si ya se contaba como pendiente (Returning), Count lo
             // acaba de quitar y aquí se cuenta como presente; si se borró a mitad, entra ahora.
             if (deliveries.Record(RelativeOf(t), t.File, Clock.UtcNow)) deliveries.Arrive(t.File.Length);
@@ -299,12 +299,12 @@ public sealed partial class CopyEngine
     /// cada ruta sale una vez por estado. Bajo <see cref="Sync"/>.
     /// </summary>
     private static void ForgetFailed(Transfer t) =>
-        t.Target.Failed.RemoveAll(f => f != t && Planner.PathComparer.Equals(f.DestinationPath, t.DestinationPath));
+        t.Target.Work.Failed.RemoveAll(f => f != t && Planner.PathComparer.Equals(f.DestinationPath, t.DestinationPath));
 
     private void Skip(Transfer t, string reason)
     {
         t.State = TransferState.Skipped;
-        t.Target.FilesSkipped++;
+        t.Target.Work.FilesSkipped++;
         _hub.Publish(new FileSkipped(t.Info, reason));
     }
 
@@ -312,16 +312,16 @@ public sealed partial class CopyEngine
     {
         t.State = TransferState.Failed;
         t.FailReason = reason;
-        t.Target.FilesFailed++;
+        t.Target.Work.FilesFailed++;
         ForgetFailed(t);   // un fallo anterior de la misma ruta no sale dos veces
-        t.Target.Failed.Add(t);
+        t.Target.Work.Failed.Add(t);
         if (countAsOpen) t.Job.Open--;
         Forget(t);
         _journal.MarkDirty();
         _history.File(t, HistoryEvent.Failed, reason);
         _hub.Publish(new FileFailed(t.Info, reason));
         t.Job.TryFinish(_hub);
-        if (!t.Target.HasOpenWork) _markers.ReleaseLater(t.Target);
+        if (!t.Target.Work.HasOpenWork) _markers.ReleaseLater(t.Target);
     }
 
     /// <summary>¿Está ese fichero completo en el destino? Su nombre final, su tamaño y su fecha. Nunca lanza.</summary>
@@ -344,6 +344,6 @@ public sealed partial class CopyEngine
         _hub.Publish(new FileCompleted(t.Info, t.Repeat));
         if (!finish) return;
         t.Job.TryFinish(_hub);
-        if (!t.Target.HasOpenWork) _markers.ReleaseLater(t.Target);
+        if (!t.Target.Work.HasOpenWork) _markers.ReleaseLater(t.Target);
     }
 }

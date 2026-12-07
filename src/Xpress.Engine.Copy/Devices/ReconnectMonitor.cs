@@ -105,7 +105,7 @@ internal sealed class ReconnectMonitor(IReconnectHost host, HealthMonitor health
         var (markerOk, marker) = await ProbeValueAsync(() => SessionMarker.Read(root), ct).ConfigureAwait(false);
         if (!markerOk) return;
 
-        var hadMarker = target.Config.SessionMarker && !target.MarkerFailed;
+        var hadMarker = target.Config.SessionMarker && !target.Marker.Failed;
         var same = marker == target.SessionId;
         if (!same)
         {
@@ -128,7 +128,7 @@ internal sealed class ReconnectMonitor(IReconnectHost host, HealthMonitor health
     /// nueva ruta con el mismo tamaño. Sin ficheros completados no hay prueba (no se reengancha solo).
     /// </summary>
     public static bool HasEvidence(Target target, string root) =>
-        target.Deliveries.Sample.Any(c =>
+        target.Work.Deliveries.Sample.Any(c =>
         {
             var info = new FileInfo(Path.Combine(root, c.Relative));
             return info.Exists && info.Length == c.Length;

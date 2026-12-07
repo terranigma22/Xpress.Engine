@@ -52,7 +52,7 @@ public sealed partial class CopyEngine
     private Task WaitForDeletesAsync(IReadOnlyList<Target> targets, CancellationToken ct)
     {
         List<Task> waits;
-        lock (Sync) waits = [.. targets.Select(t => t.DeletesDone?.Task).OfType<Task>()];
+        lock (Sync) waits = [.. targets.Select(t => t.Work.DeletesDone?.Task).OfType<Task>()];
         return waits.Count == 0 ? Task.CompletedTask : Task.WhenAll(waits).WaitAsync(ct);
     }
 
@@ -118,7 +118,7 @@ public sealed partial class CopyEngine
                     if (mode == CopyMode.Differences) continue;
                 }
                 var free = Planner.FreeSpace(target.Root);
-                var reserved = target.Deliveries.TotalBytes - target.Deliveries.CompletedBytes;
+                var reserved = target.Work.Deliveries.TotalBytes - target.Work.Deliveries.CompletedBytes;
                 // Cada destino con su estructura: el cliente puede dar una distinta a cada uno.
                 var structure = StructureFor(job.Options, target);
 
@@ -149,12 +149,12 @@ public sealed partial class CopyEngine
                         t.Repeat = IsDelivered(target, relative);
                         // Entregado pero ya no está (borrado fuera y aún sin aviso): deja de contar ya,
                         // y el total vuelve a sumarlo desde ahora como pendiente, no al terminar.
-                        if (t.Repeat && target.Deliveries.Contains(relative) && !File.Exists(destination))
-                            target.Deliveries.Forget(relative);
-                        t.Returning = t.Repeat && !target.Deliveries.Contains(relative);
+                        if (t.Repeat && target.Work.Deliveries.Contains(relative) && !File.Exists(destination))
+                            target.Work.Deliveries.Forget(relative);
+                        t.Returning = t.Repeat && !target.Work.Deliveries.Contains(relative);
                         // Una tirada nueva: lo cancelado antes deja de pesar en el progreso.
-                        target.CancelledRecentFiles = 0;
-                        target.CancelledRecentBytes = 0;
+                        target.Work.CancelledRecentFiles = 0;
+                        target.Work.CancelledRecentBytes = 0;
                         Count(t, +1);
                         job.Open++;
                         _state.Transfers[t.Id] = t;

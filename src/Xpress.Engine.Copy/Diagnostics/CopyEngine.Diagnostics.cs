@@ -15,7 +15,7 @@ public sealed partial class CopyEngine
     internal int ActiveTransferCount { get { lock (Sync) return _state.Transfers.Count; } }
     internal int ActiveDestinationCount { get { lock (Sync) return _state.ActiveDestinations.Count; } }
     internal int ActiveReaderCount { get { lock (Sync) return _readers.Count; } }
-    internal int ActiveIsolatedWriterCount { get { lock (Sync) return _state.Targets.Count(t => t.Isolated is not null); } }
+    internal int ActiveIsolatedWriterCount { get { lock (Sync) return _state.Targets.Count(t => t.Work.Isolated is not null); } }
 
     /// <summary>Máximo de lecturas simultáneas observado por volumen. Debe ser siempre 1.</summary>
     internal IReadOnlyDictionary<string, int> MaxReadsByVolume
@@ -30,9 +30,9 @@ public sealed partial class CopyEngine
         {
             var lines = new List<string> { $"SharedRam en uso: {Memory.Shared.InUse}/{Memory.Shared.Capacity}" };
             lines.AddRange(_state.Targets.Select(t =>
-                $"Destino {t.Id} pausado={t.IsPaused} aislado={t.IsIsolated} running={t.Running.Count} " +
-                $"hechos={t.Deliveries.FilesDone}/{t.Deliveries.FilesTotal} ram={(t.IsolatedBudget?.InUse ?? 0)} " +
-                $"escritor={(t.Isolated is null ? "no" : $"cola {t.Isolated.Pending.Count}")}"));
+                $"Destino {t.Id} pausado={t.IsPaused} aislado={t.IsIsolated} running={t.Work.Running.Count} " +
+                $"hechos={t.Work.Deliveries.FilesDone}/{t.Work.Deliveries.FilesTotal} ram={(t.IsolatedBudget?.InUse ?? 0)} " +
+                $"escritor={(t.Work.Isolated is null ? "no" : $"cola {t.Work.Isolated.Pending.Count}")}"));
             lines.AddRange(_readers.Live.Select(r => $"Lector {r.Volume} cola={r.Pending.Count} {r.DebugState}"));
             lines.AddRange(_state.Transfers.Values.Select(t =>
                 $"T{t.Id} job={t.Job.Id} destino={t.Target.Id} estado={t.State} enCola={t.Queued} " +

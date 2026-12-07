@@ -87,7 +87,7 @@ public sealed class MemoryModeTests
         long worst = 0;
         io.BeforeWrite = async (t, _) =>
         {
-            worst = Math.Max(worst, t.SharedQueued);
+            worst = Math.Max(worst, t.Work.SharedQueued);
             await Task.Delay(SlowWriteMs, Ct);
         };
 
@@ -121,7 +121,7 @@ public sealed class MemoryModeTests
         long worst = 0;
         io.BeforeWrite = async (t, _) =>
         {
-            worst = Math.Max(worst, t.SharedQueued);
+            worst = Math.Max(worst, t.Work.SharedQueued);
             // Con el lector adelantándose, el destino llega a tener casi el fichero entero esperando.
             await Task.Delay(20, Ct);
         };
