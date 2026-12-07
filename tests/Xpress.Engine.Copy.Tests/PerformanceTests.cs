@@ -139,7 +139,10 @@ public sealed class PerformanceTests
         var reads = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
         await using var engine = CopyEngine.Create(new EngineOptions
         {
-            SharedRam = 64L * 1024 * 1024, SharedChunk = Chunk, ProcessRam = 256 * 1024, ExtraRam = 64L * 1024 * 1024,
+            SharedRam = 64L * 1024 * 1024,
+            SharedChunk = Chunk,
+            ProcessRam = 256 * 1024,
+            ExtraRam = 64L * 1024 * 1024,
         });
         var ta = engine.AddTarget(a.Path);
         var tb = engine.AddTarget(b.Path);
