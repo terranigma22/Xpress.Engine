@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xpress.Engine.Copy;
 using Xpress.Engine.Devices;
@@ -23,6 +24,8 @@ public sealed class HostFixture : IAsyncLifetime
     public FakeProvider Devices { get; } = new();
     public HttpClient Http { get; } = new();
     public string DeviceRoot => Path.Combine(_dataDir, "memoria");
+    public string DataDir => _dataDir;
+    public IServiceProvider Services => _app!.Services;
 
     public async ValueTask InitializeAsync()
     {
@@ -107,7 +110,9 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
         {
             var snapshot = await host.Http.GetFromJsonAsync<JsonElement>("/api/snapshot", Ct);
             var targets = snapshot.GetProperty("targets");
-            if (targets.GetArrayLength() > 0) { target = targets[0]; break; }
+            // Otros tests pueden añadir destinos propios: se busca el de este dispositivo.
+            var mine = targets.EnumerateArray().Where(t => t.ToString().Contains("MEMORIA", StringComparison.Ordinal)).ToList();
+            if (mine.Count > 0) { target = mine[0]; break; }
             await Task.Delay(200, Ct);
         }
 
@@ -117,6 +122,44 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
         Assert.Equal("memory", memory.GetProperty("kind").GetString());
         Assert.Equal("MEMORIA", memory.GetProperty("name").GetString());
         Assert.Equal(JsonValueKind.Number, memory.GetProperty("targetId").ValueKind);
+    }
+
+    [Fact]
+    public void A_move_request_resolves_to_the_engine_move_options()
+    {
+        // Solo se resuelve: no se lanza ninguna copia.
+        var engine = host.Services.GetRequiredService<CopyEngine>();
+        var resolver = host.Services.GetRequiredService<Services.CopyRequestResolver>();
+        var root = Path.Combine(host.DataDir, "destino-mover");
+        Directory.CreateDirectory(root);
+        var target = engine.AddTarget(root);
+        var source = Path.Combine(host.DataDir, "origen.txt");
+
+        var copy = resolver.Resolve(new Models.CopyRequest([source], [target.Id], null), out var error);
+        Assert.Null(error);
+        Assert.Null(copy!.Options.Move);
+
+        copy = resolver.Resolve(new Models.CopyRequest([source], [target.Id], null, Move: "delete"), out error);
+        Assert.Null(error);
+        Assert.Equal(SourceRemoval.Delete, copy!.Options.Move!.Removal);
+        Assert.True(copy.Options.Move.RemoveEmptyFolders);
+
+        copy = resolver.Resolve(new Models.CopyRequest([source], [target.Id], null, Move: "recycle"), out error);
+        Assert.Null(error);
+        Assert.Equal(SourceRemoval.Recycle, copy!.Options.Move!.Removal);
+
+        Assert.Null(resolver.Resolve(new Models.CopyRequest([source], [target.Id], null, Move: "tirar"), out error));
+        Assert.NotNull(error);
+        Assert.Null(resolver.Resolve(new Models.CopyRequest([source], [target.Id], null, Mode: "mirror", Move: "delete"), out error));
+        Assert.NotNull(error);
+    }
+
+    [Fact]
+    public void The_host_plugs_the_system_recycle_bin()
+    {
+        // Sin papelera, mover a la papelera lanzaría al llamar a Copy; con ella, valida.
+        var options = new XpressEngineHostOptions();
+        Assert.NotNull(options.EngineServices?.RecycleBin);
     }
 }
 

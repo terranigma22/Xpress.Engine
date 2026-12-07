@@ -106,6 +106,8 @@ public sealed class EventFeed
             FileDeleted d => ($"Destino {d.TargetId}: borrado {d.Path} (no está en lo tirado)", "warn"),
             FileMoved m => ($"Destino {m.TargetId}: movido {m.From} → {m.To}", "mute"),
             ItemFailed i => ($"{i.Path}: {i.Reason}", "bad"),
+            SourceRemoved r => (r.Recycled ? $"{N(r.Path)} movido: el origen va a la papelera" : $"{N(r.Path)} movido: origen borrado", "ok"),
+            SourceKept k => ($"{N(k.Path)}: el origen se queda ({k.Reason})", "warn"),
             TargetDisconnected d => ($"Destino {d.TargetId} desconectado: su trabajo espera a que vuelva", "bad"),
             TargetReconnected r => ($"Destino {r.TargetId} reconectado ({r.How}): continúa", "ok"),
             ReconnectAmbiguous a => ($"Un dispositivo podría ser de varias sesiones ({string.Join(", ", a.CandidateTargetIds)}): decide tú", "warn"),

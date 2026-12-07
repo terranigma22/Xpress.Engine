@@ -31,6 +31,19 @@ public sealed class CopyRequestResolver(CopyEngine engine, Settings settings, De
             _ => null,
         };
         if (mode is null) return $"Modo desconocido: {request.Mode}";
+        // Mover: el engine borra (o manda a la papelera) cada origen cuando todos sus destinos lo tienen.
+        MoveOptions? move = null;
+        if (!string.IsNullOrWhiteSpace(request.Move))
+        {
+            move = request.Move.ToLowerInvariant() switch
+            {
+                "delete" => new MoveOptions { Removal = SourceRemoval.Delete },
+                "recycle" => new MoveOptions { Removal = SourceRemoval.Recycle },
+                _ => null,
+            };
+            if (move is null) return $"Forma de mover desconocida: {request.Move}";
+            if (mode != CopyMode.Copy) return "Mover solo se puede con el modo Copiar.";
+        }
         // Cada destino con la estructura de su categoría (discos y red, memorias, celulares), como el
         // Copier; «onlyFiles» es el clic derecho: fuerza Ficheros salvo con Carpeta personalizada.
         // Soltado dentro de una carpeta del explorador: un fichero queda en ella; una carpeta, dentro con lo suyo.
@@ -51,6 +64,7 @@ public sealed class CopyRequestResolver(CopyEngine engine, Settings settings, De
             StructureOf = t => into ?? settings.StructureFor(devices.DeviceOf(t.Root)?.Kind),
             OnlyFiles = request.OnlyFiles ?? false,
             Mode = mode.Value,
+            Move = move,
         };
         copy = new ResolvedCopy(paths, targets, options);
         return null;

@@ -79,6 +79,10 @@ export interface MemoryInfo {
 
 /** Copiar, o dejar el destino igual que lo tirado. */
 export type CopyMode = 'copy' | 'differences' | 'mirror' | 'sync';
+/** Lo que hace una tirada: un modo del engine, o mover (copiar y quitar el origen cuando todos los destinos lo tienen). */
+export type DropMode = CopyMode | 'move';
+/** Cómo se quita el origen al mover: borrado o a la papelera. */
+export type MoveRemoval = 'delete' | 'recycle';
 
 export interface SyncPreview {
   targetId: number;
@@ -462,8 +466,8 @@ export const api = {
     call<{ cancelled: number }>('/readers/cancel', { method: 'POST', body: JSON.stringify({ root }) }),
   exportToday: () => call<{ path: string }>('/today/export', { method: 'POST' }),
   /** «explorer»: soltado en el explorador de un destino, en «folder» (vacía: la raíz). */
-  copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy', folder?: string, explorer?: boolean) =>
-    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode, folder, explorer }) }),
+  copy: (paths: string[], targetIds?: number[], onlyFiles?: boolean, mode: CopyMode = 'copy', folder?: string, explorer?: boolean, move?: MoveRemoval) =>
+    call<{ jobId: number }>('/copy', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode, folder, explorer, move }) }),
   /** Quitar tirando (Ctrl al soltar): lo que se quitaría de cada destino, sin tocar nada. */
   removePreview: (paths: string[], targetIds: number[] | undefined, onlyFiles: boolean, folder?: string, explorer?: boolean) =>
     call<RemovePreview[]>('/remove/preview', { method: 'POST', body: JSON.stringify({ paths, targetIds, onlyFiles, mode: 'copy', folder, explorer }) }),

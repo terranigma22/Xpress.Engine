@@ -23,7 +23,7 @@ public static class DemoMode
         if (write is null && read is null) return null;
         if (write is { } w) Console.WriteLine($"Modo demo: escritura limitada a {w} MB/s por destino");
         if (read is { } r) Console.WriteLine($"Modo demo: cada lectura limitada a {r} MB/s");
-        return new EngineServices { Io = new SlowIo(read, write) };
+        return new EngineServices { Io = new SlowIo(read, write), RecycleBin = Platform.RecycleBin.Default };
     }
 
     private static double? Rate(string variable) =>

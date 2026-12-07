@@ -10,8 +10,11 @@ public sealed class XpressEngineHostOptions
     /// <summary>De dónde salen los dispositivos. Por defecto, el proveedor del sistema.</summary>
     public IDeviceProvider Devices { get; set; } = DeviceProvider.Default;
 
-    /// <summary>Piezas enchufables del engine (por ejemplo, el modo demo). Por defecto, ninguna.</summary>
-    public EngineServices? EngineServices { get; set; }
+    /// <summary>
+    /// Piezas enchufables del engine (por ejemplo, el modo demo). Por defecto, solo la papelera del
+    /// sistema, para mover a la papelera; quien las cambie y quiera papelera la pone él.
+    /// </summary>
+    public EngineServices? EngineServices { get; set; } = new() { RecycleBin = Platform.RecycleBin.Default };
 }
 
 /// <summary>Registro en DI de todo lo del host: JSON, CORS, el engine y los servicios (todos singletons).</summary>

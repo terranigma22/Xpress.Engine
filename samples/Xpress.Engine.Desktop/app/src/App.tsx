@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, formatBytes, type AppSettings, type CopyMode, type Device, type FeedItem, type RemovePreview, type SessionView, type Snapshot, type SyncPreview } from './api';
+import { api, formatBytes, type AppSettings, type CopyMode, type DropMode, type Device, type FeedItem, type RemovePreview, type SessionView, type Snapshot, type SyncPreview } from './api';
 import { Icon } from './icons';
 import { Confirm } from './Confirm';
 import { FilterSelect } from './FilterSelect';
@@ -80,9 +80,9 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>();
   // «Ficheros» forzado en la próxima tirada (el clic derecho del Copier). También vale tener Alt pulsada.
   const [onlyNext, setOnlyNext] = useState(false);
-  const [mode, setMode] = useState<CopyMode>('copy');
+  const [mode, setMode] = useState<DropMode>('copy');
   const [cloneOpen, setCloneOpen] = useState(false);
-  const modeRef = useRef<CopyMode>('copy');
+  const modeRef = useRef<DropMode>('copy');
   // Quitar tirando (⌘ en Mac, Ctrl en Windows, al soltar): lo que se quitaría, para confirmar.
   const [removeAsk, setRemoveAsk] = useState<{ paths: string[]; ids?: number[]; only: boolean; folder?: string; explorer?: boolean; plans: RemovePreview[] } | null>(null);
   const [syncAsk, setSyncAsk] = useState<{ paths: string[]; ids?: number[]; only: boolean; mode: CopyMode; plans: SyncPreview[] } | null>(null);
@@ -378,7 +378,8 @@ export default function App() {
           if (into && targetsRef.current.some(t => t.id === into.id && t.root === into.root)) {
             const m = modeRef.current;
             const folder = folderAt(p.position.x, p.position.y) ?? into.path;
-            api.copy(p.paths, [into.id], onlyNextRef.current || alt, m === 'copy' ? 'copy' : m, folder || undefined, true).catch(fail);
+            const move = m === 'move' ? 'recycle' as const : undefined;
+            api.copy(p.paths, [into.id], onlyNextRef.current || alt, m === 'move' ? 'copy' : m, folder || undefined, true, move).catch(fail);
             if (m !== 'copy') setMode('copy');
             if (onlyNextRef.current) setOnlyNext(false);
             return;
@@ -388,7 +389,11 @@ export default function App() {
           const only = onlyNextRef.current || alt;
           const m = modeRef.current;
           if (m === 'copy') api.copy(p.paths, ids, only).catch(fail);
-          else {
+          else if (m === 'move') {
+            // Mover: el origen va a la papelera cuando todos los destinos lo tienen completo.
+            api.copy(p.paths, ids, only, 'copy', undefined, undefined, 'recycle').catch(fail);
+            setMode('copy');   // vale para una sola tirada
+          } else {
             // Los modos que borran se confirman con lo que se hará; si no hay nada que borrar, van directos.
             api.copyPreview(p.paths, ids, only, m).then(plans => {
               if (plans.some(x => x.deleteCount > 0 || x.refused)) setSyncAsk({ paths: p.paths, ids, only, mode: m, plans });

@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CopyMode } from './api';
+import type { DropMode } from './api';
 import { Icon, type IconName } from './icons';
 
-const modes: { mode: CopyMode; icon: IconName; label: string; hint: string }[] = [
+const modes: { mode: DropMode; icon: IconName; label: string; hint: string }[] = [
   { mode: 'copy', icon: 'modeCopy', label: 'Copiar', hint: 'Copia lo tirado; no borra nada' },
+  { mode: 'move', icon: 'modeMove', label: 'Mover', hint: 'Copia lo tirado y manda el origen a la papelera cuando todos los destinos lo tienen' },
   { mode: 'differences', icon: 'modeDiff', label: 'Eliminar diferencias', hint: 'Borra del destino lo que no está en lo tirado, sin copiar' },
   { mode: 'mirror', icon: 'modeMirror', label: 'Espejo', hint: 'Borra lo que sobra y copia lo que falta' },
   { mode: 'sync', icon: 'modeSync', label: 'Sincronizar', hint: 'Como Espejo, pero lo que está en otra carpeta se mueve' },
 ];
 
 /** Qué hace la próxima tirada: un icono; al pulsarlo, los modos. Vuelve a Copiar tras cada tirada. */
-export function ModeButton({ value, onChange }: { value: CopyMode; onChange: (m: CopyMode) => void }) {
+export function ModeButton({ value, onChange }: { value: DropMode; onChange: (m: DropMode) => void }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
