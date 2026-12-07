@@ -1,9 +1,4 @@
-using Xpress.Engine.Copy;
-
-namespace Xpress.Engine.Server;
-
-/// <summary>Un evento ya redactado para la interfaz.</summary>
-public sealed record FeedItem(long Seq, DateTime At, string Level, string Text);
+namespace Xpress.Engine.Server.Services;
 
 /// <summary>
 /// Guarda los últimos eventos del engine redactados en español, para que la interfaz los pida

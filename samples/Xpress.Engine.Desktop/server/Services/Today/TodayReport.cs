@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 
-namespace Xpress.Engine.Server;
+namespace Xpress.Engine.Server.Services;
 
 /// <summary>
 /// El día en un único fichero HTML, sin nada externo: totales arriba y cada dispositivo atendido

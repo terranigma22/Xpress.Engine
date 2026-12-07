@@ -8,5 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Xpress.Engine.Copy.Tests" />
+    <!-- Solo para el modo demo del servidor de muestra (frenar la E/S con IEngineIo). -->
+    <InternalsVisibleTo Include="xpress-engine-server" />
   </ItemGroup>
 </Project>
