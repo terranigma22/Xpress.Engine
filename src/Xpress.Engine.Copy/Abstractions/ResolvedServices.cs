@@ -5,5 +5,8 @@ internal sealed record ResolvedServices(
     IClock Clock,
     IVolumeResolver VolumeResolver,
     IDeviceProbe DeviceProbe,
+    IFileFilter FileFilter,
+    IHistorySink? HistorySink,
+    IJournalStore? JournalStore,
     EngineTimings Timings,
     IEngineIo Io);

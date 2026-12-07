@@ -1,21 +1,23 @@
+using System.IO.Enumeration;
+
 namespace Xpress.Engine.Copy.Internal;
 
 /// <summary>Convierte las rutas a copiar en la lista de ficheros.</summary>
 internal static class Planner
 {
+    // Qué se salta lo decide el filtro (IFileFilter), no el sistema.
     private static readonly EnumerationOptions Enumeration = new()
     {
         RecurseSubdirectories = true,
         IgnoreInaccessible = true,
-        // Por defecto se saltan ocultos y de sistema (Thumbs.db, desktop.ini, .DS_Store...).
-        AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+        AttributesToSkip = 0,
     };
 
     /// <summary>
     /// Recorre lo tirado. Cada fichero guarda de dónde viene (volumen y carpeta tirada); la ruta en
     /// cada destino la decide después su estructura (<see cref="StructureResolver"/>).
     /// </summary>
-    public static List<SourceFile> Expand(IEnumerable<string> items, Func<string, string> volumeOf)
+    public static List<SourceFile> Expand(IEnumerable<string> items, Func<string, string> volumeOf, IFileFilter filter)
     {
         var files = new List<SourceFile>();
         foreach (var item in items)
@@ -29,7 +31,7 @@ internal static class Planner
             {
                 var root = Path.TrimEndingDirectorySeparator(full);
                 var volume = volumeOf(root);
-                foreach (var path in Directory.EnumerateFiles(root, "*", Enumeration))
+                foreach (var path in FilesIn(root, filter))
                     files.Add(Describe(path, volume, root));
             }
             else
@@ -39,6 +41,15 @@ internal static class Planner
         }
         return files;
     }
+
+    /// <summary>Los ficheros de una carpeta y sus subcarpetas que deja pasar el filtro.</summary>
+    private static IEnumerable<string> FilesIn(string root, IFileFilter filter) =>
+        new FileSystemEnumerable<string>(root, (ref entry) => entry.ToFullPath(), Enumeration)
+        {
+            ShouldIncludePredicate = (ref entry) => !entry.IsDirectory
+                && filter.IncludeFile(entry.ToFullPath(), entry.Attributes, entry.Length),
+            ShouldRecursePredicate = (ref entry) => filter.IncludeFolder(entry.ToFullPath(), entry.Attributes),
+        };
 
     /// <summary>Vuelve a leer tamaño y fecha del origen (al empezar cada intento).</summary>
     public static SourceFile Refresh(SourceFile file)

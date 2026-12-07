@@ -19,7 +19,7 @@ public sealed partial class CopyEngine
         var list = paths.ToList();
         var volumes = VolumeResolver.Snapshot();
         string VolumeFor(string path) => volumes.VolumeOf(path);
-        var files = Planner.Expand(list, VolumeFor);
+        var files = Planner.Expand(list, VolumeFor, FileFilter);
         return [.. from.Distinct().Select(target => PlanRemovalFor(target, files, options))];
     }
 

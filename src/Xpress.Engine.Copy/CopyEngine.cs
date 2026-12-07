@@ -12,7 +12,10 @@ public sealed partial class CopyEngine : IAsyncDisposable
 {
     private readonly CancellationTokenSource _shutdown = new();
     private readonly EventHub _hub = new();
-    private readonly HistoryWriter? _history;
+    private readonly IHistorySink? _history;
+    // El historial de serie lo cierra el engine; uno del cliente, el cliente.
+    private readonly bool _ownsHistory;
+    private readonly IJournalStore? _journal;
     private readonly List<Target> _targets = [];
     // Lectores vivos, uno por volumen de origen. Nacen con el primer fichero y mueren al quedarse sin trabajo.
     private readonly Dictionary<string, SharedReader> _readers = new(Planner.PathComparer);
@@ -46,6 +49,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     {
         Clock = services.Clock;
         Timings = services.Timings;
+        FileFilter = services.FileFilter;
         Io = services.Io;
         VolumeResolver = services.VolumeResolver;
         DeviceProbe = services.DeviceProbe;
@@ -86,7 +90,10 @@ public sealed partial class CopyEngine : IAsyncDisposable
         // sigue vivo y coherente. Un bucle nunca puede quedarse muerto en silencio.
         _telemetry = SuperviseAsync("telemetría", RunTelemetryAsync, _shutdown.Token);
         _planner = SuperviseAsync("planificador", RunPlannerAsync, _shutdown.Token);
-        _history = options.HistoryDir is { Length: > 0 } dir ? new HistoryWriter(dir) : null;
+        // El de serie se crea aquí, tras validar: si las opciones no valen, no queda un hilo abierto.
+        _ownsHistory = services.HistorySink is null;
+        _history = services.HistorySink ?? (options.HistoryDir is { Length: > 0 } dir ? new FileHistorySink(dir) : null);
+        _journal = services.JournalStore;
         _watch = SuperviseAsync("reconexión", RunReconnectWatchAsync, _shutdown.Token);
     }
 
@@ -115,7 +122,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// la pieza de serie.
     /// </summary>
     public static CopyEngine Create(EngineOptions? options, EngineServices? services) =>
-        new(options ?? new EngineOptions(), (services ?? new EngineServices()).Resolve());
+        Build(options ?? new EngineOptions(), services ?? new EngineServices());
+
+    private static CopyEngine Build(EngineOptions options, EngineServices services) => new(options, services.Resolve(options));
 
     /// <summary>La hora del engine.</summary>
     internal IClock Clock { get; }
@@ -125,6 +134,9 @@ public sealed partial class CopyEngine : IAsyncDisposable
 
     /// <summary>Puntos de observación de la E/S (solo las pruebas ponen uno propio).</summary>
     internal IEngineIo Io { get; }
+
+    /// <summary>Qué se recorre al expandir una carpeta tirada.</summary>
+    internal IFileFilter FileFilter { get; }
 
     /// <summary>A qué volumen pertenece cada ruta de origen.</summary>
     internal IVolumeResolver VolumeResolver { get; }
@@ -431,7 +443,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         {
             foreach (var t in _transfers.Values.ToList()) OnCancelled(t);
         }
-        if (_history is not null) await _history.DisposeAsync().ConfigureAwait(false);
+        if (_ownsHistory && _history is IAsyncDisposable history) await history.DisposeAsync().ConfigureAwait(false);
         _hub.Complete();
         _shutdown.Dispose();
     }
@@ -442,7 +454,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         if (_history is null) return;
         var now = Clock.UtcNow;
         var ms = t.StartedUtc is { } started ? Math.Max(0, (long)(now - started).TotalMilliseconds) : 0;
-        _history.Add(new HistoryEntry(now, what, t.Target.SessionId, t.Target.Root, t.Target.Identity.Values, t.Target.Labels,
+        _history.Write(new HistoryEntry(now, what, t.Target.SessionId, t.Target.Root, t.Target.Identity.Values, t.Target.Labels,
             Path.GetRelativePath(t.Target.Root, t.DestinationPath), t.File.FullPath, t.File.Length,
             what == HistoryEvent.Copied && t.Repeat, ms, reason));
     }
@@ -609,7 +621,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         string VolumeFor(string path) => volumes.VolumeOf(path);
         foreach (var path in request.Paths)
         {
-            try { files.AddRange(Planner.Expand([path], VolumeFor)); }
+            try { files.AddRange(Planner.Expand([path], VolumeFor, FileFilter)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 failures.Add((path, e is FileNotFoundException or DirectoryNotFoundException
@@ -802,7 +814,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     }
 
     private void LogSync(Target target, HistoryEvent what, string path, string source, long size, string? reason = null) =>
-        _history?.Add(new HistoryEntry(Clock.UtcNow, what, target.SessionId, target.Root, target.Identity.Values, target.Labels,
+        _history?.Write(new HistoryEntry(Clock.UtcNow, what, target.SessionId, target.Root, target.Identity.Values, target.Labels,
             path, source, size, false, 0, reason));
 
     /// <summary>
@@ -816,7 +828,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
         var list = paths.ToList();
         var volumes = VolumeResolver.Snapshot();
         string VolumeFor(string path) => volumes.VolumeOf(path);
-        var files = Planner.Expand(list, VolumeFor);
+        var files = Planner.Expand(list, VolumeFor, FileFilter);
         return [.. to.Distinct().Select(target =>
         {
             var work = ComputeSync(target, list, files, options, VolumeFor);
@@ -2015,7 +2027,7 @@ public sealed partial class CopyEngine : IAsyncDisposable
     /// <summary>Escribe el diario (o lo borra si no queda nada). Nunca lanza: el diario no puede parar la copia.</summary>
     private void SaveJournal(bool closing = false)
     {
-        if (Options.JournalPath is not { } path) return;
+        if (_journal is not { } store) return;
         lock (_journalLock)
         {
             if (_journalClosed) return;
@@ -2025,8 +2037,8 @@ public sealed partial class CopyEngine : IAsyncDisposable
             try
             {
                 var journal = GetJournal();
-                if (journal is null) File.Delete(path);
-                else journal.Write(path);
+                if (journal is null) store.Clear();
+                else store.Save(journal);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Xpress.Engine.Copy.Tests;
 
 /// <summary>
@@ -100,5 +102,110 @@ public sealed class ExtensibilityTests
             if (DateTime.UtcNow > limit) throw new TimeoutException($"No se cumplió: {what}");
             await Task.Delay(20, Ct);
         }
+    }
+
+    private sealed class OnlyMkv : IFileFilter
+    {
+        public bool IncludeFolder(string fullPath, FileAttributes attributes) => true;
+
+        public bool IncludeFile(string fullPath, FileAttributes attributes, long length) =>
+            fullPath.EndsWith(".mkv", StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_client_file_filter_decides_what_a_folder_brings()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        src.File("Show/E01.mkv", 1000, seed: 1);
+        src.File("Show/notas.txt", 1000, seed: 2);
+        src.File("Show/.oculto.mkv", 1000, seed: 3);   // el de serie lo saltaría; este no
+
+        await using var engine = CopyEngine.Create(null, new EngineServices { FileFilter = new OnlyMkv() });
+        var result = await engine.Copy(Path.Combine(src.Path, "Show"), [dst.Path]).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(2, result.Completed);
+        Assert.True(File.Exists(Path.Combine(dst.Path, "Show", "E01.mkv")));
+        Assert.True(File.Exists(Path.Combine(dst.Path, "Show", ".oculto.mkv")));
+        Assert.False(File.Exists(Path.Combine(dst.Path, "Show", "notas.txt")));
+    }
+
+    [Fact]
+    public async Task The_default_filter_skips_hidden_files_and_folders()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        src.File("Show/E01.mkv", 1000, seed: 1);
+        src.File("Show/.DS_Store", 100, seed: 2);
+        src.File("Show/.cache/x.bin", 100, seed: 3);
+
+        await using var engine = CopyEngine.Create();
+        var result = await engine.Copy(Path.Combine(src.Path, "Show"), [dst.Path]).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(1, result.Completed);
+        Assert.False(Directory.Exists(Path.Combine(dst.Path, "Show", ".cache")));
+    }
+
+    private sealed class MemoryHistory : IHistorySink
+    {
+        public ConcurrentQueue<HistoryEntry> Entries { get; } = new();
+
+        public void Write(HistoryEntry entry) => Entries.Enqueue(entry);
+    }
+
+    [Fact]
+    public async Task A_client_history_sink_gets_every_copied_file()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        src.File("Show/E01.mkv", 1000, seed: 1);
+        src.File("Show/E02.mkv", 1000, seed: 2);
+        var history = new MemoryHistory();
+
+        await using var engine = CopyEngine.Create(null, new EngineServices { HistorySink = history });
+        await engine.Copy(Path.Combine(src.Path, "Show"), [dst.Path]).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(2, history.Entries.Count(e => e.Event == HistoryEvent.Copied));
+    }
+
+    private sealed class MemoryJournal : IJournalStore
+    {
+        private JournalSession? _last;
+        public int Saves;
+        public int Clears;
+
+        public JournalSession? Last => Volatile.Read(ref _last);
+
+        public void Save(JournalSession session)
+        {
+            Volatile.Write(ref _last, session);
+            Interlocked.Increment(ref Saves);
+        }
+
+        public void Clear()
+        {
+            Volatile.Write(ref _last, null);
+            Interlocked.Increment(ref Clears);
+        }
+    }
+
+    [Fact]
+    public async Task A_client_journal_store_keeps_the_pending_work_and_is_cleared_at_the_end()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        for (var i = 0; i < 4; i++) src.File($"Show/e{i}.bin", 1000, seed: i);
+        var journal = new MemoryJournal();
+
+        await using var engine = CopyEngine.Create(null, new EngineServices { JournalStore = journal });
+        engine.Timings.JournalDelay = TimeSpan.Zero;
+        var target = engine.AddTarget(dst.Path);
+        engine.Pause();
+        var job = engine.Copy([Path.Combine(src.Path, "Show")], [target]);
+        await WaitUntilAsync(() => journal.Last?.Files == 4, "el diario guarda lo pendiente");
+
+        engine.Resume();
+        await job.Completion.WaitAsync(Timeout, Ct);
+        await WaitUntilAsync(() => journal.Last?.Files is null or 0, "el diario se vacía al terminar");
     }
 }
