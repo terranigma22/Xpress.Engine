@@ -13,6 +13,16 @@ public sealed partial class CopyEngine
         lock (Sync)
         {
             List<WorkItem> items = [];
+            // El sitio en cada cola se mira una vez por cola, no buscando cada fichero en ella.
+            var positions = new Dictionary<TransferQueue, Dictionary<Transfer, int>>(ReferenceEqualityComparer.Instance);
+            int QueuePosition(Transfer t)
+            {
+                if (!t.Queued) return -1;
+                var pending = t.Target.IsIsolated ? t.Target.Work.Isolated?.Pending : _readers.Find(t.Volume)?.Pending;
+                if (pending is null) return int.MaxValue;
+                if (!positions.TryGetValue(pending, out var at)) positions[pending] = at = pending.Positions();
+                return at.GetValueOrDefault(t, int.MaxValue);
+            }
             // Lo vivo, en el orden en que se copiará: primero lo pedido primero, luego por llegada.
             var open = _state.Transfers.Values.Where(t => t.Target == target && !t.IsTerminal && !t.IsCancelled)
                 .OrderByDescending(t => t.State == TransferState.Running)
@@ -54,14 +64,6 @@ public sealed partial class CopyEngine
     /// <summary>Los fallos que salen en la lista: los que no se están reintentando ni vuelven a estar en marcha.</summary>
     private IEnumerable<Transfer> FailedShown(Target target, HashSet<string> live) =>
         target.Work.Failed.Where(f => !_state.Transfers.ContainsKey(f.Id) && !live.Contains(f.DestinationPath));
-
-    /// <summary>Su sitio en la cola de su lector (los aislados copian en ese orden).</summary>
-    private int QueuePosition(Transfer t)
-    {
-        if (!t.Queued) return -1;
-        var pending = t.Target.IsIsolated ? t.Target.Work.Isolated?.Pending : _readers.Find(t.Volume)?.Pending;
-        return pending?.IndexOf(t) ?? int.MaxValue;
-    }
 
     internal bool CancelFile(Target target, long transferId)
     {
@@ -119,9 +121,7 @@ public sealed partial class CopyEngine
             t.FirstOrder = ++_firstOrder;
             if (target.IsIsolated && t.Queued && target.Work.Isolated is { } worker)
             {
-                worker.Pending.Remove(t);
-                var at = worker.Pending.FindIndex(p => !p.First);
-                worker.Pending.Insert(at < 0 ? worker.Pending.Count : at, t);
+                worker.Pending.MoveAfterFirsts(t);
             }
         }
         Kick();

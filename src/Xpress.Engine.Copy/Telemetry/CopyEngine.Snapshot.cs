@@ -42,11 +42,7 @@ public sealed partial class CopyEngine
                     RamLimit: t.IsolatedBudget?.Capacity ?? Memory.SharedRamWithExtraOf(t));
             }).ToList();
             // Lo que le queda a cada lector: cada fichero de origen una vez, aunque vaya a varios destinos.
-            static ReaderSnapshot WithPending(ReaderStats stats, List<Transfer> pending)
-            {
-                var files = pending.DistinctBy(t => t.File.FullPath, StringComparer.Ordinal).ToList();
-                return stats.Snapshot(files.Sum(t => t.File.Length), files.Count);
-            }
+            static ReaderSnapshot WithPending(ReaderStats stats, TransferQueue pending) => stats.Snapshot(pending.Bytes, pending.Files);
             readers = [
                 .. _readers.Live.Select(r => WithPending(r.Stats, r.Pending)),
                 .. _state.Targets.Where(t => t.Work.Isolated is not null).Select(t => WithPending(t.Work.Isolated!.Stats, t.Work.Isolated!.Pending))];

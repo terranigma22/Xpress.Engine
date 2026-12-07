@@ -29,7 +29,7 @@ internal sealed class IsolatedWorker
     public RamBudget Budget { get; }
 
     /// <summary>Pendientes de este destino. Bajo <see cref="CopyEngine.Sync"/>.</summary>
-    public List<Transfer> Pending { get; } = [];
+    public TransferQueue Pending { get; } = new();
 
     public Task Loop { get; private set; } = Task.CompletedTask;
 
@@ -57,7 +57,7 @@ internal sealed class IsolatedWorker
                 }
                 if (_target.CanWork)
                 {
-                    next = Pending[0];
+                    next = Pending.First;
                     _engine.Dequeue(next);
                     _engine.MarkRunning(next);
                 }

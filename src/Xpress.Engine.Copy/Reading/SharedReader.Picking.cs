@@ -31,9 +31,11 @@ internal sealed partial class SharedReader
     }
 
     /// <summary>
-    /// Elige el próximo fichero: lo pedido primero, luego el del destino con más prioridad, luego el que va a más destinos,
-    /// luego el más antiguo. Solo cuenta para destinos no pausados y que tienen sitio en su RAM
-    /// compartida; los demás lo recibirán después (el fichero se vuelve a leer para ellos).
+    /// Elige el próximo fichero: lo pedido primero, luego el del destino con más prioridad, luego el que entra
+    /// en todos sus destinos, luego el que va a más destinos, luego el más antiguo. Solo cuenta para destinos
+    /// no pausados y que tienen sitio en su RAM compartida; los demás lo recibirán después (el fichero se
+    /// vuelve a leer para ellos). Como el Copier: la cola ya está agrupada por fichero de origen y se recorre
+    /// una vez, sin reagrupar ni ordenar nada (con miles de ficheros, eso tenía el candado cogido segundos).
     /// </summary>
     /// <param name="helper">El ayudante que va a leer, o null si lee el disco del lector.</param>
     /// <param name="extra">
@@ -44,21 +46,68 @@ internal sealed partial class SharedReader
     /// <param name="waitingForRoom">No hay nada porque los destinos ya tienen ocupada su RAM.</param>
     private List<Transfer> PickNextFile(ReaderHelper? helper, bool extra, out bool waitingForRoom)
     {
+        var memory = _engine.Memory;
         // Un ayudante solo lee lo que tiene; nadie lee para un destino que ya recibe otra lectura.
-        var ready = Pending.Where(t => t.Target.CanWork && !_readingFor.Contains(t.Target)
+        bool Ready(Transfer t) => t.Target.CanWork && !_readingFor.Contains(t.Target)
             && (!extra || t.Target.Work.SharedQueued == 0)
-            && (helper is null || helper.Has.GetValueOrDefault(t.File.FullPath) is not null)).ToList();
+            && (helper is null || helper.Has.GetValueOrDefault(t.File.FullPath) is not null);
+
         // Como GetFileToRead del Copier: abre una lectura quien está por debajo de su RAM por proceso;
         // se suman a ella los demás destinos del fichero que estén dentro del margen extra.
-        var hasRoom = ready.Where(t => t.Target.Work.SharedQueued < _engine.Memory.SharedRamOf(t.Target)).ToList();
-        waitingForRoom = ready.Count > 0 && hasRoom.Count == 0;
-        var leaders = hasRoom.Select(t => t.File.FullPath).ToHashSet(StringComparer.Ordinal);
-        var groups = ready
-            .Where(t => leaders.Contains(t.File.FullPath) && t.Target.Work.SharedQueued < _engine.Memory.SharedRamWithExtraOf(t.Target))
-            .GroupBy(t => t.File.FullPath, StringComparer.Ordinal)
-            .ToList();
-        var group = groups.Count == 0 ? null : PickGroup(groups, ready);
-        if (group is null) return [];
+        // Devuelve si alguno está listo y si alguno tiene sitio; deja en group los que entran.
+        (bool Ready, bool Room) Collect(TransferQueue.SourceEntry entry, List<Transfer> group, out bool allReady)
+        {
+            group.Clear();
+            int ready = 0;
+            var room = false;
+            foreach (var t in entry.Transfers)
+            {
+                if (!Ready(t)) continue;
+                ready++;
+                var queued = t.Target.Work.SharedQueued;
+                if (queued < memory.SharedRamOf(t.Target)) room = true;
+                if (queued < memory.SharedRamWithExtraOf(t.Target)) group.Add(t);
+            }
+            allReady = group.Count == ready;
+            return (ready > 0, room);
+        }
+
+        var strategy = _engine.PriorityStrategy;
+        var standard = ReferenceEquals(strategy, XpressPriority.Instance);
+        List<(TransferQueue.SourceEntry Entry, ReadCandidate Candidate)>? candidates = standard ? null : [];
+        TransferQueue.SourceEntry? best = null;
+        var bestKey = default(PickKey);
+        var group = new List<Transfer>();
+        var anyReady = false;
+        var anyRoom = false;
+        foreach (var entry in Pending.Entries)
+        {
+            var (ready, room) = Collect(entry, group, out var allReady);
+            anyReady |= ready;
+            anyRoom |= room;
+            if (!room || group.Count == 0) continue;
+            var key = PickKey.Of(group, allReady);
+            if (standard)
+            {
+                if (best is null || key.IsBetterThan(bestKey)) (best, bestKey) = (entry, key);
+            }
+            else
+            {
+                candidates!.Add((entry, new ReadCandidate(entry.Path, group[0].File.Length, [.. group.Select(t => t.Target)],
+                    allReady, key.CopyFirst, key.FirstOrder, key.Arrival)));
+            }
+        }
+        waitingForRoom = anyReady && !anyRoom;
+
+        if (!standard && candidates!.Count > 0)
+        {
+            var picked = strategy.Pick([.. candidates.Select(c => c.Candidate)]);
+            var at = candidates.FindIndex(c => ReferenceEquals(c.Candidate, picked));
+            if (at < 0) throw _engine.Texts.Error(m => new InvalidOperationException(m), MessageCode.PriorityStrategyInvalid);
+            best = candidates[at].Entry;
+        }
+        if (best is null) return [];
+        Collect(best, group, out _);
 
         // Un destino recibe como mucho una transferencia por lectura: escribe sus ficheros de uno en
         // uno, así que una segunda del mismo fichero (otra carpeta del mismo destino) se quedaría
@@ -72,23 +121,36 @@ internal sealed partial class SharedReader
         return batch;
     }
 
-    /// <summary>Pregunta a la estrategia de prioridad qué fichero se lee (ver <see cref="IPriorityStrategy"/>).</summary>
-    private IGrouping<string, Transfer> PickGroup(List<IGrouping<string, Transfer>> groups, List<Transfer> ready)
+    /// <summary>
+    /// El orden de <see cref="XpressPriority"/> para un fichero, sin armar la lista de candidatos: lo
+    /// pedido primero (en el orden en que se pidió), la prioridad del destino, que entren todos sus
+    /// destinos, cuántos destinos y la llegada. Dos ficheros nunca empatan: la llegada es única.
+    /// </summary>
+    private readonly record struct PickKey(bool CopyFirst, long FirstOrder, int Priority, bool AllReady, int Targets, long Arrival)
     {
-        var candidates = groups.Select(g =>
+        public static PickKey Of(List<Transfer> group, bool allReady)
         {
-            var first = g.Where(t => t.First).Select(t => t.FirstOrder).DefaultIfEmpty(long.MaxValue).Min();
-            return new ReadCandidate(
-                g.Key,
-                g.First().File.Length,
-                [.. g.Select(t => t.Target)],
-                AllTargetsReady: g.Count() == ready.Count(t => t.File.FullPath == g.Key),
-                CopyFirst: g.Any(t => t.First),
-                FirstOrder: first,
-                Arrival: g.Min(t => t.Id));
-        }).ToList();
-        var picked = _engine.PriorityStrategy.Pick(candidates);
-        var at = candidates.IndexOf(picked);
-        return at >= 0 ? groups[at] : throw _engine.Texts.Error(m => new InvalidOperationException(m), MessageCode.PriorityStrategyInvalid);
+            var first = false;
+            var firstOrder = long.MaxValue;
+            var priority = int.MinValue;
+            var arrival = long.MaxValue;
+            foreach (var t in group)
+            {
+                if (t.First) { first = true; firstOrder = Math.Min(firstOrder, t.FirstOrder); }
+                priority = Math.Max(priority, t.Target.Priority);
+                arrival = Math.Min(arrival, t.Id);
+            }
+            return new PickKey(first, firstOrder, priority, allReady, group.Count, arrival);
+        }
+
+        public bool IsBetterThan(PickKey other)
+        {
+            if (CopyFirst != other.CopyFirst) return CopyFirst;
+            if (FirstOrder != other.FirstOrder) return FirstOrder < other.FirstOrder;
+            if (Priority != other.Priority) return Priority > other.Priority;
+            if (AllReady != other.AllReady) return AllReady;
+            if (Targets != other.Targets) return Targets > other.Targets;
+            return Arrival < other.Arrival;
+        }
     }
 }

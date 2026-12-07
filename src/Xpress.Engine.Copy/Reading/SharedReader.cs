@@ -47,7 +47,7 @@ internal sealed partial class SharedReader
     private volatile string _step = "inicio";
 
     /// <summary>Pendientes de este lector. Bajo <see cref="CopyEngine.Sync"/>.</summary>
-    public List<Transfer> Pending { get; } = [];
+    public TransferQueue Pending { get; } = new();
 
     /// <summary>Escritores de este lector que aún no han terminado. Bajo <see cref="CopyEngine.Sync"/>.</summary>
     private readonly HashSet<Task> _lanes = [];
