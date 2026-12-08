@@ -3,6 +3,7 @@ import { Icon } from '../icons';
 import { NowFile, RamRing } from '../FileRing';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
+import { RemoteTag } from './RemoteTag';
 import { revealTip } from '../platform';
 import { deliveredTip, ramTip, spaceTip, deviceDescription, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownBytes, shownFiles, stateColor, type ViewProps } from '../model';
 
@@ -25,6 +26,7 @@ export function DetailedList(p: ViewProps) {
             <div className="dmain">
               <div className="l1">
                 <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
+                <RemoteTag t={t} />
                 {worked && t.device && <span className="mute">{[t.device.bus, t.device.format].filter(Boolean).join(' · ')} · {formatBytes(t.device.freeBytes)} libres</span>}
                 <PriorityTag t={t} />
                 <StructureTag t={t} p={p} />

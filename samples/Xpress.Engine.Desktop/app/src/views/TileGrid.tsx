@@ -2,6 +2,7 @@ import { NowFile } from '../FileRing';
 import { formatEta, formatSpeed, speedTip } from '../api';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
+import { RemoteTag } from './RemoteTag';
 import { Icon } from '../icons';
 import { revealTip } from '../platform';
 import { deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, stateLabel, type ViewProps } from '../model';
@@ -21,6 +22,7 @@ export function TileGrid(p: ViewProps) {
                     <Icon name={deviceIcon(t)} size={15} />
                   </button>
               <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
+                <RemoteTag t={t} />
               <PriorityTag t={t} />
               <StructureTag t={t} p={p} />
               <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b>
