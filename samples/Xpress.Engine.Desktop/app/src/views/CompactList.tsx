@@ -3,6 +3,7 @@ import { formatEta, formatSpeed, shownSpeed, speedTip } from '../api';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
 import { RemoteTag } from './RemoteTag';
+import { NoRoomTag } from './NoRoomTag';
 import { Icon } from '../icons';
 import { revealTip } from '../platform';
 import { deliveredTip, ramTip, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, type ViewProps } from '../model';
@@ -27,6 +28,7 @@ export function CompactList(p: ViewProps) {
                   </button>
                     <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
                 <RemoteTag t={t} />
+                    <NoRoomTag t={t} />
                     <PriorityTag t={t} />
                     <StructureTag t={t} p={p} />
                     {!(t.state === 'copy' && t.current && !dropping) &&
