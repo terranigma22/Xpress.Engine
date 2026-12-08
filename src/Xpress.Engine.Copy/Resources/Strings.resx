@@ -103,6 +103,8 @@
   <data name="Reason_MoveIncomplete" xml:space="preserve"><value>Not every target has it complete: the source stays.</value></data>
   <data name="Reason_SourceChangedBeforeRemoval" xml:space="preserve"><value>The source changed after it was read: it stays.</value></data>
   <data name="Reason_RemoveFailed" xml:space="preserve"><value>Could not remove the source: {0}</value></data>
+  <data name="Reason_UnbufferedNotSupported" xml:space="preserve"><value>The device does not support unbuffered writing: '{0}'. It has to be written with buffering.</value></data>
+  <data name="Reason_SourceUnavailable" xml:space="preserve"><value>The source is not responding: the file waits for it to come back.</value></data>
   <data name="Reason_MoveCancelled" xml:space="preserve"><value>Cancelled on some target: the source stays.</value></data>
   <data name="MoveOnlyCopy" xml:space="preserve"><value>Moving only works with the Copy mode.</value></data>
   <data name="MoveNeedsRecycleBin" xml:space="preserve"><value>Moving to the recycle bin needs EngineServices.RecycleBin.</value></data>

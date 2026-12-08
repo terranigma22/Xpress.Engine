@@ -14,3 +14,6 @@ public sealed record DeviceDeleteRequest(string[]? Ids, bool Allowed);
 
 /// <summary>Profundidad de indexado de esos dispositivos (null: la de su categoría).</summary>
 public sealed record DeviceIndexRequest(string[]? Ids, string? Depth);
+
+/// <summary>Registrar una carpeta de red (<c>\\servidor\recurso</c> o una carpeta montada).</summary>
+public sealed record NetworkShareRequest(string? Path);

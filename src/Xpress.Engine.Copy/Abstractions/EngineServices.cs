@@ -11,7 +11,7 @@ namespace Xpress.Engine.Copy;
 /// var engine = CopyEngine.Create(services: new EngineServices { Clock = miReloj });
 /// </code>
 /// </example>
-public sealed class EngineServices
+public sealed record EngineServices
 {
     /// <summary>La hora del engine. Por defecto, <see cref="SystemClock"/>.</summary>
     public IClock? Clock { get; init; }

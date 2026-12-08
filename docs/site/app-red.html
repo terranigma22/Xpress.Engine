@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carpetas de red · Xpress Copy</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+<script src="assets/sims.js"></script>
+</head>
+<body data-page="app-red">
+<main><article>
+<span hidden data-title-es="Carpetas de red · Xpress Copy" data-title-en="Network folders · Xpress Copy"></span>
+
+<div lang="es">
+<h1>Carpetas de red</h1>
+<p class="lead">Un NAS o una carpeta compartida en otro equipo se usa como cualquier otro destino. Si la red se corta, la copia espera y sigue sola.</p>
+
+<h2>Añadir una carpeta de red</h2>
+<ol class="steps">
+  <li><strong>Abre Dispositivos</strong> en la barra de la izquierda.</li>
+  <li><strong>Arrastra la carpeta</strong> desde el Finder o el Explorador a la ventana, o escribe su ruta en «Carpetas de red» y pulsa <em>Añadir carpeta de red</em>.
+    <ul>
+      <li>En Windows: <code>\\servidor\recurso</code>, o una unidad ya conectada.</li>
+      <li>En macOS y Linux: monta antes el recurso en el sistema (por ejemplo, desde «Conectarse al servidor») y añade la carpeta donde quedó, como <code>/Volumes/recurso</code>.</li>
+    </ul>
+  </li>
+  <li><strong>Listo.</strong> En cuanto responde, sale en la lista de dispositivos como «Red» y, si está visible, como destino.</li>
+</ol>
+<p>Las unidades de red que el sistema ya tiene conectadas salen solas, sin añadirlas. Cada carpeta de la lista dice si responde; <em>Quitar</em> la saca de la lista sin tocar lo copiado.</p>
+
+<h2>Cuando la red se corta</h2>
+<div data-sim="network"></div>
+<ul>
+  <li><strong>El destino espera.</strong> Un corte de red no es un fichero fallido: el destino queda desconectado, no gasta reintentos y sigue solo al volver. Los demás destinos no se paran.</li>
+  <li><strong>Lo que se estaba copiando</strong> queda como <code>.xpart</code> y se copia entero otra vez.</li>
+  <li><strong>Si el origen está en la red</strong> y se cae, el fichero espera a que vuelva (hasta 10 minutos) en vez de fallar.</li>
+</ul>
+
+<h2>Escritura sin búfer</h2>
+<p>Por defecto la app escribe en la red sin búfer, como en los discos internos (se cambia en <a href="app-ajustes.html#es-escritura">Configuración</a>). Algunos NAS no lo admiten: entonces la app pasa ese destino a «con búfer», lo anota en el <a href="app-hoy.html#es-registro">Registro</a> y reintenta lo que falló. No hace falta hacer nada.</p>
+</div>
+
+<div lang="en">
+<h1>Network folders</h1>
+<p class="lead">A NAS or a folder shared on another computer is used like any other target. If the network drops, the copy waits and carries on by itself.</p>
+
+<h2>Adding a network folder</h2>
+<ol class="steps">
+  <li><strong>Open Devices</strong> in the left bar.</li>
+  <li><strong>Drag the folder</strong> from Finder or Explorer onto the window, or type its path under "Network folders" and click <em>Add network folder</em>.
+    <ul>
+      <li>On Windows: <code>\\server\share</code>, or an already mapped drive.</li>
+      <li>On macOS and Linux: mount the share in the system first (for example, with "Connect to Server") and add the folder where it was mounted, such as <code>/Volumes/share</code>.</li>
+    </ul>
+  </li>
+  <li><strong>Done.</strong> As soon as it responds it shows up in the device list as "Network" and, if visible, as a target.</li>
+</ol>
+<p>Network drives the system already has connected show up by themselves, without adding them. Each folder in the list says whether it responds; <em>Remove</em> takes it off the list without touching what was copied.</p>
+
+<h2>When the network drops</h2>
+<div data-sim="network"></div>
+<ul>
+  <li><strong>The target waits.</strong> A network drop is not a failed file: the target is disconnected, spends no retries and resumes by itself when it returns. The other targets do not stop.</li>
+  <li><strong>Whatever was being copied</strong> is left as <code>.xpart</code> and is copied whole again.</li>
+  <li><strong>If the source is on the network</strong> and drops, the file waits for it to return (up to 10 minutes) instead of failing.</li>
+</ul>
+
+<h2>Unbuffered writing</h2>
+<p>By default the app writes to the network unbuffered, as on internal disks (change it under <a href="app-ajustes.html#en-writing">Settings</a>). Some NAS devices do not accept it: the app then switches that target to buffered, records it in the <a href="app-hoy.html#en-log">Log</a> and retries what failed. Nothing to do on your side.</p>
+</div>
+</article></main>
+</body>
+</html>

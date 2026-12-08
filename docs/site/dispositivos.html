@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispositivos · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="dispositivos">
+<main><article>
+<span hidden data-title-es="Dispositivos · Xpress Engine" data-title-en="Devices · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Dispositivos</h1>
+<p class="lead">El motor no sabe qué es una memoria USB. <code>Xpress.Engine.Devices</code> sí: detecta los volúmenes montados en Windows, macOS y Linux, avisa cuando entran y salen, y los da de alta como destinos solos.</p>
+
+<h2>Detectar</h2>
+<pre><code>using Xpress.Engine.Devices;
+
+foreach (var d in DeviceProvider.System.List())
+    Console.WriteLine($"{d.Root}  {d.Label}  {d.Kind}  {d.Bus}  {d.FileSystem}  {d.FreeBytes}");</code></pre>
+<p>Cada <code>DeviceInfo</code> trae la raíz, la etiqueta, el tipo, el bus, si es extraíble o del sistema, el sistema de ficheros, el espacio y una <code>DeviceIdentity</code> para que el motor lo reconozca si vuelve con otra ruta.</p>
+<table>
+  <thead><tr><th>Tipo (<code>DeviceKind</code>)</th><th>Qué es</th></tr></thead>
+  <tbody>
+    <tr><td><code>Boot</code></td><td>El disco del sistema.</td></tr>
+    <tr><td><code>Internal</code></td><td>Disco interno (SATA, NVMe, RAID…).</td></tr>
+    <tr><td><code>External</code></td><td>Disco externo USB o Thunderbolt.</td></tr>
+    <tr><td><code>Memory</code></td><td>Memoria USB o tarjeta SD. Un disco USB extraíble o de menos de 64 GB cuenta como memoria.</td></tr>
+    <tr><td><code>Phone</code></td><td>Celular o tableta.</td></tr>
+    <tr><td><code>Network</code></td><td>Unidad de red.</td></tr>
+  </tbody>
+</table>
+<p>El tipo sale del bus del disco físico; nunca se adivina por el tamaño ni por el nombre.</p>
+
+<h2>Vigilar</h2>
+<pre><code>using var watcher = new DeviceWatcher(DeviceProvider.System);
+watcher.Connected    += d =&gt; Console.WriteLine($"+ {d.Root}");
+watcher.Disconnected += d =&gt; Console.WriteLine($"- {d.Root}");
+watcher.Start(TimeSpan.FromSeconds(1.5));</code></pre>
+
+<h2>Enganchar solo</h2>
+<p><code>DeviceAttacher</code> da de alta como destino cada dispositivo que aparece, sin que nadie toque nada. Si vuelve uno que se desconectó, registrarlo otra vez deja que el motor lo reenganche a su sesión por su marca o su identidad.</p>
+<pre><code>var attacher = new DeviceAttacher&lt;DeviceInfo&gt;(engine, new DefaultAttachPolicy(engine, DeviceProvider.System));
+attacher.Attached += (device, target) =&gt; Console.WriteLine($"Destino {target.Id}: {device.Root}");
+_ = attacher.Start(stopping);   // revisa cada 1,5 s</code></pre>
+<p>La política (<code>IAttachPolicy</code>) decide qué dispositivos hay, cuáles se activan solos y con qué configuración. La de serie activa todo menos el disco del sistema. Tu app puede tener la suya: por ejemplo, memorias y teléfonos con lectura aislada y discos compartidos, o dispositivos ocultos que no se usan.</p>
+
+<h2>Traer tus dispositivos</h2>
+<p>Un proveedor es cualquier clase con <code>List()</code>: cámaras, un servidor de tu empresa, discos que tu app conoce de otra forma. <code>DeviceProvider.Combine</code> los suma a los del sistema; si dos dan el mismo dispositivo (mismo <code>Id</code> o misma raíz), vale el primero, y uno que falla no tumba a los demás.</p>
+<pre><code>sealed class MisCamaras : IDeviceProvider
+{
+    public IReadOnlyList&lt;DeviceInfo&gt; List() =&gt; Camaras.Conectadas()
+        .Select(c =&gt; new DeviceInfo($"cam:{c.Serie}", c.Carpeta, c.Nombre, DeviceKind.Memory, DeviceBus.Usb,
+            IsRemovable: true, IsSystem: false, "exFAT", c.Total, c.Libre, c.Modelo,
+            DeviceIdentity.Of(("SerialNumber", c.Serie))))
+        .ToList();
+}
+
+var dispositivos = DeviceProvider.Combine(DeviceProvider.System, new MisCamaras());</code></pre>
+<p>Con el host es una línea, y además decides cuáles se enganchan solos y con qué configuración:</p>
+<pre><code>builder.Services.AddXpressEngine(o =&gt; o
+    .AddDevices(new MisCamaras())                                   // se suman a los del sistema
+    .ShouldAttach(d =&gt; d.Kind != "network")                         // qué se usa solo como destino
+    .ConfigureTarget((d, c) =&gt; d.Kind == "memory"                   // cómo se usa cada uno
+        ? c with { Read = Read.Isolated(maxRam: 128.MB()) }
+        : c));</code></pre>
+<p>Las carpetas de red registradas a mano son otro proveedor: <code>NetworkShareProvider</code> (ver <a href="red.html">Red y desconexiones</a>).</p>
+<div class="note"><p>Pasa en <code>Identity</code> solo datos que distingan de verdad un dispositivo (número de serie, UUID del volumen), nunca la etiqueta ni el tamaño: el motor los usa para reengancharlo a su sesión si vuelve con otra ruta.</p></div>
+</div>
+
+<div lang="en">
+<h1>Devices</h1>
+<p class="lead">The engine does not know what a USB stick is. <code>Xpress.Engine.Devices</code> does: it detects mounted volumes on Windows, macOS and Linux, tells you when they come and go, and registers them as targets by itself.</p>
+
+<h2>Detecting</h2>
+<pre><code>using Xpress.Engine.Devices;
+
+foreach (var d in DeviceProvider.System.List())
+    Console.WriteLine($"{d.Root}  {d.Label}  {d.Kind}  {d.Bus}  {d.FileSystem}  {d.FreeBytes}");</code></pre>
+<p>Each <code>DeviceInfo</code> carries the root, label, kind, bus, whether it is removable or the system volume, the file system, the space and a <code>DeviceIdentity</code> so the engine can recognise it if it comes back on another path.</p>
+<table>
+  <thead><tr><th>Kind (<code>DeviceKind</code>)</th><th>What it is</th></tr></thead>
+  <tbody>
+    <tr><td><code>Boot</code></td><td>The system disk.</td></tr>
+    <tr><td><code>Internal</code></td><td>Internal disk (SATA, NVMe, RAID…).</td></tr>
+    <tr><td><code>External</code></td><td>External USB or Thunderbolt disk.</td></tr>
+    <tr><td><code>Memory</code></td><td>USB stick or SD card. A removable USB disk, or one under 64 GB, counts as memory.</td></tr>
+    <tr><td><code>Phone</code></td><td>Phone or tablet.</td></tr>
+    <tr><td><code>Network</code></td><td>Network drive.</td></tr>
+  </tbody>
+</table>
+<p>The kind comes from the bus of the physical disk; it is never guessed from size or name.</p>
+
+<h2>Watching</h2>
+<pre><code>using var watcher = new DeviceWatcher(DeviceProvider.System);
+watcher.Connected    += d =&gt; Console.WriteLine($"+ {d.Root}");
+watcher.Disconnected += d =&gt; Console.WriteLine($"- {d.Root}");
+watcher.Start(TimeSpan.FromSeconds(1.5));</code></pre>
+
+<h2>Attaching automatically</h2>
+<p><code>DeviceAttacher</code> registers every device that appears as a target, with nobody touching anything. If a device that disconnected comes back, registering it again lets the engine reattach it to its session through its marker or identity.</p>
+<pre><code>var attacher = new DeviceAttacher&lt;DeviceInfo&gt;(engine, new DefaultAttachPolicy(engine, DeviceProvider.System));
+attacher.Attached += (device, target) =&gt; Console.WriteLine($"Target {target.Id}: {device.Root}");
+_ = attacher.Start(stopping);   // checks every 1.5 s</code></pre>
+<p>The policy (<code>IAttachPolicy</code>) decides which devices exist, which ones attach by themselves and with what configuration. The built-in one attaches everything except the system disk. Your app can have its own: for example, isolated reading for memory sticks and phones and shared reading for disks, or hidden devices that are not used.</p>
+
+<h2>Bring your own devices</h2>
+<p>A provider is any class with <code>List()</code>: cameras, a company server, disks your app knows about some other way. <code>DeviceProvider.Combine</code> adds them to the system ones; if two report the same device (same <code>Id</code> or same root), the first wins, and one that fails does not bring down the rest.</p>
+<pre><code>sealed class MyCameras : IDeviceProvider
+{
+    public IReadOnlyList&lt;DeviceInfo&gt; List() =&gt; Cameras.Connected()
+        .Select(c =&gt; new DeviceInfo($"cam:{c.Serial}", c.Folder, c.Name, DeviceKind.Memory, DeviceBus.Usb,
+            IsRemovable: true, IsSystem: false, "exFAT", c.Total, c.Free, c.Model,
+            DeviceIdentity.Of(("SerialNumber", c.Serial))))
+        .ToList();
+}
+
+var devices = DeviceProvider.Combine(DeviceProvider.System, new MyCameras());</code></pre>
+<p>With the host it is one line, and you also decide which ones attach by themselves and with what configuration:</p>
+<pre><code>builder.Services.AddXpressEngine(o =&gt; o
+    .AddDevices(new MyCameras())                                    // added to the system ones
+    .ShouldAttach(d =&gt; d.Kind != "network")                         // what becomes a target by itself
+    .ConfigureTarget((d, c) =&gt; d.Kind == "memory"                   // how each one is used
+        ? c with { Read = Read.Isolated(maxRam: 128.MB()) }
+        : c));</code></pre>
+<p>Network folders registered by hand are another provider: <code>NetworkShareProvider</code> (see <a href="red.html">Network and disconnections</a>).</p>
+<div class="note"><p>Put in <code>Identity</code> only data that truly tells a device apart (serial number, volume UUID), never the label or size: the engine uses it to reattach the device to its session if it comes back on another path.</p></div>
+</div>
+</article></main>
+</body>
+</html>

@@ -73,8 +73,19 @@ internal sealed class FileWriter
 
     private static FileWriter OpenPartial(Transfer transfer, string partial, string destination)
     {
-        if (transfer.Target.Config.WriteMode == WriteMode.Unbuffered)
-            return new FileWriter(Unbuffered.Open(partial, transfer.File.Length), partial, destination, unbuffered: true);
+        if (transfer.Target.WriteMode == WriteMode.Unbuffered)
+        {
+            try
+            {
+                return new FileWriter(Unbuffered.Open(partial, transfer.File.Length), partial, destination, unbuffered: true);
+            }
+            catch (IOException e) when (Errors.UnbufferedRejected(e))
+            {
+                // El dispositivo no admite escribir sin caché (una carpeta de red, por ejemplo): reintentar
+                // no sirve. El cliente decide si lo pasa a «con búfer» (Target.SetWriteMode).
+                throw new ReasonIOException(ReasonCode.UnbufferedNotSupported, transfer.Target.Root);
+            }
+        }
 
         var handle = File.OpenHandle(partial, FileMode.Create, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
         if (!SetsLengthFirst) return new FileWriter(handle, partial, destination, unbuffered: false);
@@ -104,7 +115,20 @@ internal sealed class FileWriter
         if (_aligned is null) return FlushEvery > 0 ? WriteAndFlushAsync(data, offset, ct) : RandomAccess.WriteAsync(_handle, data, offset, ct);
         if (offset % Unbuffered.Alignment != 0)
             throw Texts.Current.Error(m => new InvalidOperationException(m), MessageCode.UnalignedWrite, offset);
-        return RandomAccess.WriteAsync(_handle, _aligned.Fill(data.Span), offset, ct);
+        return WriteAlignedAsync(_aligned.Fill(data.Span), offset, ct);
+    }
+
+    private async ValueTask WriteAlignedAsync(ReadOnlyMemory<byte> data, long offset, CancellationToken ct)
+    {
+        try
+        {
+            await RandomAccess.WriteAsync(_handle, data, offset, ct).ConfigureAwait(false);
+        }
+        catch (IOException e) when (Errors.UnbufferedRejected(e))
+        {
+            // Hay sistemas que aceptan abrir sin caché y rechazan la primera escritura (SMB).
+            throw new ReasonIOException(ReasonCode.UnbufferedNotSupported, Path.GetDirectoryName(_partial) ?? _partial);
+        }
     }
 
     private async ValueTask WriteAndFlushAsync(ReadOnlyMemory<byte> data, long offset, CancellationToken ct)

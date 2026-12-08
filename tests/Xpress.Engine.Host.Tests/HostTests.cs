@@ -16,7 +16,7 @@ namespace Xpress.Engine.Host.Tests;
 /// El host de verdad, en Kestrel en un puerto libre, con sus datos en una carpeta temporal y un
 /// proveedor de dispositivos falso: nunca ve los discos del equipo ni sus ajustes.
 /// </summary>
-public sealed class HostFixture : IAsyncLifetime
+public class HostFixture : IAsyncLifetime
 {
     private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "xhost-tests", Guid.NewGuid().ToString("N"));
     private WebApplication? _app;
@@ -36,7 +36,7 @@ public sealed class HostFixture : IAsyncLifetime
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
-        builder.Services.AddXpressEngine(o => o.Devices = Devices);
+        builder.Services.AddXpressEngine(Configure);
         _app = builder.Build();
         _app.UseCors();
         await _app.StartEngineAsync();
@@ -45,6 +45,9 @@ public sealed class HostFixture : IAsyncLifetime
         await _app.StartAsync();
         Http.BaseAddress = new Uri(_app.Urls.First());
     }
+
+    /// <summary>Cómo se registra el host: por defecto, solo con los dispositivos falsos.</summary>
+    protected virtual void Configure(XpressEngineHostOptions o) => o.Devices = Devices;
 
     public async ValueTask DisposeAsync()
     {
@@ -60,6 +63,8 @@ public sealed class HostFixture : IAsyncLifetime
     }
 }
 
+// Los hosts usan la variable XPRESS_ENGINE_SETTINGS: van de uno en uno.
+[Collection("host")]
 public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -214,8 +219,157 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
     public void The_host_plugs_the_system_recycle_bin()
     {
         // Sin papelera, mover a la papelera lanzaría al llamar a Copy; con ella, valida.
-        var options = new XpressEngineHostOptions();
-        Assert.NotNull(options.EngineServices?.RecycleBin);
+        HostAsserts.RecycleBinIsPlugged(host);
+    }
+
+    [Fact]
+    public async Task Network_shares_are_registered_listed_as_network_devices_and_removed()
+    {
+        var nas = Path.Combine(host.DataDir, "NAS");
+        Directory.CreateDirectory(nas);
+
+        var added = await host.Http.PostAsJsonAsync("/api/network-shares", new { path = nas }, Ct);
+        Assert.Equal(HttpStatusCode.OK, added.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Http.PostAsJsonAsync("/api/network-shares", new { path = nas }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Http.PostAsJsonAsync("/api/network-shares", new { path = "relativa/nas" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Http.PostAsJsonAsync("/api/network-shares", new { path = "smb://nas/series" }, Ct)).StatusCode);
+        var file = Path.Combine(host.DataDir, "no-es-carpeta.txt");
+        File.WriteAllText(file, "x");
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Http.PostAsJsonAsync("/api/network-shares", new { path = file }, Ct)).StatusCode);
+
+        // La revisión va por detrás: sale en Dispositivos en cuanto responde.
+        JsonElement share = default;
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+        while (share.ValueKind != JsonValueKind.Object)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "La carpeta de red no salió en Dispositivos.");
+            var devices = await host.Http.GetFromJsonAsync<JsonElement>("/api/devices", Ct);
+            share = devices.EnumerateArray().FirstOrDefault(d => d.GetProperty("root").GetString() == nas);
+            if (share.ValueKind != JsonValueKind.Object) await Task.Delay(100, Ct);
+        }
+        Assert.Equal("network", share.GetProperty("kind").GetString());
+        Assert.Equal("NAS", share.GetProperty("name").GetString());
+        var status = await host.Http.GetFromJsonAsync<JsonElement>("/api/network-shares", Ct);
+        Assert.Contains(status.EnumerateArray(), s => s.GetProperty("path").GetString() == nas && s.GetProperty("online").GetBoolean());
+
+        var removed = await host.Http.DeleteAsync($"/api/network-shares?path={Uri.EscapeDataString(nas)}", Ct);
+        Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Http.DeleteAsync($"/api/network-shares?path={Uri.EscapeDataString(nas)}", Ct)).StatusCode);
+        status = await host.Http.GetFromJsonAsync<JsonElement>("/api/network-shares", Ct);
+        Assert.DoesNotContain(status.EnumerateArray(), s => s.GetProperty("path").GetString() == nas);
+    }
+
+    [Fact]
+    public void A_target_that_rejects_unbuffered_writes_switches_to_buffered_and_it_is_logged()
+    {
+        var engine = host.Services.GetRequiredService<CopyEngine>();
+        var feed = host.Services.GetRequiredService<Services.EventFeed>();
+        var fallback = host.Services.GetRequiredService<Services.WriteModeFallback>();
+        var root = Path.Combine(host.DataDir, "nas-sin-bufer");
+        Directory.CreateDirectory(root);
+        var target = engine.AddTarget(root, new TargetConfig { WriteMode = WriteMode.Unbuffered });
+        target.Labels = new Dictionary<string, string> { ["name"] = "NAS-PRUEBA" };
+        var before = feed.Since(0).LastOrDefault()?.Seq ?? 0;
+
+        // Lo que hace al llegar un FileFailed con UnbufferedNotSupported (el engine lo prueba con su E/S falsa).
+        fallback.Handle(target.Id);
+
+        Assert.Equal(WriteMode.Buffered, target.WriteMode);
+        Assert.Contains(feed.Since(before), n => n.Text.Contains("NAS-PRUEBA no admite escritura sin búfer", StringComparison.Ordinal));
+        fallback.Handle(target.Id);   // otro fallo tardío: ya está con búfer, solo reintenta
+        Assert.Single(feed.Since(before), n => n.Text.Contains("NAS-PRUEBA", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Docs_SeSirvenIncrustadas()
+    {
+        var index = await host.Http.GetAsync("/docs/index.html", Ct);
+        Assert.Equal(HttpStatusCode.OK, index.StatusCode);
+        Assert.Equal("text/html", index.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("assets/docs.js", await index.Content.ReadAsStringAsync(Ct));
+
+        var css = await host.Http.GetAsync("/docs/assets/docs.css", Ct);
+        Assert.Equal(HttpStatusCode.OK, css.StatusCode);
+        Assert.Equal("text/css", css.Content.Headers.ContentType?.MediaType);
+
+        var png = await host.Http.GetAsync("/docs/img/destinos.png", Ct);
+        Assert.Equal(HttpStatusCode.OK, png.StatusCode);
+        Assert.Equal("image/png", png.Content.Headers.ContentType?.MediaType);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Http.GetAsync("/docs/no-existe.html", Ct)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/docs/../Xpress.Engine.Host.dll")]
+    [InlineData("/docs/%2e%2e/%2e%2e/settings.json")]
+    [InlineData("/docs/..%2f..%2fsettings.json")]
+    [InlineData("/docs/assets/../../appsettings.json")]
+    public async Task Docs_NingunaRutaSaleDeLaDocumentacion(string path)
+    {
+        var response = await host.Http.GetAsync(path, Ct);
+        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Docs_AbrirUnaPaginaQueNoExisteEsNotFound()
+    {
+        var response = await host.Http.PostAsync("/api/docs/open?page=../secreto", null, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    /// <summary>
+    /// Cada página incrustada tiene su bloque en español y en inglés, y cada enlace interno, imagen
+    /// y ancla apunta a algo que existe.
+    /// </summary>
+    [Fact]
+    public void Docs_EnlacesEImagenesExisten()
+    {
+        var assembly = typeof(DocsEndpoints).Assembly;
+        var files = assembly.GetManifestResourceNames().Where(n => n.StartsWith("docs/", StringComparison.Ordinal))
+            .ToDictionary(n => n["docs/".Length..].Replace('\\', '/'), n => n);
+        string Read(string name)
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(files[name])!);
+            return reader.ReadToEnd();
+        }
+        var pages = files.Keys.Where(f => f.EndsWith(".html", StringComparison.Ordinal) && !f.Contains('/')).ToList();
+        Assert.Contains("index.html", pages);
+        var ids = pages.ToDictionary(p => p, p => System.Text.RegularExpressions.Regex.Matches(Read(p), "id=\"([^\"]+)\"")
+            .Select(m => m.Groups[1].Value).ToHashSet());
+        var problems = new List<string>();
+        foreach (var page in pages)
+        {
+            var html = Read(page);
+            if (!html.Contains("<div lang=\"es\">") || !html.Contains("<div lang=\"en\">")) problems.Add($"{page}: falta ES o EN");
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html, "(?:href|src)=\"([^\"]+)\""))
+            {
+                var link = m.Groups[1].Value;
+                if (link.StartsWith("http", StringComparison.Ordinal) || link.StartsWith("mailto:", StringComparison.Ordinal)) continue;
+                var parts = link.Split('#', 2);
+                var target = parts[0].Length == 0 ? page : parts[0];
+                if (!files.ContainsKey(target)) { problems.Add($"{page}: {link} no existe"); continue; }
+                // Los ids de los h2 sin id explícito los genera docs.js; aquí solo se comprueban los explícitos.
+                if (parts.Length == 2 && target.EndsWith(".html", StringComparison.Ordinal) && !ids[target].Contains(parts[1])
+                    && !GeneratedIdLooksValid(Read(target), parts[1]))
+                    problems.Add($"{page}: {link} no tiene ancla");
+            }
+        }
+        Assert.Empty(problems);
+    }
+
+    /// <summary>docs.js da a cada encabezado sin id «idioma-slug»: se comprueba que haya un h2 con ese texto.</summary>
+    private static bool GeneratedIdLooksValid(string html, string id)
+    {
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html, "<h2>(.*?)</h2>"))
+        {
+            var text = System.Text.RegularExpressions.Regex.Replace(m.Groups[1].Value, "<[^>]+>", "");
+            var slug = System.Text.RegularExpressions.Regex.Replace(
+                new string(text.Normalize(System.Text.NormalizationForm.FormD)
+                    .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray())
+                    .ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+            if (id.EndsWith("-" + slug, StringComparison.Ordinal)) return true;
+        }
+        return false;
     }
 }
 
@@ -233,5 +387,27 @@ public sealed class FakeProvider : IDeviceProvider
     public IReadOnlyList<DeviceInfo> List()
     {
         lock (_sync) return [.. _devices];
+    }
+}
+
+/// <summary>Comprobaciones que valen para cualquier host de prueba.</summary>
+internal static class HostAsserts
+{
+    /// <summary>
+    /// Mover a la papelera valida al llamar a Copy (sin papelera, lanza). El destino se pausa antes
+    /// para que no se copie ni se mueva nada de verdad.
+    /// </summary>
+    public static void RecycleBinIsPlugged(HostFixture host)
+    {
+        var engine = host.Services.GetRequiredService<CopyEngine>();
+        var root = Path.Combine(host.DataDir, $"papelera-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var source = Path.Combine(host.DataDir, $"mover-{Guid.NewGuid():N}.txt");
+        File.WriteAllText(source, "no se mueve");
+        var target = engine.AddTarget(root);
+        target.Pause();
+        var job = engine.Copy([source], [target], new CopyOptions { Move = new MoveOptions { Removal = SourceRemoval.Recycle } });
+        job.Cancel();
+        Assert.True(File.Exists(source));
     }
 }

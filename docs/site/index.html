@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xpress: copiar a muchos dispositivos a la vez</title>
+<meta name="description" content="Xpress copia a decenas de discos, memorias y carpetas de red a la vez, leyendo cada fichero una sola vez. Sin cuellos de botella, sin ficheros rotos, sin perder nada al desenchufar.">
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+<script src="assets/sims.js"></script>
+</head>
+<body data-page="index" class="landing">
+<main><article>
+<span hidden data-title-es="Xpress: copiar a muchos dispositivos a la vez" data-title-en="Xpress: copy to many devices at once"></span>
+
+<section class="l-hero">
+  <div lang="es">
+    <h1>Copia a veinte dispositivos como si fuera uno.</h1>
+    <p class="lead">Xpress lee cada fichero una sola vez y lo reparte a todos tus discos, memorias y carpetas de red a la vez. Pausas uno, desenchufas otro, añades un tercero, y los demás siguen a su ritmo.</p>
+    <p class="cta"><a class="btn primary" href="app.html">Empezar con la app</a><a class="btn" href="empezar.html">Construir con el motor</a></p>
+  </div>
+  <div lang="en">
+    <h1>Copy to twenty devices as if they were one.</h1>
+    <p class="lead">Xpress reads each file once and hands it to all your disks, memory sticks and network folders at the same time. Pause one, unplug another, add a third, and the rest keep their own pace.</p>
+    <p class="cta"><a class="btn primary" href="app.html">Get started with the app</a><a class="btn" href="empezar.html">Build on the engine</a></p>
+  </div>
+  <div data-sim="live" aria-label="Simulación: un lector compartido reparte una serie a varios destinos / Simulation: one shared reader hands a series to several targets"></div>
+  <p class="l-hint" lang="es">Pruébalo: pausa un disco, desconecta la carpeta de red o añade destinos. Los números son de ejemplo.</p>
+  <p class="l-hint" lang="en">Try it: pause a disk, disconnect the network folder or add targets. The numbers are examples.</p>
+</section>
+
+<section class="l-band">
+  <div lang="es">
+    <h2>Los copiadores del sistema no están hechos para esto</h2>
+    <p>El Finder, el Explorador de Windows y los gestores de Linux copian a un destino cada vez y leen el mismo fichero una y otra vez. Con cuatro discos, son cuatro lecturas y cuatro esperas seguidas.</p>
+  </div>
+  <div lang="en">
+    <h2>System copiers are not made for this</h2>
+    <p>Finder, Windows Explorer and Linux file managers copy to one target at a time and read the same file over and over. With four disks, that is four reads and four waits in a row.</p>
+  </div>
+  <div data-sim="race"></div>
+</section>
+
+<section class="l-compare">
+  <div lang="es">
+    <h2>Qué cambia</h2>
+    <table class="compare">
+      <thead><tr><th></th><th>Copiador del sistema</th><th>Xpress</th></tr></thead>
+      <tbody>
+        <tr><th>Varios destinos</th><td data-l="Copiador del sistema">Uno detrás de otro, o varias ventanas compitiendo por el disco</td><td data-l="Xpress">Todos a la vez, con una sola lectura del origen</td></tr>
+        <tr><th>Seguir tirando</th><td data-l="Copiador del sistema">Cada copia va por su cuenta</td><td data-l="Xpress">Todo entra en una cola y se reparte; no hace falta esperar</td></tr>
+        <tr><th>Un dispositivo lento</th><td data-l="Copiador del sistema">Frena la copia entera</td><td data-l="Xpress">Las memorias leen por su cuenta; uno en pausa no frena a nadie</td></tr>
+        <tr><th>Prioridades</th><td data-l="Copiador del sistema">No</td><td data-l="Xpress">Subir un destino o «copiar primero» un fichero</td></tr>
+        <tr><th>Desenchufar a mitad</th><td data-l="Copiador del sistema">Error, y adivinar qué quedó bien</td><td data-l="Xpress">Espera y sigue solo al volver, aunque cambie de letra o de puerto</td></tr>
+        <tr><th>Ficheros a medias</th><td data-l="Copiador del sistema">Pueden quedar con su nombre final</td><td data-l="Xpress">Nunca: van como <code>.xpart</code> hasta estar completos y verificados</td></tr>
+        <tr><th>La red se corta</th><td data-l="Copiador del sistema">La copia falla</td><td data-l="Xpress">Espera sin gastar reintentos y continúa</td></tr>
+        <tr><th>Espejo y sincronizar</th><td data-l="Copiador del sistema">No, o con otra herramienta</td><td data-l="Xpress">A muchos dispositivos a la vez, enseñando antes lo que se borra</td></tr>
+        <tr><th>Qué se llevó cada uno</th><td data-l="Copiador del sistema">No queda registro</td><td data-l="Xpress">«Hoy»: lo copiado y lo borrado de cada dispositivo</td></tr>
+        <tr><th>Memoria del equipo</th><td data-l="Copiador del sistema">Sin control</td><td data-l="Xpress">Acotada y pensada para PCs modestos</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div lang="en">
+    <h2>What changes</h2>
+    <table class="compare">
+      <thead><tr><th></th><th>System copier</th><th>Xpress</th></tr></thead>
+      <tbody>
+        <tr><th>Several targets</th><td data-l="System copier">One after another, or several windows fighting over the disk</td><td data-l="Xpress">All at once, with a single read of the source</td></tr>
+        <tr><th>Keep dropping</th><td data-l="System copier">Each copy runs on its own</td><td data-l="Xpress">Everything goes into one queue and is shared out; no waiting</td></tr>
+        <tr><th>A slow device</th><td data-l="System copier">Slows down the whole copy</td><td data-l="Xpress">Memory sticks read on their own; a paused one holds nobody back</td></tr>
+        <tr><th>Priorities</th><td data-l="System copier">No</td><td data-l="Xpress">Raise a target or "copy first" a file</td></tr>
+        <tr><th>Unplugging halfway</th><td data-l="System copier">An error, and guessing what came out right</td><td data-l="Xpress">Waits and resumes by itself when it returns, even on another drive letter or port</td></tr>
+        <tr><th>Half-written files</th><td data-l="System copier">Can be left with their final name</td><td data-l="Xpress">Never: they stay <code>.xpart</code> until complete and verified</td></tr>
+        <tr><th>The network drops</th><td data-l="System copier">The copy fails</td><td data-l="Xpress">Waits without spending retries and carries on</td></tr>
+        <tr><th>Mirror and sync</th><td data-l="System copier">No, or with another tool</td><td data-l="Xpress">To many devices at once, showing first what will be deleted</td></tr>
+        <tr><th>What each one took</th><td data-l="System copier">No record</td><td data-l="Xpress">"Today": what was copied to and deleted from each device</td></tr>
+        <tr><th>Computer memory</th><td data-l="System copier">Unmanaged</td><td data-l="Xpress">Bounded, designed for modest PCs</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="l-feature">
+  <div class="txt">
+    <div lang="es">
+      <h2>Un fichero con su nombre final siempre está entero</h2>
+      <p>Cada fichero se escribe con <code>.xpart</code>, se vuelca al dispositivo, se comprueba y solo entonces se renombra. Si se va la luz o alguien tira del cable, queda un <code>.xpart</code> que nunca parece copiado, y al volver se copia entero.</p>
+      <p><a href="conceptos.html#es-escritura-segura">Cómo escribe el motor</a></p>
+    </div>
+    <div lang="en">
+      <h2>A file with its final name is always whole</h2>
+      <p>Each file is written as <code>.xpart</code>, flushed to the device, checked, and only then renamed. If the power goes or someone pulls the cable, an <code>.xpart</code> is left that never looks copied, and it is copied whole when the device returns.</p>
+      <p><a href="conceptos.html#en-safe-writing">How the engine writes</a></p>
+    </div>
+  </div>
+  <div data-sim="xpart"></div>
+</section>
+
+<section class="l-feature flip">
+  <div class="txt">
+    <div lang="es">
+      <h2>La red se cae; la copia no</h2>
+      <p>Un NAS que deja de responder no es un fichero fallido: el destino espera sin gastar reintentos y sigue cuando vuelve. Si el recurso no admite escribir sin búfer, la app lo cambia sola y reintenta. Las carpetas de red se añaden arrastrándolas.</p>
+      <p><a href="app-red.html">Copiar a carpetas de red</a></p>
+    </div>
+    <div lang="en">
+      <h2>The network drops; the copy does not</h2>
+      <p>A NAS that stops responding is not a failed file: the target waits without spending retries and carries on when it returns. If the share does not accept unbuffered writes, the app switches mode by itself and retries. Network folders are added by dragging them in.</p>
+      <p><a href="app-red.html">Copying to network folders</a></p>
+    </div>
+  </div>
+  <div data-sim="network"></div>
+</section>
+
+<section class="l-dev">
+  <div lang="es">
+    <h2>Para quien programa: tu copiador, con este motor</h2>
+    <p>Xpress Engine es una librería .NET libre, sin dependencias externas, para Windows, macOS y Linux. Escribes tu interfaz; la copia, las colas, la RAM y las desconexiones las pone el motor. Las interfaces que no son .NET lo usan por HTTP.</p>
+  </div>
+  <div lang="en">
+    <h2>For developers: your copier, on this engine</h2>
+    <p>Xpress Engine is a free .NET library with no external dependencies, for Windows, macOS and Linux. You write your interface; the engine brings the copying, queues, RAM and disconnections. Non-.NET interfaces use it over HTTP.</p>
+  </div>
+<pre><code>using Xpress.Engine.Copy;
+
+await using var engine = CopyEngine.Create();
+var job = engine.Copy(@"D:\Series\The Show", to: [@"E:\", @"F:\", @"\\nas\series"]);
+await job.Completion;</code></pre>
+  <div lang="es"><p>Cada pieza se cambia por la tuya. Elige una para ver dónde encaja:</p></div>
+  <div lang="en"><p>Every part can be swapped for yours. Pick one to see where it fits:</p></div>
+  <div data-sim="pieces"></div>
+  <p lang="es"><a href="empezar.html">Primer copiador</a> · <a href="piezas.html">Piezas enchufables</a> · <a href="dispositivos.html">Dispositivos</a> · <a href="host.html">Host HTTP</a></p>
+  <p lang="en"><a href="empezar.html">Your first copier</a> · <a href="piezas.html">Pluggable parts</a> · <a href="dispositivos.html">Devices</a> · <a href="host.html">HTTP host</a></p>
+</section>
+
+<footer class="l-foot">
+  <p lang="es">Xpress Engine es software libre con licencia Apache 2.0. <a href="docs.html">Documentación</a> · <a href="https://github.com/terranigma22/Xpress.Engine">Código en GitHub</a></p>
+  <p lang="en">Xpress Engine is free software under the Apache 2.0 license. <a href="docs.html">Documentation</a> · <a href="https://github.com/terranigma22/Xpress.Engine">Source on GitHub</a></p>
+</footer>
+</article></main>
+</body>
+</html>

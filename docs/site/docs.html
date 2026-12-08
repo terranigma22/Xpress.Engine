@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentación · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="docs">
+<main><article>
+<span hidden data-title-es="Documentación · Xpress Engine" data-title-en="Documentation · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Documentación</h1>
+<p class="lead">Cómo usar la app Xpress Copy y cómo construir tu copiador sobre el motor. Si buscas qué hace distinto a Xpress, empieza por la <a href="index.html">portada</a>.</p>
+</div>
+<div lang="en">
+<h1>Documentation</h1>
+<p class="lead">How to use the Xpress Copy app and how to build your own copier on the engine. To see what makes Xpress different, start at the <a href="index.html">home page</a>.</p>
+</div>
+
+<div class="paths">
+  <section>
+    <div lang="es">
+      <h2>Para quien copia</h2>
+      <p>La app Xpress Copy: para quien copia mucho y a muchos dispositivos, y necesita que vaya rápido, que no se pierda nada y poder seguir trabajando mientras copia.</p>
+      <ul>
+        <li><a href="app.html">Primeros pasos</a>: conectar, tirar y listo.</li>
+        <li><a href="app-tirar.html">Copiar, mover, espejo y sincronizar</a>.</li>
+        <li><a href="app-sesiones.html">Qué pasa si se desenchufa un dispositivo</a>.</li>
+        <li><a href="app-red.html">Copiar a carpetas de red</a>.</li>
+        <li><a href="faq.html">Preguntas frecuentes</a>.</li>
+      </ul>
+    </div>
+    <div lang="en">
+      <h2>For people who copy</h2>
+      <p>The Xpress Copy app: for anyone who copies a lot, to many devices, and needs it to be fast, lose nothing and let them keep working while it copies.</p>
+      <ul>
+        <li><a href="app.html">Getting started</a>: plug in, drop, done.</li>
+        <li><a href="app-tirar.html">Copy, move, mirror and sync</a>.</li>
+        <li><a href="app-sesiones.html">What happens when a device is unplugged</a>.</li>
+        <li><a href="app-red.html">Copying to network folders</a>.</li>
+        <li><a href="faq.html">FAQ</a>.</li>
+      </ul>
+    </div>
+  </section>
+  <section>
+    <div lang="es">
+      <h2>Para quien programa</h2>
+      <p>Una librería .NET sin dependencias externas, para Windows, macOS y Linux. Escribe solo tu interfaz; la copia la pone el motor.</p>
+      <ul>
+        <li><a href="empezar.html">Tu primer copiador en cinco líneas</a>.</li>
+        <li><a href="conceptos.html">Conceptos</a>: lectores, destinos, sesiones.</li>
+        <li><a href="configuracion.html">Valores por defecto</a>, pensados para PCs modestos.</li>
+        <li><a href="host.html">Host HTTP</a> para interfaces que no son .NET.</li>
+        <li><a href="dispositivos.html#es-traer-tus-dispositivos">Traer tus dispositivos</a> y <a href="red.html">la red</a>.</li>
+      </ul>
+    </div>
+    <div lang="en">
+      <h2>For developers</h2>
+      <p>A .NET library with no external dependencies, for Windows, macOS and Linux. You write only your interface; the engine does the copying.</p>
+      <ul>
+        <li><a href="empezar.html">Your first copier in five lines</a>.</li>
+        <li><a href="conceptos.html">Concepts</a>: readers, targets, sessions.</li>
+        <li><a href="configuracion.html">Defaults</a>, chosen for modest PCs.</li>
+        <li><a href="host.html">HTTP host</a> for non-.NET interfaces.</li>
+        <li><a href="dispositivos.html#en-bring-your-own-devices">Bring your own devices</a> and <a href="red.html">the network</a>.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<div class="facts" lang="es">
+  <div><h3>Lee una vez</h3><p>Un solo lector por disco de origen reparte cada trozo a todos los destinos, sin copiar los bytes en memoria.</p></div>
+  <div><h3>Nunca un fichero roto</h3><p>Se escribe en <code>.xpart</code> y solo se renombra cuando está completo. Un fichero con su nombre final siempre está entero.</p></div>
+  <div><h3>Desenchufar no es perder</h3><p>Un dispositivo que se va conserva su sesión y sigue solo al volver, aunque cambie de letra o de puerto.</p></div>
+</div>
+<div class="facts" lang="en">
+  <div><h3>Read once</h3><p>A single reader per source disk hands every chunk to all targets, without copying the bytes in memory.</p></div>
+  <div><h3>Never a broken file</h3><p>Files are written as <code>.xpart</code> and renamed only when complete. A file with its final name is always whole.</p></div>
+  <div><h3>Unplugging is not losing</h3><p>A device that goes away keeps its session and resumes by itself when it comes back, even on another drive letter or port.</p></div>
+</div>
+
+
+</article></main>
+</body>
+</html>

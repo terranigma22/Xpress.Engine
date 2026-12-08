@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuración y valores por defecto · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="configuracion">
+<main><article>
+<span hidden data-title-es="Configuración y valores por defecto · Xpress Engine" data-title-en="Configuration and defaults · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Configuración y valores por defecto</h1>
+<p class="lead">Todo tiene un valor por defecto fijo, igual para cualquier destino y pensado para PCs modestos. Solo se escribe lo que se quiere cambiar. El motor no deduce nada del dispositivo: lo más agresivo se activa a mano.</p>
+
+<pre><code>var engine = CopyEngine.Create(new EngineOptions { KeepFreeRam = 2.GB() });   // el resto, por defecto
+var usb = engine.AddTarget(@"G:\", new TargetConfig { Read = Read.Isolated(chunk: 4.MB()) });
+var job = engine.Copy([@"D:\Series"], [usb], new CopyOptions { Structure = Structure.KeepFolder });</code></pre>
+<p>Los tamaños se escriben con <code>KB()</code>, <code>MB()</code> y <code>GB()</code> sobre un entero.</p>
+
+<h2>El motor: <code>EngineOptions</code></h2>
+<table>
+  <thead><tr><th>Ajuste</th><th>Por defecto</th><th>Qué hace</th></tr></thead>
+  <tbody>
+    <tr><td><code>SharedChunk</code></td><td>7 MB</td><td>Tamaño del trozo de la lectura compartida, uno para todos los destinos compartidos.</td></tr>
+    <tr><td><code>Preset</code></td><td><code>Advanced</code></td><td>Mandan los valores sueltos. <code>Basic</code> (PC de unos 4 GB: techo de 2 GB) y <code>Balanced</code> (unos 8 GB: techo de 4 GB, con adelantamiento) los resuelve el motor.</td></tr>
+    <tr><td><code>MemoryMode</code></td><td><code>Bounded</code></td><td>Cola acotada por destino y RAM predecible. <code>Throughput</code> deja que los rápidos adelanten a los lentos hasta el techo.</td></tr>
+    <tr><td><code>SharedRam</code></td><td>automático</td><td>Techo de todo el reparto compartido: la RAM total menos <code>KeepFreeRam</code>. Solo acota; no se reserva de golpe.</td></tr>
+    <tr><td><code>ProcessRam</code></td><td>512 MB</td><td>Lo que un destino compartido puede tener leído sin escribir.</td></tr>
+    <tr><td><code>ExtraRam</code></td><td>256 MB</td><td>Margen sobre <code>ProcessRam</code> para aceptar un fichero más en la misma lectura.</td></tr>
+    <tr><td><code>LimitRam</code></td><td>no</td><td>Si se activa, <code>ProcessRam + ExtraRam</code> es un tope duro, también a mitad de fichero.</td></tr>
+    <tr><td><code>KeepFreeRam</code></td><td>1 GB</td><td>RAM que siempre se deja libre al sistema. Por debajo, las lecturas nuevas esperan.</td></tr>
+    <tr><td><code>CopyEmptyFiles</code></td><td>no</td><td>Los ficheros de 0 bytes se omiten con su motivo («fichero vacío»), nunca en silencio.</td></tr>
+    <tr><td><code>SpeedWindow</code></td><td>3 s</td><td>Ventana de la velocidad del momento. La media de la sesión no depende de ella.</td></tr>
+    <tr><td><code>TelemetryInterval</code></td><td>250 ms</td><td>Cada cuánto se recalculan velocidad y tiempo restante.</td></tr>
+    <tr><td><code>JournalPath</code></td><td>ninguno</td><td>Fichero del diario de sesión para seguir tras un apagón; si no se da, no se lleva diario.</td></tr>
+    <tr><td><code>HistoryDir</code></td><td>ninguno</td><td>Carpeta del historial del día (un JSON Lines por día); si no se da, no se guarda historial.</td></tr>
+    <tr><td><code>ExplorerCache</code></td><td>sí</td><td>El explorador recuerda lo leído de cada carpeta y lo muestra al instante.</td></tr>
+    <tr><td><code>ExplorerCacheMaxFolders</code></td><td>20 000</td><td>Carpetas recordadas por dispositivo; al pasarse se olvidan las más antiguas.</td></tr>
+    <tr><td><code>WatchFolders</code></td><td>sí</td><td>Vigila con el sistema las carpetas que se están mirando, para releerlas solo cuando cambian.</td></tr>
+    <tr><td><code>RecordOutsideDeletes</code></td><td>sí</td><td>Anota en el historial lo que desaparece del dispositivo sin que lo borre el motor.</td></tr>
+    <tr><td><code>RecordOutsideCopies</code></td><td>sí</td><td>Anota lo que aparece en el dispositivo copiado desde fuera, a partir de <code>OutsideCopyMinBytes</code> (1 MB).</td></tr>
+    <tr><td><code>Culture</code></td><td>inglés</td><td>Idioma de motivos y errores del motor: inglés o español (<code>es</code>). Cada texto lleva además un código estable.</td></tr>
+  </tbody>
+</table>
+
+<h2>Cada destino: <code>TargetConfig</code></h2>
+<table>
+  <thead><tr><th>Ajuste</th><th>Por defecto</th><th>Qué hace</th></tr></thead>
+  <tbody>
+    <tr><td><code>Read</code></td><td><code>Read.Shared()</code></td><td>Lee una vez para todos. <code>Read.Isolated()</code> le da su propio lector: trozo de 2 MB y 200 MB de RAM si no se dice otra cosa.</td></tr>
+    <tr><td><code>WriteMode</code></td><td><code>Buffered</code></td><td>Con la caché del sistema: funciona en cualquier destino. <code>Unbuffered</code> escribe sin ella, en bloques alineados, para que muchos dispositivos a la vez no compitan por la caché (Windows, Linux y macOS).</td></tr>
+    <tr><td><code>Verify</code></td><td><code>Size</code></td><td>Comprueba el tamaño final antes de renombrar, sin coste apreciable. <code>None</code> no comprueba.</td></tr>
+    <tr><td><code>SessionMarker</code></td><td>sí</td><td>Escribe <code>.xpress-session</code> mientras hay trabajo, para reconocer el dispositivo al volver.</td></tr>
+    <tr><td><code>IndexDepth</code></td><td><code>Root</code></td><td>El explorador indexa de fondo solo la raíz y lo visitado. <code>Full</code> recorre todo el dispositivo.</td></tr>
+  </tbody>
+</table>
+
+<h2>Cada tirada: <code>CopyOptions</code></h2>
+<table>
+  <thead><tr><th>Ajuste</th><th>Por defecto</th><th>Qué hace</th></tr></thead>
+  <tbody>
+    <tr><td><code>Mode</code></td><td><code>Copy</code></td><td>Copia y no borra nada. También <code>Differences</code>, <code>Mirror</code> y <code>Sync</code> (ver <a href="conceptos.html">Conceptos</a>).</td></tr>
+    <tr><td><code>Structure</code></td><td><code>NoStructure</code></td><td>Como un explorador: la carpeta con lo suyo, el fichero suelto. <code>StructureOf</code> la elige por destino.</td></tr>
+    <tr><td><code>SkipIdentical</code></td><td>sí</td><td>Omite lo que ya está con el mismo tamaño y fecha, con <code>IdenticalTolerance</code> de 100 s.</td></tr>
+    <tr><td><code>Retries</code></td><td>2</td><td>Reintentos de un fichero antes de darlo por fallido.</td></tr>
+    <tr><td><code>RetryDelays</code></td><td>1 s y 3 s</td><td>Espera antes de cada reintento. Aguanta una memoria que se reinicia.</td></tr>
+    <tr><td><code>Move</code></td><td>ninguno (copiar)</td><td>Con <code>new MoveOptions()</code>, quita el origen cuando todos los destinos lo tienen.</td></tr>
+  </tbody>
+</table>
+
+<h3>Mover: <code>MoveOptions</code></h3>
+<table>
+  <thead><tr><th>Ajuste</th><th>Por defecto</th><th>Qué hace</th></tr></thead>
+  <tbody>
+    <tr><td><code>Removal</code></td><td><code>Delete</code></td><td>Borra el origen del todo. <code>Recycle</code> lo manda a la papelera y necesita <code>EngineServices.RecycleBin</code>.</td></tr>
+    <tr><td><code>RemoveEmptyFolders</code></td><td>sí</td><td>Las carpetas que quedan vacías se quitan, de abajo arriba hasta la carpeta tirada. Nunca la raíz de un volumen.</td></tr>
+  </tbody>
+</table>
+<p>No se puede mover con <code>Differences</code>, <code>Mirror</code> o <code>Sync</code>, ni pedir la papelera sin papelera enchufada: falla al llamar, con un error claro.</p>
+
+<h2>Cambiar en caliente</h2>
+<p>Algunos ajustes de RAM se cambian sin parar: <code>engine.MemoryMode</code>, <code>ProcessRam</code>, <code>ExtraRam</code>, <code>KeepFreeRam</code> y <code>LimitRam</code>, o todos a la vez con <code>engine.ApplyMemory(perfil)</code>. Por destino: <code>Priority</code>, <code>Pause()</code> y <code>Resume()</code>, y <code>SetIndexDepth</code>.</p>
+
+<h2>Lo que vendrá</h2>
+<p>Están diseñados, pero todavía no se pueden activar: la política del destino lento con deuda, la reanudación por puntos de control para ficheros muy grandes, varias lecturas en paralelo por origen, la verificación por hash y los drivers de teléfonos (MTP).</p>
+</div>
+
+<div lang="en">
+<h1>Configuration and defaults</h1>
+<p class="lead">Every setting has a fixed default, the same for every target and chosen for modest PCs. You only write what you want to change. The engine infers nothing from the device: the more aggressive options are switched on by hand.</p>
+
+<pre><code>var engine = CopyEngine.Create(new EngineOptions { KeepFreeRam = 2.GB() });   // the rest, defaults
+var usb = engine.AddTarget(@"G:\", new TargetConfig { Read = Read.Isolated(chunk: 4.MB()) });
+var job = engine.Copy([@"D:\Series"], [usb], new CopyOptions { Structure = Structure.KeepFolder });</code></pre>
+<p>Sizes are written with <code>KB()</code>, <code>MB()</code> and <code>GB()</code> on an integer.</p>
+
+<h2>The engine: <code>EngineOptions</code></h2>
+<table>
+  <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>SharedChunk</code></td><td>7 MB</td><td>Chunk size for shared reading, one for every shared target.</td></tr>
+    <tr><td><code>Preset</code></td><td><code>Advanced</code></td><td>The individual values rule. <code>Basic</code> (a ~4 GB PC: 2 GB ceiling) and <code>Balanced</code> (~8 GB: 4 GB ceiling, with overtaking) are resolved by the engine.</td></tr>
+    <tr><td><code>MemoryMode</code></td><td><code>Bounded</code></td><td>Bounded queue per target and predictable RAM. <code>Throughput</code> lets fast targets run ahead of slow ones up to the ceiling.</td></tr>
+    <tr><td><code>SharedRam</code></td><td>automatic</td><td>Ceiling for all shared distribution: total RAM minus <code>KeepFreeRam</code>. It only bounds; nothing is reserved up front.</td></tr>
+    <tr><td><code>ProcessRam</code></td><td>512 MB</td><td>How much a shared target may hold read but not yet written.</td></tr>
+    <tr><td><code>ExtraRam</code></td><td>256 MB</td><td>Margin over <code>ProcessRam</code> to accept one more file in the same read.</td></tr>
+    <tr><td><code>LimitRam</code></td><td>off</td><td>When on, <code>ProcessRam + ExtraRam</code> is a hard cap, even in the middle of a file.</td></tr>
+    <tr><td><code>KeepFreeRam</code></td><td>1 GB</td><td>RAM always left free for the system. Below it, new reads wait.</td></tr>
+    <tr><td><code>CopyEmptyFiles</code></td><td>off</td><td>0-byte files are skipped with their reason ("empty file"), never silently.</td></tr>
+    <tr><td><code>SpeedWindow</code></td><td>3 s</td><td>Window for the current speed. The session average does not depend on it.</td></tr>
+    <tr><td><code>TelemetryInterval</code></td><td>250 ms</td><td>How often speed and remaining time are recalculated.</td></tr>
+    <tr><td><code>JournalPath</code></td><td>none</td><td>Session journal file, to carry on after a power cut; when unset, no journal is kept.</td></tr>
+    <tr><td><code>HistoryDir</code></td><td>none</td><td>Folder for the daily history (one JSON Lines file per day); when unset, no history is saved.</td></tr>
+    <tr><td><code>ExplorerCache</code></td><td>on</td><td>The explorer remembers what it read from each folder and shows it instantly.</td></tr>
+    <tr><td><code>ExplorerCacheMaxFolders</code></td><td>20,000</td><td>Folders remembered per device; past that, the oldest are forgotten.</td></tr>
+    <tr><td><code>WatchFolders</code></td><td>on</td><td>Uses the OS to watch the folders being viewed, re-reading them only when they change.</td></tr>
+    <tr><td><code>RecordOutsideDeletes</code></td><td>on</td><td>Records in the history what disappears from the device without the engine deleting it.</td></tr>
+    <tr><td><code>RecordOutsideCopies</code></td><td>on</td><td>Records what appears on the device copied from outside, from <code>OutsideCopyMinBytes</code> (1 MB) up.</td></tr>
+    <tr><td><code>Culture</code></td><td>English</td><td>Language of the engine's reasons and errors: English or Spanish (<code>es</code>). Every text also carries a stable code.</td></tr>
+  </tbody>
+</table>
+
+<h2>Each target: <code>TargetConfig</code></h2>
+<table>
+  <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>Read</code></td><td><code>Read.Shared()</code></td><td>Read once for all. <code>Read.Isolated()</code> gives it its own reader: 2 MB chunks and 200 MB of RAM unless told otherwise.</td></tr>
+    <tr><td><code>WriteMode</code></td><td><code>Buffered</code></td><td>Through the system cache: works on any target. <code>Unbuffered</code> bypasses it with aligned blocks, so many devices at once do not fight over the cache (Windows, Linux and macOS).</td></tr>
+    <tr><td><code>Verify</code></td><td><code>Size</code></td><td>Checks the final size before renaming, at no noticeable cost. <code>None</code> skips the check.</td></tr>
+    <tr><td><code>SessionMarker</code></td><td>on</td><td>Writes <code>.xpress-session</code> while there is work, to recognise the device when it comes back.</td></tr>
+    <tr><td><code>IndexDepth</code></td><td><code>Root</code></td><td>The explorer indexes only the root and what was visited in the background. <code>Full</code> walks the whole device.</td></tr>
+  </tbody>
+</table>
+
+<h2>Each drop: <code>CopyOptions</code></h2>
+<table>
+  <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>Mode</code></td><td><code>Copy</code></td><td>Copies and deletes nothing. Also <code>Differences</code>, <code>Mirror</code> and <code>Sync</code> (see <a href="conceptos.html">Concepts</a>).</td></tr>
+    <tr><td><code>Structure</code></td><td><code>NoStructure</code></td><td>Like a file explorer: the folder with its contents, the file on its own. <code>StructureOf</code> picks one per target.</td></tr>
+    <tr><td><code>SkipIdentical</code></td><td>on</td><td>Skips what is already there with the same size and date, with an <code>IdenticalTolerance</code> of 100 s.</td></tr>
+    <tr><td><code>Retries</code></td><td>2</td><td>Retries for a file before it is marked as failed.</td></tr>
+    <tr><td><code>RetryDelays</code></td><td>1 s and 3 s</td><td>Wait before each retry. Survives a memory stick that resets.</td></tr>
+    <tr><td><code>Move</code></td><td>none (copy)</td><td>With <code>new MoveOptions()</code>, removes the source once every target has it.</td></tr>
+  </tbody>
+</table>
+
+<h3>Moving: <code>MoveOptions</code></h3>
+<table>
+  <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>Removal</code></td><td><code>Delete</code></td><td>Deletes the source for good. <code>Recycle</code> sends it to the recycle bin and needs <code>EngineServices.RecycleBin</code>.</td></tr>
+    <tr><td><code>RemoveEmptyFolders</code></td><td>on</td><td>Folders left empty are removed, bottom-up to the dropped folder. Never a volume root.</td></tr>
+  </tbody>
+</table>
+<p>You cannot move with <code>Differences</code>, <code>Mirror</code> or <code>Sync</code>, nor ask for the recycle bin without one plugged in: the call fails with a clear error.</p>
+
+<h2>Changing settings live</h2>
+<p>Some RAM settings change without stopping: <code>engine.MemoryMode</code>, <code>ProcessRam</code>, <code>ExtraRam</code>, <code>KeepFreeRam</code> and <code>LimitRam</code>, or all at once with <code>engine.ApplyMemory(profile)</code>. Per target: <code>Priority</code>, <code>Pause()</code> and <code>Resume()</code>, and <code>SetIndexDepth</code>.</p>
+
+<h2>Coming later</h2>
+<p>These are designed but cannot be switched on yet: the slow-target debt policy, checkpoint resume for very large files, several parallel reads per source, hash verification and phone drivers (MTP).</p>
+</div>
+</article></main>
+</body>
+</html>

@@ -25,7 +25,7 @@ internal sealed class MacDeviceProvider : CachingProvider
     {
         var isSystem = root == "/";
         if (DeviceProvider.NetworkFormats.Contains(format))
-            return new DeviceInfo(root, root, Path.GetFileName(root), DeviceKind.Network, DeviceBus.Network, false, false, format, total, 0, null, DeviceIdentity.Empty);
+            return new DeviceInfo(root, root, Path.GetFileName(root), DeviceKind.Network, DeviceBus.Network, false, false, format, total, 0, null, DeviceProvider.NetworkIdentity(root));
 
         var info = DiskUtil(root);
         string? Str(string key) => info.TryGetValue(key, out var v) && v is string s && s.Length > 0 ? s : null;

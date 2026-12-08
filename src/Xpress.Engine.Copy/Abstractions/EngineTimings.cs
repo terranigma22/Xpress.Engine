@@ -10,6 +10,12 @@ internal sealed class EngineTimings
     /// <summary>Cuánto se vigila el dispositivo tras un error antes de contarlo como intento.</summary>
     public TimeSpan DeviceProbeWindow { get; set; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>Tras un error de red, cuánto se vigila el dispositivo antes de contarlo como intento.</summary>
+    public TimeSpan NetworkProbeWindow { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Cuánto espera un fichero a que su origen de red vuelva antes de contar el intento.</summary>
+    public TimeSpan SourceWaitLimit { get; set; } = TimeSpan.FromMinutes(10);
+
     /// <summary>Plazo de una sonda del sistema de ficheros: pasado, se da por colgada.</summary>
     public TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(2);
 

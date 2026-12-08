@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lectores · Xpress Copy</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="app-lectores">
+<main><article>
+<span hidden data-title-es="Lectores · Xpress Copy" data-title-en="Readers · Xpress Copy"></span>
+
+<div lang="es">
+<h1>Lectores</h1>
+<p class="lead">Cada disco de origen tiene un lector: lee cada fichero una sola vez y se lo reparte a todos los destinos que lo esperan. Aparece al empezar a leer de ese disco y se va cuando ya no tiene trabajo.</p>
+
+<h2>La lista de lectores</h2>
+<p>Encima de los destinos, mientras hay copias, cada lector muestra su disco, su velocidad de lectura, el fichero que lee y su estado:</p>
+<table>
+  <thead><tr><th>Estado</th><th>Qué significa</th></tr></thead>
+  <tbody>
+    <tr><td>Leyendo</td><td>Lee y reparte.</td></tr>
+    <tr><td>Esperando a que escriban</td><td>Ya leyó lo que cabe en memoria; espera a que los destinos lo escriban.</td></tr>
+    <tr><td>Esperando RAM libre</td><td>El sistema va justo de memoria; la lectura espera para no quitársela.</td></tr>
+    <tr><td>Leído, terminan de escribir</td><td>Ya no le queda nada por leer.</td></tr>
+    <tr><td>Destinos en pausa</td><td>Todos los que lo esperan están en pausa.</td></tr>
+    <tr><td>Lector en pausa</td><td>Lo pausaste tú.</td></tr>
+  </tbody>
+</table>
+<p>Su menú deja <strong>pausar</strong> o <strong>continuar</strong> el lector, <strong>cancelar</strong> lo que le queda y elegir cuántos ficheros lee a la vez.</p>
+
+<h2>Cambiar lector</h2>
+<p>Si tienes otro disco con la misma información (otra copia de la colección, por ejemplo), lo pendiente se puede leer de ese y el original queda libre para desconectarlo. Antes de cambiar se comprueba que en el otro disco están todos los ficheros pendientes con el mismo tamaño; si falta alguno, no cambia y avisa de cuántos faltan.</p>
+
+<h2>Ayudar a lector</h2>
+<p>Un disco con la misma información puede <strong>ayudar</strong>: lee parte de lo pendiente a la vez que el lector, y así los destinos esperan menos. Solo trabaja cuando hay destinos esperando. Se quita desde el mismo menú.</p>
+
+<div class="note"><p>Los botones <strong>Cambiar lector</strong> y <strong>Ayudar a lector</strong> están en la barra de abajo y en el menú de cada lector. Se desactivan si no hay ningún lector trabajando.</p></div>
+</div>
+
+<div lang="en">
+<h1>Readers</h1>
+<p class="lead">Every source disk has a reader: it reads each file just once and hands it to every target waiting for it. It appears when reading from that disk starts and goes away when it has no work left.</p>
+
+<h2>The readers list</h2>
+<p>Above the targets, while copies run, each reader shows its disk, its read speed, the file it is reading and its state:</p>
+<table>
+  <thead><tr><th>State</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td>Reading</td><td>Reading and handing out.</td></tr>
+    <tr><td>Waiting for writes</td><td>It has read what fits in memory and waits for the targets to write it.</td></tr>
+    <tr><td>Waiting for free RAM</td><td>The system is short on memory; reading waits so as not to take it.</td></tr>
+    <tr><td>Read, finishing writes</td><td>Nothing left to read.</td></tr>
+    <tr><td>Targets paused</td><td>Every target waiting for it is paused.</td></tr>
+    <tr><td>Reader paused</td><td>You paused it.</td></tr>
+  </tbody>
+</table>
+<p>Its menu lets you <strong>pause</strong> or <strong>resume</strong> the reader, <strong>cancel</strong> what it has left and choose how many files it reads at once.</p>
+
+<h2>Switch reader</h2>
+<p>If you have another disk with the same content (another copy of the collection, for example), what is pending can be read from that one, freeing the original so you can unplug it. Before switching, the app checks that every pending file is on the other disk with the same size; if any is missing, it does not switch and says how many are missing.</p>
+
+<h2>Help reader</h2>
+<p>A disk with the same content can <strong>help</strong>: it reads part of what is pending alongside the reader, so targets wait less. It only works while targets are waiting. Remove it from the same menu.</p>
+
+<div class="note"><p>The <strong>Switch reader</strong> and <strong>Help reader</strong> buttons sit in the bottom bar and in each reader's menu. They are disabled when no reader is working.</p></div>
+</div>
+</article></main>
+</body>
+</html>

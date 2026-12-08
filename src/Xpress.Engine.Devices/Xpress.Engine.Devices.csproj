@@ -9,4 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Xpress.Engine.Devices.Tests" />
+  </ItemGroup>
 </Project>

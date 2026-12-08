@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Xpress.Engine.Devices;
@@ -5,19 +6,72 @@ using Xpress.Engine.Devices;
 namespace Xpress.Engine.Host.Hosting;
 
 /// <summary>Lo que se puede cambiar del host al registrarlo.</summary>
+/// <example>
+/// <code>
+/// services.AddXpressEngine(o =>
+/// {
+///     o.AddDevices(new MisDispositivos());                       // se suman a los del sistema
+///     o.ShouldAttach(d => d.Kind != "network");                   // qué se engancha solo
+///     o.ConfigureTarget((d, c) => c with { MaxRam = 256.MB() });  // cómo se engancha
+/// });
+/// </code>
+/// </example>
 public sealed class XpressEngineHostOptions
 {
-    /// <summary>De dónde salen los dispositivos. Por defecto, el proveedor del sistema.</summary>
-    public IDeviceProvider Devices { get; set; } = DeviceProvider.Default;
+    private readonly List<IDeviceProvider> _extraDevices = [];
 
     /// <summary>
-    /// Piezas enchufables del engine (por ejemplo, el modo demo). Por defecto, solo la papelera del
-    /// sistema, para mover a la papelera; quien las cambie y quiera papelera la pone él.
+    /// De dónde salen los dispositivos. Por defecto, el proveedor del sistema. Asignarlo lo
+    /// sustituye entero; para sumar los tuyos a los del sistema, <see cref="AddDevices"/>.
     /// </summary>
-    public EngineServices? EngineServices { get; set; } = new() { RecycleBin = Platform.RecycleBin.Default };
+    public IDeviceProvider Devices { get; set; } = DeviceProvider.System;
+
+    /// <summary>
+    /// Piezas enchufables del engine (por ejemplo, el modo demo). Lo que se deje sin poner usa la
+    /// pieza de serie; la papelera, la del sistema. Un historial propio recibe lo mismo que el
+    /// fichero del día, que se sigue escribiendo para «Hoy».
+    /// </summary>
+    public EngineServices? EngineServices { get; set; }
+
+    /// <summary>Suma un proveedor de dispositivos a los del sistema (y a las carpetas de red registradas).</summary>
+    public XpressEngineHostOptions AddDevices(IDeviceProvider provider)
+    {
+        _extraDevices.Add(provider);
+        return this;
+    }
+
+    /// <summary>
+    /// Decide qué dispositivos se enganchan solos como destino. Se aplica después de los ajustes:
+    /// un dispositivo oculto nunca se engancha.
+    /// </summary>
+    public XpressEngineHostOptions ShouldAttach(Func<Device, bool> rule)
+    {
+        AttachRule = rule;
+        return this;
+    }
+
+    /// <summary>
+    /// Ajusta la configuración de cada destino antes de engancharlo (lectura, escritura, RAM…).
+    /// Recibe la que sale de los ajustes de la app y devuelve la que se usa.
+    /// </summary>
+    public XpressEngineHostOptions ConfigureTarget(Func<Device, TargetConfig, TargetConfig> configure)
+    {
+        TargetConfigurator = configure;
+        return this;
+    }
+
+    internal Func<Device, bool>? AttachRule { get; private set; }
+    internal Func<Device, TargetConfig, TargetConfig>? TargetConfigurator { get; private set; }
+
+    /// <summary>Todos los proveedores: el principal, los sumados y las carpetas de red.</summary>
+    internal IDeviceProvider DevicesWith(NetworkShareProvider shares) =>
+        DeviceProvider.Combine([Devices, .. _extraDevices, shares]);
 }
 
-/// <summary>Registro en DI de todo lo del host: JSON, CORS, el engine y los servicios (todos singletons).</summary>
+/// <summary>
+/// Registro en DI de todo lo del host: JSON, CORS, el engine y los servicios (todos singletons).
+/// Los servicios se registran con <c>TryAdd</c>: quien registre antes el suyo, lo sustituye.
+/// </summary>
 public static class ServiceRegistration
 {
     public static IServiceCollection AddXpressEngine(this IServiceCollection services, Action<XpressEngineHostOptions>? configure = null)
@@ -44,26 +98,46 @@ public static class ServiceRegistration
         sessions.TakePrevious();
         services.AddSingleton(sessions);
         services.AddSingleton(_ => Settings.Load());
-        services.AddSingleton(sp => CreateEngine(sp.GetRequiredService<Settings>(), sessions, options.EngineServices));
+        services.AddSingleton(options);
+        services.TryAddSingleton<HistoryFile>();
+        services.AddSingleton(sp => CreateEngine(sp.GetRequiredService<Settings>(), sessions, sp, options.EngineServices));
         // Con fábrica: así el contenedor lo cierra al parar y escribe lo que quede en cola.
         services.AddSingleton(_ => new EventFeed { LogDir = ServerPaths.LogDir });
 
-        services.AddSingleton(new DeviceScanner(options.Devices));
-        services.AddSingleton<AutoAttach>();
-        services.AddSingleton<ServerInfo>();
-        services.AddSingleton<DesktopShell>();
-        services.AddSingleton<DeviceCatalog>();
-        services.AddSingleton<JobRegistry>();
-        services.AddSingleton<CopyRequestResolver>();
-        services.AddSingleton<DeleteService>();
-        services.AddSingleton<FolderWatches>();
-        services.AddSingleton<SnapshotBuilder>();
-        services.AddSingleton<SessionRestorer>();
-        services.AddSingleton<LogExporter>();
+        services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<Settings>();
+            return new NetworkShareProvider(settings.NetworkShareList);
+        });
+        services.AddSingleton(sp => new DeviceScanner(options.DevicesWith(sp.GetRequiredService<NetworkShareProvider>())));
+        services.TryAddSingleton<AutoAttach>();
+        services.TryAddSingleton<WriteModeFallback>();
+        services.TryAddSingleton<ServerInfo>();
+        services.TryAddSingleton<DesktopShell>();
+        services.TryAddSingleton<DeviceCatalog>();
+        services.TryAddSingleton<JobRegistry>();
+        services.TryAddSingleton<CopyRequestResolver>();
+        services.TryAddSingleton<DeleteService>();
+        services.TryAddSingleton<FolderWatches>();
+        services.TryAddSingleton<SnapshotBuilder>();
+        services.TryAddSingleton<SessionRestorer>();
+        services.TryAddSingleton<LogExporter>();
         return services;
     }
 
-    private static CopyEngine CreateEngine(Settings settings, Sessions sessions, EngineServices? engineServices) => CopyEngine.Create(new EngineOptions
+    private static CopyEngine CreateEngine(Settings settings, Sessions sessions, IServiceProvider sp, EngineServices? custom)
+    {
+        var engineServices = (custom ?? new EngineServices()) with
+        {
+            // Mover a la papelera necesita la del sistema; quien no ponga la suya, tiene esta.
+            RecycleBin = custom?.RecycleBin ?? Platform.RecycleBin.Default,
+            // «Hoy» lee el fichero del día: un historial propio va además, no en su lugar.
+            HistorySink = custom?.HistorySink is { } theirs ? sp.GetRequiredService<HistoryFile>().With(theirs) : null,
+        };
+        return CopyEngine.Create(EngineOptionsFor(settings, sessions), engineServices);
+    }
+
+    private static EngineOptions EngineOptionsFor(Settings settings, Sessions sessions) => new()
     {
         JournalPath = sessions.JournalPath,
         // El engine anota cada fichero copiado o fallido en su historial del día.
@@ -75,5 +149,5 @@ public static class ServiceRegistration
         MemoryMode = Settings.ToMemoryMode(settings.MemoryMode),
         // La app habla español: razones, resultados y errores del engine, en español.
         Culture = ServerCulture.Spanish,
-    }, engineServices);
+    };
 }

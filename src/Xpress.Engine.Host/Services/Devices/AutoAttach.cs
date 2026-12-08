@@ -1,3 +1,4 @@
+using Xpress.Engine.Host.Hosting;
 using Xpress.Engine.Devices;
 
 namespace Xpress.Engine.Host.Services;
@@ -11,12 +12,12 @@ public sealed class AutoAttach
 {
     private readonly DeviceAttacher<Device> _attacher;
 
-    public AutoAttach(CopyEngine engine, EventFeed feed, Settings settings, DeviceScanner scanner)
+    public AutoAttach(CopyEngine engine, EventFeed feed, Settings settings, DeviceScanner scanner, XpressEngineHostOptions options)
     {
-        _attacher = new DeviceAttacher<Device>(engine, new Policy(engine, settings, scanner));
+        _attacher = new DeviceAttacher<Device>(engine, new Policy(engine, settings, scanner, options));
         _attacher.ScanFailed += e => feed.Note($"Error al revisar dispositivos: {e.Message}", "bad");
         _attacher.Attached += (device, target) =>
-            feed.Note($"{device.Name} conectado: listo como destino ({(target.Config.Read is IsolatedRead ? "aislado" : "compartido")}, {(target.Config.WriteMode == WriteMode.Unbuffered ? "sin búfer" : "con búfer")})", "acc");
+            feed.Note($"{device.Name} conectado: listo como destino ({(target.Config.Read is IsolatedRead ? "aislado" : "compartido")}, {(target.WriteMode == WriteMode.Unbuffered ? "sin búfer" : "con búfer")})", "acc");
         _attacher.AttachFailed += (device, e) => feed.Note($"{device.Name}: no se puede usar como destino ({e.Message})", "bad");
         _attacher.FolderRestored += device => feed.Note($"{device.Name}: su carpeta se había borrado; se creó otra vez", "warn");
         _attacher.FolderRestoreFailed += (device, e) => feed.Note($"{device.Name}: no se pudo recrear la carpeta ({e.Message})", "bad");
@@ -31,7 +32,7 @@ public sealed class AutoAttach
     public void Start(CancellationToken stopping) => _ = _attacher.Start(stopping);
 
     /// <summary>Da de alta el dispositivo como destino desde su raíz, como el Copier: dónde queda cada cosa lo decide la estructura.</summary>
-    public static Target Activate(CopyEngine engine, Settings settings, Device device)
+    public static Target Activate(CopyEngine engine, Settings settings, Device device, XpressEngineHostOptions? options = null)
     {
         var config = new TargetConfig
         {
@@ -39,6 +40,8 @@ public sealed class AutoAttach
             WriteMode = settings.WriteModeFor(device.Kind),
             IndexDepth = settings.IndexDepthFor(device.Id, device.Kind),
         };
+        // El desarrollador puede ajustarla (lectura, escritura, RAM) antes de engancharlo.
+        if (options?.TargetConfigurator is { } configure) config = configure(device, config);
         var target = engine.AddTarget(device.Root, config, device.Identity);
         // Nombre y tipo van con cada fichero al historial del día.
         target.Labels = new Dictionary<string, string> { ["name"] = device.Name, ["kind"] = device.Kind };
@@ -48,14 +51,14 @@ public sealed class AutoAttach
     /// <summary>
     /// Los visibles se activan solos; el del equipo empieza oculto (suele ser el origen).
     /// </summary>
-    private sealed class Policy(CopyEngine engine, Settings settings, DeviceScanner scanner) : IAttachPolicy<Device>
+    private sealed class Policy(CopyEngine engine, Settings settings, DeviceScanner scanner, XpressEngineHostOptions options) : IAttachPolicy<Device>
     {
         public IReadOnlyList<Device> List() => scanner.List(engine.Targets, settings);
 
         public string RootOf(Device device) => device.Root;
 
-        public bool ShouldAttach(Device device) => device.Visible;
+        public bool ShouldAttach(Device device) => device.Visible && (options.AttachRule?.Invoke(device) ?? true);
 
-        public Target Attach(Device device) => Activate(engine, settings, device);
+        public Target Attach(Device device) => Activate(engine, settings, device, options);
     }
 }

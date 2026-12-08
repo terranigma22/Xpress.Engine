@@ -138,6 +138,14 @@ export interface Device {
   targetId?: number;
 }
 
+/** Una carpeta de red registrada (\\servidor\\recurso o una carpeta montada). */
+export interface NetworkShare {
+  path: string;
+  online: boolean;
+  checkedUtc?: string | null;
+  error?: string | null;
+}
+
 export interface DeviceIndexView {
   depth: IndexDepthMode;
   folders: number;
@@ -387,8 +395,16 @@ export interface DayDevice {
 }
 
 export const api = {
+  /** Abre la documentación en el navegador del sistema, en la página indicada (la servida por el propio servidor, sin conexión). */
+  openDocs: (page = 'index') => call<{ url: string }>(`/docs/open?page=${encodeURIComponent(page)}`, { method: 'POST' }),
   health: () => call<{ ok: boolean; engine?: EngineHealthView | null; memory?: EngineMemoryView }>('/health'),
   devices: () => call<Device[]>('/devices'),
+  /** Carpetas de red registradas a mano y si responden. */
+  networkShares: () => call<NetworkShare[]>('/network-shares'),
+  addNetworkShare: (path: string) =>
+    call<NetworkShare[]>('/network-shares', { method: 'POST', body: JSON.stringify({ path }) }),
+  removeNetworkShare: (path: string) =>
+    call<NetworkShare[]>(`/network-shares?path=${encodeURIComponent(path)}`, { method: 'DELETE' }),
   snapshot: () => call<Snapshot>('/snapshot'),
   events: (after: number) => call<FeedItem[]>(`/events?after=${after}`),
   /** Guarda en Descargas un .zip con el resumen, el registro, el historial, los ajustes y las sesiones, y lo muestra en el Finder. */

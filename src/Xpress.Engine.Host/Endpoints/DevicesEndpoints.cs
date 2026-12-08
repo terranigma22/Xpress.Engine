@@ -1,3 +1,4 @@
+using Xpress.Engine.Host.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Xpress.Engine.Host.Endpoints;
@@ -13,6 +14,7 @@ public static class DevicesEndpoints
         var settings = app.ServiceProvider.GetRequiredService<Settings>();
         var devices = app.ServiceProvider.GetRequiredService<DeviceCatalog>();
         var feed = app.ServiceProvider.GetRequiredService<EventFeed>();
+        var options = app.ServiceProvider.GetRequiredService<XpressEngineHostOptions>();
 
         app.MapGet("/api/devices", () => devices.Scan());
 
@@ -46,7 +48,7 @@ public static class DevicesEndpoints
             if (request.Visible)
                 foreach (var d in chosen.Where(d => d.TargetId is null && Directory.Exists(d.Root)))
                 {
-                    try { AutoAttach.Activate(engine, settings, d with { Visible = true }); }
+                    try { AutoAttach.Activate(engine, settings, d with { Visible = true }, options); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { feed.Note($"{d.Name}: no se puede usar como destino ({e.Message})", "bad"); }
                 }
             return Results.Ok(devices.Scan());

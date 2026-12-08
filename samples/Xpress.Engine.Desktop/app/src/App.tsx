@@ -103,6 +103,9 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem('explore') ?? 'null'); } catch { return null; }
   });
   const exploreRef = useRef(explore);
+  // En Dispositivos, lo que se suelta no se copia: son carpetas de red que se registran.
+  const pageRef = useRef(page);
+  pageRef.current = page;
   const [sessions, setSessions] = useState<SessionView[]>([]);
   const lastSeq = useRef(0);
 
@@ -355,6 +358,11 @@ export default function App() {
     import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
       const off = await getCurrentWebview().onDragDropEvent(async event => {
         const p = event.payload;
+        if (pageRef.current === 'settings') {
+          window.dispatchEvent(new CustomEvent(p.type === 'drop' ? 'xpress:share-drop' : 'xpress:share-drag',
+            { detail: p.type === 'drop' ? p.paths : p.type !== 'leave' }));
+          return;
+        }
         if (p.type === 'enter' || p.type === 'over') {
           const over = itemAt(p.position.x, p.position.y);
           const folder = exploreRef.current ? folderAt(p.position.x, p.position.y) : undefined;
@@ -474,6 +482,10 @@ export default function App() {
     },
   };
 
+  // La ayuda abre la página de la vista en la que se está.
+  const docsPage = page === 'targets' ? (explore && explored ? 'app-explorador' : 'app-destinos')
+    : page === 'config' ? 'app-ajustes' : 'app-hoy';
+
   return (
     <div className="window">
       <nav className="rail" aria-label="Secciones">
@@ -486,6 +498,7 @@ export default function App() {
           {newBad > 0 && <span className="badge">{newBad}</span>}
         </button>
         <button className={page === 'settings' ? 'on' : ''} data-tip="Dispositivos" data-tip-right="" aria-label="Dispositivos" onClick={() => goTo('settings')}><Icon name="devices" size={17} /></button>
+        <button data-tip="Ayuda" data-tip-right="" aria-label="Ayuda" onClick={() => api.openDocs(docsPage).catch(fail)}><Icon name="book" size={17} /></button>
         <button className={page === 'config' ? 'on' : ''} data-tip="Configuración" data-tip-right="" aria-label="Configuración" onClick={() => goTo('config')}><Icon name="gear" size={17} /></button>
       </nav>
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, type Device, type IndexDepthMode } from '../api';
+import { api, type Device, type IndexDepthMode, type NetworkShare } from '../api';
 import { Icon } from '../icons';
 import { KindMenuItems } from '../KindMenu';
 import { deviceDescription, kindIcon } from '../model';
@@ -136,11 +136,84 @@ export function SettingsView({ devices, fail }: { devices: Device[]; fail: (e: u
           ))}
         </tbody>
       </table>
+      <NetworkShares fail={fail} />
       {menu && (
         <div className="menu" style={{ left: menu.x, top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
           <KindMenuItems device={menu.device} onDone={() => setMenu(null)} fail={fail} />
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Carpetas de red que no son una unidad del sistema (\\servidor\recurso, o un recurso ya
+ * montado). Mientras responden salen arriba como dispositivos de red; si se caen, su destino
+ * queda desconectado y sigue al volver.
+ */
+function NetworkShares({ fail }: { fail: (e: unknown) => void }) {
+  const [shares, setShares] = useState<NetworkShare[]>([]);
+  const [path, setPath] = useState('');
+  const [busy, setBusy] = useState(false);
+  const isWindows = navigator.userAgent.includes('Windows');
+  const [dragging, setDragging] = useState(false);
+
+  // Arrastrar carpetas a esta página las registra (más simple que escribir la ruta). La ventana
+  // recibe el arrastre y lo pasa aquí.
+  useEffect(() => {
+    const drag = (e: Event) => setDragging((e as CustomEvent<boolean>).detail);
+    const drop = (e: Event) => {
+      setDragging(false);
+      const paths = (e as CustomEvent<string[]>).detail;
+      void (async () => {
+        for (const p of paths) {
+          try { setShares(await api.addNetworkShare(p)); } catch (err) { fail(err); }
+        }
+      })();
+    };
+    window.addEventListener('xpress:share-drag', drag);
+    window.addEventListener('xpress:share-drop', drop);
+    return () => { window.removeEventListener('xpress:share-drag', drag); window.removeEventListener('xpress:share-drop', drop); };
+  }, [fail]);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.networkShares().then(s => { if (alive) setShares(s); }).catch(() => { /* el servidor ya avisa en el registro */ });
+    load();
+    const timer = window.setInterval(load, 3000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
+
+  const add = () => {
+    const clean = path.trim();
+    if (!clean || busy) return;
+    setBusy(true);
+    api.addNetworkShare(clean).then(s => { setShares(s); setPath(''); }).catch(fail).finally(() => setBusy(false));
+  };
+
+  return (
+    <section className={`netshares${dragging ? ' dropping' : ''}`}>
+      <h2 className="sp">Carpetas de red</h2>
+      <p className="mute">Una carpeta compartida en otro equipo o un NAS, como destino. Arrastra la carpeta a esta página o escribe su ruta. Se revisa cada pocos segundos: si deja de responder, su destino queda desconectado y continúa solo cuando vuelve, sin gastar reintentos.</p>
+      <form className="netadd" onSubmit={e => { e.preventDefault(); add(); }}>
+        <input className="txtin" value={path} onChange={e => setPath(e.target.value)} disabled={busy}
+          autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false}
+          placeholder={isWindows ? '\\\\servidor\\recurso' : '/Volumes/recurso'} aria-label="Ruta de la carpeta de red" />
+        <button type="submit" className="chip" disabled={!path.trim() || busy}><Icon name="net" size={14} />Añadir carpeta de red</button>
+      </form>
+      {shares.length > 0 && (
+        <ul className="netlist">
+          {shares.map(s => (
+            <li key={s.path}>
+              <span className={`dot ${s.online ? 'ok' : s.checkedUtc ? 'bad' : 'mute'}`} aria-hidden="true">●</span>
+              <span className="p" title={s.path}>{s.path}</span>
+              <span className="mute">{s.online ? 'Responde' : s.checkedUtc ? (s.error ?? 'No responde') : 'Revisando…'}</span>
+              <button className="chip" aria-label={`Quitar ${s.path}`} data-tip="Quitar de la lista. Lo copiado se queda en la carpeta."
+                onClick={() => api.removeNetworkShare(s.path).then(setShares).catch(fail)}><Icon name="x" size={12} />Quitar</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

@@ -5,7 +5,7 @@ namespace Xpress.Engine.Host.Services;
 /// <summary>Lo que se pide al sistema de escritorio: abrir ficheros y mostrar carpetas (cosa del cliente, no del engine).</summary>
 public sealed class DesktopShell
 {
-    /// <summary>Abre un fichero con la aplicación que tenga asociada el sistema.</summary>
+    /// <summary>Abre un fichero con la aplicación que tenga asociada el sistema, o una URL en el navegador.</summary>
     public void Launch(string file)
     {
         var start = OperatingSystem.IsWindows() ? new ProcessStartInfo(file) { UseShellExecute = true }

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conceptos · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+<script src="assets/sims.js"></script>
+</head>
+<body data-page="conceptos">
+<main><article>
+<span hidden data-title-es="Conceptos · Xpress Engine" data-title-en="Concepts · Xpress Engine"></span>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="head"/></marker></defs>
+</svg>
+
+<div lang="es">
+<h1>Conceptos</h1>
+<p class="lead">El motor se maneja con pocas piezas: destinos, tiradas, transferencias, lectores y eventos. Esta página explica cómo encajan.</p>
+
+<h2>Las piezas</h2>
+<table>
+  <thead><tr><th>Pieza</th><th>Qué es</th></tr></thead>
+  <tbody>
+    <tr><td><code>CopyEngine</code></td><td>La fachada. Se crea con <code>CopyEngine.Create()</code> y se cierra con <code>await using</code>. Al cerrarse, todo trabajo termina.</td></tr>
+    <tr><td><code>Target</code></td><td>Un destino: una ruta raíz y su <code>TargetConfig</code> (cómo lee, cómo escribe, si verifica). Se pausa, se cancela y se le sube la prioridad por separado.</td></tr>
+    <tr><td><code>CopyJob</code></td><td>Una tirada: «estos ficheros, a estos destinos, con estas opciones». Se le pueden añadir ficheros en vivo.</td></tr>
+    <tr><td>Transferencia</td><td>Un fichero hacia un destino, con un <code>Id</code> estable. Es lo que se cancela, se reintenta o se copia primero.</td></tr>
+    <tr><td>Lector</td><td>No se registra: es trabajo en curso. El motor crea uno por volumen de origen al llegar trabajo y lo quita al acabar.</td></tr>
+    <tr><td>Eventos y fotos</td><td><code>engine.Events</code> cuenta lo que pasa; <code>engine.GetSnapshot()</code> da el estado de todo en un momento.</td></tr>
+  </tbody>
+</table>
+
+<h2>Lectura compartida y aislada</h2>
+<p>Cada destino lee de una de dos formas, y lo elige el cliente en <code>TargetConfig.Read</code>:</p>
+<svg class="diagram" viewBox="0 0 640 230" role="img" aria-label="Un lector compartido reparte a tres discos; una memoria aislada tiene su propio lector">
+  <rect x="10" y="70" width="120" height="56" rx="10" class="box a"/><text x="24" y="94">D:\ (origen)</text><text x="24" y="112" class="m">lector compartido</text>
+  <rect x="200" y="70" width="140" height="56" rx="10" class="box"/><text x="214" y="94">Bloques de 7 MB</text><text x="214" y="112" class="m">uno para todos</text>
+  <path d="M130 98 H196" class="arrow"/>
+  <rect x="420" y="10" width="200" height="40" rx="10" class="box"/><text x="434" y="35">Disco externo</text>
+  <rect x="420" y="78" width="200" height="40" rx="10" class="box"/><text x="434" y="103">Otro disco externo</text>
+  <rect x="420" y="146" width="200" height="40" rx="10" class="box"/><text x="434" y="171">Carpeta de red</text>
+  <path d="M340 98 C 380 98, 380 30, 416 30" class="arrow"/><path d="M340 98 H416" class="arrow"/><path d="M340 98 C 380 98, 380 166, 416 166" class="arrow"/>
+  <rect x="200" y="186" width="140" height="40" rx="10" class="box g"/><text x="214" y="211">Lector propio, 2 MB</text>
+  <rect x="420" y="190" width="200" height="34" rx="10" class="box g"/><text x="434" y="212">Memoria USB (aislada)</text>
+  <path d="M70 126 C 70 206, 120 206, 196 206" class="arrow"/><path d="M340 206 H416" class="arrow"/>
+</svg>
+<ul>
+  <li><strong>Compartida</strong> (<code>Read.Shared()</code>, por defecto). Un lector por volumen de origen lee cada trozo <em>una vez</em> y lo entrega a todos los destinos compartidos que lo necesitan. El bloque no se copia: cada destino recibe una referencia, y vuelve al pool cuando el último lo ha escrito. El tamaño del trozo es uno para todos: <code>EngineOptions.SharedChunk</code>.</li>
+  <li><strong>Aislada</strong> (<code>Read.Isolated(chunk, maxRam)</code>). El destino tiene su propio lector, con su trozo y su RAM. Es para los lentos, como memorias y teléfonos: van a su ritmo y nunca frenan a los demás.</li>
+</ul>
+<p>Un lector compartido nunca lee dos ficheros a la vez del mismo volumen, y ningún escritor lee el origen por su cuenta.</p>
+
+<h3>Qué fichero se lee ahora</h3>
+<p>Lo decide la estrategia de prioridad (<code>IPriorityStrategy</code>). La de serie, <code>XpressPriority</code>, sigue este orden:</p>
+<ol>
+  <li>lo que se pidió copiar primero;</li>
+  <li>la prioridad del destino;</li>
+  <li>el fichero al que entran todos sus destinos con la RAM que tienen;</li>
+  <li>el que va a más destinos, porque una lectura alimenta a más escritores;</li>
+  <li>el que llegó antes.</li>
+</ol>
+<div data-sim="priority"></div>
+
+<h2>RAM</h2>
+<p>La RAM manda, y está acotada por defecto. Cada destino compartido puede tener hasta <code>ProcessRam</code> (512 MB) leído y esperando a escribirse, más <code>ExtraRam</code> de margen; cada aislado, su <code>maxRam</code> (200 MB). El motor nunca deja al sistema con menos de <code>KeepFreeRam</code> (1 GB) libre: si baja de ahí, las lecturas nuevas esperan.</p>
+<p>Con <code>MemoryMode.Throughput</code> los destinos rápidos adelantan a los lentos hasta el techo de toda la copia (<code>SharedRam</code>). Con <code>LimitRam</code>, el tope por destino es duro también a mitad de fichero.</p>
+<div data-sim="memory"></div>
+
+<h2>Escritura segura</h2>
+<div data-sim="xpart"></div>
+<p>Se pone la fecha original al fichero. Si algo corta la copia a mitad (se va la luz, se desenchufa, falla el disco), queda un <code>.xpart</code>, nunca un fichero con su nombre final a medias. Al seguir, el fichero cortado se copia entero otra vez: ante la duda, se copia todo.</p>
+<p>Al terminar una copia no queda ningún <code>.xpart</code> ni RAM ocupada.</p>
+
+<h2>Errores y reintentos</h2>
+<p>El error de un fichero nunca tumba el motor ni a los demás destinos: se reintenta (<code>FileRetrying</code>) o se da por fallido (<code>FileFailed</code>). Por defecto hay 2 reintentos, tras 1 s y 3 s. Disco lleno o fichero demasiado grande para el sistema de ficheros fallan al momento, sin reintentar. <code>target.RetryFailed()</code> vuelve a intentar los fallidos.</p>
+
+<h2>Desconexión y sesiones</h2>
+<p>Si un destino se desconecta mientras copia, es una <strong>pausa forzada, no un fallo</strong>: no gasta reintentos, conserva su cola, su porcentaje y su media, y los demás siguen. Espera hasta volver o hasta que el cliente lo cancele.</p>
+<p>Para reconocerlo al volver, el motor separa <em>dónde</em> se escribe (la raíz) de <em>quién</em> es (la identidad, datos clave-valor que pasa el cliente):</p>
+<ul>
+  <li><strong>Marca de sesión.</strong> Al empezar, escribe en la raíz un fichero oculto <code>.xpress-session</code> con el id de la sesión, y lo borra al terminar todo. Si un dispositivo vuelve con su marca, es ese con certeza, aunque cambie de letra, de puerto o de ruta.</li>
+  <li><strong>Identidad.</strong> Sin marca, solo se reengancha si todas las claves comunes son iguales <em>y</em> en la nueva ruta están ficheros que esa sesión ya había completado, con su tamaño.</li>
+  <li><strong>Ante la duda, no.</strong> Si varias sesiones encajan, no se reengancha nada y llega <code>ReconnectAmbiguous</code> para que decida el cliente. La misma ruta sin marca es otro dispositivo.</li>
+</ul>
+<p>El motor nunca crea la raíz de un destino: si no existe, el dispositivo no está.</p>
+
+<h2>Contadores</h2>
+<p>Los contadores de un destino (ficheros, bytes, porcentaje) dicen lo que hay en el dispositivo: lo entregado en la sesión que sigue allí más lo pendiente.</p>
+<ul>
+  <li>Si se borra algo entregado, desde la app o desde fuera, deja de contar.</li>
+  <li>Si se vuelve a copiar, cuenta otra vez, pero una misma ruta nunca se cobra dos veces en la sesión: vuelve como recopia.</li>
+  <li>La velocidad media es de la sesión: no cuenta el tiempo en pausa o sin trabajo, pero tampoco se reinicia.</li>
+</ul>
+
+<h2>Estructura y modos</h2>
+<p><code>CopyOptions.Structure</code> decide dónde queda cada fichero en el destino:</p>
+<table>
+  <thead><tr><th>Estructura</th><th>Resultado</th></tr></thead>
+  <tbody>
+    <tr><td><code>NoStructure</code> (por defecto)</td><td>Como un explorador: una carpeta tirada llega con lo suyo; un fichero suelto, suelto.</td></tr>
+    <tr><td><code>KeepFolder</code></td><td>Lo tirado con su organización; un fichero suelto conserva su carpeta.</td></tr>
+    <tr><td><code>Preserve</code></td><td>El camino completo desde la raíz del volumen de origen.</td></tr>
+    <tr><td><code>OnlyFiles</code></td><td>Todo suelto en la raíz del destino.</td></tr>
+    <tr><td><code>TopFolder</code>, <code>Custom(nombre)</code>, <code>Inside(carpeta)</code></td><td>Variantes con carpeta superior, una carpeta con nombre propio o dentro de una carpeta del destino.</td></tr>
+  </tbody>
+</table>
+<p><code>CopyOptions.Mode</code> decide qué hace la tirada: <code>Copy</code> (copia, no borra nada), <code>Differences</code> (borra del destino lo que no está en lo tirado, sin copiar), <code>Mirror</code> (borra lo que sobra y copia lo que falta) y <code>Sync</code> (como espejo, pero lo que está en otra carpeta se mueve en vez de copiarse otra vez). Los modos que borran nunca salen de la carpeta que cada carpeta tirada ocupa en el destino.</p>
+<p>Con <code>SkipIdentical</code> (activado), lo que ya está en el destino con el mismo tamaño y fecha (±100 s) se omite.</p>
+</div>
+
+<div lang="en">
+<h1>Concepts</h1>
+<p class="lead">The engine is driven by a few pieces: targets, drops, transfers, readers and events. This page explains how they fit together.</p>
+
+<h2>The pieces</h2>
+<table>
+  <thead><tr><th>Piece</th><th>What it is</th></tr></thead>
+  <tbody>
+    <tr><td><code>CopyEngine</code></td><td>The facade. Created with <code>CopyEngine.Create()</code> and closed with <code>await using</code>. When it closes, all work finishes.</td></tr>
+    <tr><td><code>Target</code></td><td>A target: a root path and its <code>TargetConfig</code> (how it reads, how it writes, whether it verifies). It can be paused, cancelled and prioritised on its own.</td></tr>
+    <tr><td><code>CopyJob</code></td><td>A drop: "these files, to these targets, with these options". Files can be added to it live.</td></tr>
+    <tr><td>Transfer</td><td>One file to one target, with a stable <code>Id</code>. It is what gets cancelled, retried or copied first.</td></tr>
+    <tr><td>Reader</td><td>Not registered: it is work in progress. The engine creates one per source volume when work arrives and removes it when done.</td></tr>
+    <tr><td>Events and snapshots</td><td><code>engine.Events</code> tells what happens; <code>engine.GetSnapshot()</code> gives the state of everything at one moment.</td></tr>
+  </tbody>
+</table>
+
+<h2>Shared and isolated reading</h2>
+<p>Each target reads in one of two ways, chosen by the client in <code>TargetConfig.Read</code>:</p>
+<svg class="diagram" viewBox="0 0 640 230" role="img" aria-label="One shared reader feeds three disks; an isolated memory stick has its own reader">
+  <rect x="10" y="70" width="120" height="56" rx="10" class="box a"/><text x="24" y="94">D:\ (source)</text><text x="24" y="112" class="m">shared reader</text>
+  <rect x="200" y="70" width="140" height="56" rx="10" class="box"/><text x="214" y="94">7 MB blocks</text><text x="214" y="112" class="m">one for all</text>
+  <path d="M130 98 H196" class="arrow"/>
+  <rect x="420" y="10" width="200" height="40" rx="10" class="box"/><text x="434" y="35">External disk</text>
+  <rect x="420" y="78" width="200" height="40" rx="10" class="box"/><text x="434" y="103">Another external disk</text>
+  <rect x="420" y="146" width="200" height="40" rx="10" class="box"/><text x="434" y="171">Network share</text>
+  <path d="M340 98 C 380 98, 380 30, 416 30" class="arrow"/><path d="M340 98 H416" class="arrow"/><path d="M340 98 C 380 98, 380 166, 416 166" class="arrow"/>
+  <rect x="200" y="186" width="140" height="40" rx="10" class="box g"/><text x="214" y="211">Own reader, 2 MB</text>
+  <rect x="420" y="190" width="200" height="34" rx="10" class="box g"/><text x="434" y="212">USB stick (isolated)</text>
+  <path d="M70 126 C 70 206, 120 206, 196 206" class="arrow"/><path d="M340 206 H416" class="arrow"/>
+</svg>
+<ul>
+  <li><strong>Shared</strong> (<code>Read.Shared()</code>, the default). One reader per source volume reads each chunk <em>once</em> and hands it to every shared target that needs it. The block is not copied: each target gets a reference, and it returns to the pool once the last one has written it. The chunk size is one for all: <code>EngineOptions.SharedChunk</code>.</li>
+  <li><strong>Isolated</strong> (<code>Read.Isolated(chunk, maxRam)</code>). The target has its own reader, with its own chunk and RAM. It is meant for slow devices such as memory sticks and phones: they go at their own pace and never slow the others.</li>
+</ul>
+<p>A shared reader never reads two files at once from the same volume, and no writer reads the source on its own.</p>
+
+<h3>Which file is read next</h3>
+<p>The priority strategy decides (<code>IPriorityStrategy</code>). The built-in one, <code>XpressPriority</code>, uses this order:</p>
+<ol>
+  <li>what was asked to be copied first;</li>
+  <li>the target's priority;</li>
+  <li>the file all of whose targets have room for it in RAM;</li>
+  <li>the file going to the most targets, since one read feeds more writers;</li>
+  <li>the one that arrived first.</li>
+</ol>
+<div data-sim="priority"></div>
+
+<h2>RAM</h2>
+<p>RAM rules, and it is bounded by default. Each shared target may hold up to <code>ProcessRam</code> (512 MB) read and waiting to be written, plus an <code>ExtraRam</code> margin; each isolated one, its <code>maxRam</code> (200 MB). The engine never leaves the system with less than <code>KeepFreeRam</code> (1 GB) free: below that, new reads wait.</p>
+<p>With <code>MemoryMode.Throughput</code> fast targets run ahead of slow ones up to the ceiling of the whole copy (<code>SharedRam</code>). With <code>LimitRam</code>, the per-target cap is hard even in the middle of a file.</p>
+<div data-sim="memory"></div>
+
+<h2>Safe writing</h2>
+<div data-sim="xpart"></div>
+<p>The original date is set on the file. If something interrupts the copy halfway (power cut, unplugged device, disk error), an <code>.xpart</code> is left behind, never a half-written file with its final name. On resuming, the interrupted file is copied whole again: when in doubt, copy everything.</p>
+<p>When a copy finishes, no <code>.xpart</code> and no RAM in use are left.</p>
+
+<h2>Errors and retries</h2>
+<p>An error on one file never brings down the engine or the other targets: it is retried (<code>FileRetrying</code>) or marked as failed (<code>FileFailed</code>). By default there are 2 retries, after 1 s and 3 s. A full disk or a file too large for the file system fail immediately, without retrying. <code>target.RetryFailed()</code> tries the failed ones again.</p>
+
+<h2>Disconnection and sessions</h2>
+<p>If a target disconnects while copying, it is a <strong>forced pause, not a failure</strong>: it spends no retries, keeps its queue, percentage and average, and the others carry on. It waits until it comes back or the client cancels it.</p>
+<p>To recognise it when it returns, the engine separates <em>where</em> it writes (the root) from <em>who</em> it is (the identity, key-value data supplied by the client):</p>
+<ul>
+  <li><strong>Session marker.</strong> When it starts, it writes a hidden <code>.xpress-session</code> file in the root with the session id, and deletes it once everything is done. A device that comes back with its marker is that device for certain, even on another letter, port or path.</li>
+  <li><strong>Identity.</strong> Without a marker, it only reattaches if every shared key is equal <em>and</em> the new path holds files that session had already completed, with their size.</li>
+  <li><strong>When in doubt, no.</strong> If several sessions match, nothing is reattached and <code>ReconnectAmbiguous</code> arrives for the client to decide. The same path without a marker is a different device.</li>
+</ul>
+<p>The engine never creates a target's root: if it does not exist, the device is not there.</p>
+
+<h2>Counters</h2>
+<p>A target's counters (files, bytes, percentage) say what is on the device: what was delivered in the session that is still there, plus what is pending.</p>
+<ul>
+  <li>If something delivered is deleted, from the app or from outside, it stops counting.</li>
+  <li>If it is copied again, it counts again, but the same path is never charged twice in a session: it comes back as a recopy.</li>
+  <li>The average speed belongs to the session: time paused or idle does not count, but it does not reset it either.</li>
+</ul>
+
+<h2>Structure and modes</h2>
+<p><code>CopyOptions.Structure</code> decides where each file ends up on the target:</p>
+<table>
+  <thead><tr><th>Structure</th><th>Result</th></tr></thead>
+  <tbody>
+    <tr><td><code>NoStructure</code> (default)</td><td>Like a file explorer: a dropped folder arrives with its contents; a single file, on its own.</td></tr>
+    <tr><td><code>KeepFolder</code></td><td>What was dropped, with its organisation; a single file keeps its folder.</td></tr>
+    <tr><td><code>Preserve</code></td><td>The full path from the root of the source volume.</td></tr>
+    <tr><td><code>OnlyFiles</code></td><td>Everything loose in the target's root.</td></tr>
+    <tr><td><code>TopFolder</code>, <code>Custom(name)</code>, <code>Inside(folder)</code></td><td>Variants with the parent folder, a folder with its own name, or inside a folder of the target.</td></tr>
+  </tbody>
+</table>
+<p><code>CopyOptions.Mode</code> decides what the drop does: <code>Copy</code> (copies, deletes nothing), <code>Differences</code> (deletes from the target what is not in the drop, without copying), <code>Mirror</code> (deletes what is extra and copies what is missing) and <code>Sync</code> (like mirror, but what sits in another folder is moved instead of copied again). Modes that delete never leave the folder each dropped folder occupies on the target.</p>
+<p>With <code>SkipIdentical</code> (on), whatever is already on the target with the same size and date (±100 s) is skipped.</p>
+</div>
+</article></main>
+</body>
+</html>

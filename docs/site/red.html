@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Red y desconexiones · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+<script src="assets/sims.js"></script>
+</head>
+<body data-page="red">
+<main><article>
+<span hidden data-title-es="Red y desconexiones · Xpress Engine" data-title-en="Network and disconnections · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Red y desconexiones</h1>
+<p class="lead">Para el motor, un recurso de red es una ruta más. Lo que cambia es cómo trata sus errores: un corte de red es una desconexión, no un fichero fallido.</p>
+
+<div data-sim="network"></div>
+
+<h2>Errores de red</h2>
+<p>El motor reconoce los errores de red por su código, nunca por el tipo de dispositivo:</p>
+<table>
+  <thead><tr><th>Sistema</th><th>Códigos</th></tr></thead>
+  <tbody>
+    <tr><td>Windows</td><td>51, 53, 59, 64, 67, 121, 1231, 1236, 2250 (red no disponible, nombre borrado, tiempo agotado…)</td></tr>
+    <tr><td>macOS y Linux</td><td><code>ENETDOWN</code>, <code>ENETUNREACH</code>, <code>ENETRESET</code>, <code>ECONNRESET</code>, <code>ETIMEDOUT</code>, <code>EHOSTDOWN</code>, <code>EHOSTUNREACH</code> (y <code>ESTALE</code> en Linux)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>En un destino</strong>, el error lleva a sondear el recurso durante 10 s (2 s en el resto de dispositivos). Si no responde, el destino pasa a desconectado: no gasta reintentos, conserva su sesión y sigue al volver.</li>
+  <li><strong>En un origen</strong>, el fichero espera a que el recurso vuelva (<code>FileRequeued</code> con <code>SourceUnavailable</code>), hasta 10 minutos, y después se copia sin contar el intento.</li>
+</ul>
+
+<h2>Sin búfer rechazado</h2>
+<p>Algunos recursos SMB y sistemas de ficheros no admiten <code>WriteMode.Unbuffered</code>. El motor no cambia el modo por su cuenta: el fichero falla con <code>ReasonCode.UnbufferedNotSupported</code>, sin reintentos inútiles, y el cliente decide.</p>
+<pre><code>await foreach (var e in engine.Events)
+    if (e is FileFailed { Code: ReasonCode.UnbufferedNotSupported } f
+        && engine.Targets.FirstOrDefault(t => t.Id == f.Transfer.TargetId) is { } target)
+    {
+        target.SetWriteMode(WriteMode.Buffered);   // en caliente; la configuración original no cambia
+        target.RetryFailed();
+    }</code></pre>
+<p>El host (<code>AddXpressEngine</code>) ya lo hace y lo anota en el registro.</p>
+
+<h2>Carpetas de red como dispositivos</h2>
+<p><code>NetworkShareProvider</code>, en <code>Xpress.Engine.Devices</code>, convierte una lista de carpetas en dispositivos de tipo <code>Network</code>. Las revisa en segundo plano, todas a la vez y con tiempo límite, así que un servidor colgado nunca frena la lista. Cada una lleva la identidad <code>share</code>, la misma que dan los montajes de red de macOS y Linux, para reconocerla si vuelve.</p>
+<pre><code>var red = new NetworkShareProvider(() => ajustes.CarpetasDeRed);   // se lee en cada revisión
+var dispositivos = DeviceProvider.Combine(DeviceProvider.System, red);</code></pre>
+<table>
+  <thead><tr><th>Ajuste</th><th>Por defecto</th></tr></thead>
+  <tbody>
+    <tr><td><code>Interval</code></td><td>5 s: cada cuánto se revisa una carpeta que responde</td></tr>
+    <tr><td><code>RetryInterval</code></td><td>10 s: cada cuánto se vuelve a probar una que no</td></tr>
+    <tr><td><code>ProbeTimeout</code></td><td>5 s: lo que puede tardar una revisión antes de contar como «no responde»</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div lang="en">
+<h1>Network and disconnections</h1>
+<p class="lead">To the engine, a network share is just another path. What changes is how its errors are handled: a network drop is a disconnection, not a failed file.</p>
+
+<div data-sim="network"></div>
+
+<h2>Network errors</h2>
+<p>The engine recognises network errors by their code, never by the kind of device:</p>
+<table>
+  <thead><tr><th>System</th><th>Codes</th></tr></thead>
+  <tbody>
+    <tr><td>Windows</td><td>51, 53, 59, 64, 67, 121, 1231, 1236, 2250 (network unavailable, name deleted, timeout…)</td></tr>
+    <tr><td>macOS and Linux</td><td><code>ENETDOWN</code>, <code>ENETUNREACH</code>, <code>ENETRESET</code>, <code>ECONNRESET</code>, <code>ETIMEDOUT</code>, <code>EHOSTDOWN</code>, <code>EHOSTUNREACH</code> (and <code>ESTALE</code> on Linux)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>On a target</strong>, the error triggers probing the share for 10 s (2 s for other devices). If it does not respond, the target is disconnected: it spends no retries, keeps its session and resumes when it returns.</li>
+  <li><strong>On a source</strong>, the file waits for the share to return (<code>FileRequeued</code> with <code>SourceUnavailable</code>), up to 10 minutes, and is then copied without counting the attempt.</li>
+</ul>
+
+<h2>Unbuffered rejected</h2>
+<p>Some SMB shares and file systems do not accept <code>WriteMode.Unbuffered</code>. The engine does not change the mode on its own: the file fails with <code>ReasonCode.UnbufferedNotSupported</code>, with no pointless retries, and the client decides.</p>
+<pre><code>await foreach (var e in engine.Events)
+    if (e is FileFailed { Code: ReasonCode.UnbufferedNotSupported } f
+        && engine.Targets.FirstOrDefault(t => t.Id == f.Transfer.TargetId) is { } target)
+    {
+        target.SetWriteMode(WriteMode.Buffered);   // live; the original configuration does not change
+        target.RetryFailed();
+    }</code></pre>
+<p>The host (<code>AddXpressEngine</code>) already does this and records it in the log.</p>
+
+<h2>Network folders as devices</h2>
+<p><code>NetworkShareProvider</code>, in <code>Xpress.Engine.Devices</code>, turns a list of folders into devices of kind <code>Network</code>. It checks them in the background, all at once and with a timeout, so a hung server never holds up the list. Each one carries the <code>share</code> identity, the same that macOS and Linux network mounts get, so it is recognised when it comes back.</p>
+<pre><code>var network = new NetworkShareProvider(() => settings.NetworkFolders);   // read on every check
+var devices = DeviceProvider.Combine(DeviceProvider.System, network);</code></pre>
+<table>
+  <thead><tr><th>Setting</th><th>Default</th></tr></thead>
+  <tbody>
+    <tr><td><code>Interval</code></td><td>5 s: how often a responding folder is checked</td></tr>
+    <tr><td><code>RetryInterval</code></td><td>10 s: how often a non-responding one is tried again</td></tr>
+    <tr><td><code>ProbeTimeout</code></td><td>5 s: how long a check may take before it counts as "not responding"</td></tr>
+  </tbody>
+</table>
+</div>
+</article></main>
+</body>
+</html>

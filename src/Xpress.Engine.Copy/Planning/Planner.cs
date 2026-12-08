@@ -55,7 +55,13 @@ internal static class Planner
     public static SourceFile Refresh(SourceFile file)
     {
         var info = new FileInfo(file.FullPath);
-        if (!info.Exists) throw new ReasonIOException(ReasonCode.SourceGone, file.FullPath);
+        if (!info.Exists)
+        {
+            // Si tampoco está la raíz de su volumen (una carpeta de red caída), no se fue el fichero:
+            // no se llega al origen. Espera a que vuelva sin gastar intentos.
+            if (!Directory.Exists(file.VolumeRoot)) throw new ReasonIOException(ReasonCode.SourceUnavailable);
+            throw new ReasonIOException(ReasonCode.SourceGone, file.FullPath);
+        }
         return file with { Length = info.Length, LastWriteUtc = info.LastWriteTimeUtc };
     }
 

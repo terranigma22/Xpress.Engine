@@ -17,7 +17,7 @@ internal sealed class LinuxDeviceProvider : CachingProvider
     {
         var isSystem = root == "/";
         if (DeviceProvider.NetworkFormats.Contains(format) || drive.DriveType == DriveType.Network)
-            return new DeviceInfo(root, root, Path.GetFileName(root), DeviceKind.Network, DeviceBus.Network, false, false, format, total, 0, null, DeviceIdentity.Empty);
+            return new DeviceInfo(root, root, Path.GetFileName(root), DeviceKind.Network, DeviceBus.Network, false, false, format, total, 0, null, DeviceProvider.NetworkIdentity(root));
 
         var device = DeviceOf(root);   // /dev/sdb1
         var name = device is null ? null : Path.GetFileName(Resolve(device));

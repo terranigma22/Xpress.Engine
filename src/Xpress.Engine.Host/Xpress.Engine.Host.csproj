@@ -7,8 +7,15 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
+    <!-- La documentación (docs/site) va dentro del ensamblado: se sirve en /docs sin conexión. -->
+    <EmbeddedResource Include="../../docs/site/**/*" LogicalName="docs/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />
     <ProjectReference Include="../Xpress.Engine.Devices/Xpress.Engine.Devices.csproj" />
     <ProjectReference Include="../Xpress.Engine.Platform/Xpress.Engine.Platform.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Xpress.Engine.Host.Tests" />
   </ItemGroup>
 </Project>

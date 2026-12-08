@@ -51,4 +51,8 @@ public enum ReasonCode
     RemoveFailed,
     /// <summary>Mover: se canceló hacia algún destino; el origen se queda.</summary>
     MoveCancelled,
+    /// <summary>El dispositivo no admite escritura sin caché (<see cref="WriteMode.Unbuffered"/>), p. ej. una carpeta de red.</summary>
+    UnbufferedNotSupported,
+    /// <summary>El origen (p. ej. una carpeta de red) no responde: el fichero espera a que vuelva sin gastar intentos.</summary>
+    SourceUnavailable,
 }

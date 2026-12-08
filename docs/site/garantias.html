@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garantías y rendimiento · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="garantias">
+<main><article>
+<span hidden data-title-es="Garantías y rendimiento · Xpress Engine" data-title-en="Guarantees and performance · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Garantías y rendimiento</h1>
+<p class="lead">Estas reglas no se rompen nunca. Una batería de pruebas de estrés las comprueba con copias reales en carpetas temporales, byte a byte, en cada cambio del motor.</p>
+
+<h2>Lo que el motor garantiza</h2>
+<ul>
+  <li>Todo fichero con su nombre final es idéntico al origen.</li>
+  <li>Nunca hay dos transferencias activas hacia el mismo fichero de destino.</li>
+  <li>Un volumen de origen nunca tiene dos lectores vivos ni dos lecturas a la vez.</li>
+  <li><code>Copy</code> y <code>job.Add</code> nunca bloquean: encolan y vuelven.</li>
+  <li>Un destino pausado nunca frena a los demás.</li>
+  <li>Todo trabajo termina, también si se cierra el motor a mitad.</li>
+  <li>Al terminar no queda ningún <code>.xpart</code>, la RAM vuelve a 0 y no quedan transferencias activas.</li>
+  <li>Un destino desconectado nunca gasta reintentos ni pierde su sesión, y nunca se reengancha a un dispositivo sin certeza.</li>
+  <li>El motor nunca crea la raíz de un destino: si no existe, el dispositivo no está.</li>
+  <li>Un origen movido solo se borra cuando todos sus destinos lo tienen completo y verificado y nadie más lo va a leer. Ante la duda, se queda.</li>
+  <li>Los contadores de un destino cuadran con lo que hay en el disco, sea cual sea el orden en que lleguen borrados y copias.</li>
+</ul>
+
+<h2>Rendimiento con miles de ficheros</h2>
+<p>Las colas van agrupadas por fichero de origen: elegir el siguiente fichero, la lista de trabajo y la foto no crecen con el cuadrado de lo que hay en cola. Una prueba lo vigila en cada batería.</p>
+<table>
+  <thead><tr><th>Ficheros pequeños a 3 destinos</th><th>Copia</th><th>Lista de trabajo</th></tr></thead>
+  <tbody>
+    <tr><td>1 000</td><td>0,3 s</td><td>0,5 ms</td></tr>
+    <tr><td>3 000</td><td>1,2 s</td><td>1,6 ms</td></tr>
+    <tr><td>10 000</td><td>5,5 s</td><td>5,6 ms</td></tr>
+  </tbody>
+</table>
+<p>En la app de escritorio, 10 020 ficheros (262 MB) a tres destinos en el mismo disco tardan unos 8 s, con la interfaz a 120 fotogramas por segundo. Medido en un Mac con SSD.</p>
+
+<h2>Medir en tu equipo</h2>
+<p>El copiador de terminal tiene un modo de banco de pruebas:</p>
+<pre><code class="plain">dotnet run -c Release --project samples/Xpress.Engine.Copy.Tui -- &lt;origen&gt; &lt;destino1&gt; &lt;destino2&gt; iso:&lt;destino3&gt; --bench</code></pre>
+<p>Copia sin interfaz y muestra el tiempo y la velocidad media de cada destino. <code>iso:</code> delante de un destino lo pone en lectura aislada.</p>
+</div>
+
+<div lang="en">
+<h1>Guarantees and performance</h1>
+<p class="lead">These rules are never broken. A stress test suite checks them with real copies in temporary folders, byte by byte, on every engine change.</p>
+
+<h2>What the engine guarantees</h2>
+<ul>
+  <li>Every file with its final name is identical to the source.</li>
+  <li>There are never two active transfers to the same target file.</li>
+  <li>A source volume never has two live readers or two reads at once.</li>
+  <li><code>Copy</code> and <code>job.Add</code> never block: they enqueue and return.</li>
+  <li>A paused target never slows the others.</li>
+  <li>All work finishes, even if the engine is closed halfway.</li>
+  <li>When done, no <code>.xpart</code> is left, RAM goes back to 0 and no transfers remain active.</li>
+  <li>A disconnected target never spends retries or loses its session, and is never reattached to a device without certainty.</li>
+  <li>The engine never creates a target's root: if it does not exist, the device is not there.</li>
+  <li>A moved source is only deleted when all its targets have it complete and verified and nobody else will read it. When in doubt, it stays.</li>
+  <li>A target's counters match what is on the disk, whatever order deletions and copies arrive in.</li>
+</ul>
+
+<h2>Performance with thousands of files</h2>
+<p>Queues are grouped by source file: picking the next file, the work list and the snapshot do not grow with the square of what is queued. A test watches this on every run.</p>
+<table>
+  <thead><tr><th>Small files to 3 targets</th><th>Copy</th><th>Work list</th></tr></thead>
+  <tbody>
+    <tr><td>1,000</td><td>0.3 s</td><td>0.5 ms</td></tr>
+    <tr><td>3,000</td><td>1.2 s</td><td>1.6 ms</td></tr>
+    <tr><td>10,000</td><td>5.5 s</td><td>5.6 ms</td></tr>
+  </tbody>
+</table>
+<p>In the desktop app, 10,020 files (262 MB) to three targets on the same disk take about 8 s, with the interface at 120 frames per second. Measured on a Mac with an SSD.</p>
+
+<h2>Measuring on your machine</h2>
+<p>The terminal copier has a benchmark mode:</p>
+<pre><code class="plain">dotnet run -c Release --project samples/Xpress.Engine.Copy.Tui -- &lt;source&gt; &lt;target1&gt; &lt;target2&gt; iso:&lt;target3&gt; --bench</code></pre>
+<p>It copies with no interface and shows the time and average speed of each target. <code>iso:</code> before a target makes it read in isolation.</p>
+</div>
+</article></main>
+</body>
+</html>

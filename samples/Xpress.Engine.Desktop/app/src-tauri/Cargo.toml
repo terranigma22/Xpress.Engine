@@ -3,8 +3,8 @@ name = "xpress-copy"
 version = "0.1.0"
 description = "Xpress Copy"
 authors = ["Alexis Amaro Placeres"]
-license = ""
-repository = ""
+license = "Apache-2.0"
+repository = "https://github.com/terranigma22/Xpress.Engine"
 edition = "2024"
 rust-version = "1.92"
 

@@ -1,3 +1,4 @@
+using Xpress.Engine.Host.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Xpress.Engine.Host.Endpoints;
@@ -15,6 +16,7 @@ public static class TargetsEndpoints
         var devices = app.ServiceProvider.GetRequiredService<DeviceCatalog>();
         var feed = app.ServiceProvider.GetRequiredService<EventFeed>();
         var shell = app.ServiceProvider.GetRequiredService<DesktopShell>();
+        var options = app.ServiceProvider.GetRequiredService<XpressEngineHostOptions>();
 
         // Usar un dispositivo como destino a mano (los externos se activan solos; el del equipo, no).
         app.MapPost("/api/targets", (AddTargetRequest request) =>
@@ -22,7 +24,7 @@ public static class TargetsEndpoints
             var device = devices.Scan().FirstOrDefault(d => d.Root == request.Root);
             if (device is null || !Directory.Exists(device.Root))
                 return Results.BadRequest(new { error = "Ese dispositivo no está disponible." });
-            var target = AutoAttach.Activate(engine, settings, device);
+            var target = AutoAttach.Activate(engine, settings, device, options);
             return Results.Ok(new { id = target.Id });
         });
 

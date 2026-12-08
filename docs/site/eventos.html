@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eventos, fotos e historial · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="eventos">
+<main><article>
+<span hidden data-title-es="Eventos, fotos e historial · Xpress Engine" data-title-en="Events, snapshots and history · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Eventos, fotos e historial</h1>
+<p class="lead">El motor no pinta nada: cuenta lo que pasa con eventos y da el estado completo con fotos. Tu interfaz elige qué mostrar y cada cuánto.</p>
+
+<h2>Eventos</h2>
+<p><code>engine.Events</code> es un <code>IAsyncEnumerable&lt;CopyEvent&gt;</code>. Cada recorrido es un oyente propio que recibe todos los eventos desde que empieza; puede haber varios a la vez. Para parar de escuchar sin cerrar el motor, usa <code>engine.SubscribeEvents(ct)</code> y cancela el token.</p>
+<div class="note warn"><p>Un oyente que no lee pierde los eventos más viejos: el motor nunca espera a la interfaz. Para el estado fiable de todo, usa la foto.</p></div>
+<table>
+  <thead><tr><th>Evento</th><th>Cuándo</th></tr></thead>
+  <tbody>
+    <tr><td><code>FileStarted</code></td><td>Empieza a escribirse un fichero en un destino.</td></tr>
+    <tr><td><code>FileCompleted</code></td><td>Está completo, verificado y con su nombre final. <code>Repeat</code> dice si ya se había entregado en la sesión (no cuenta dos veces).</td></tr>
+    <tr><td><code>FileSkipped</code></td><td>Se omite, con su motivo: ya estaba igual, fichero vacío…</td></tr>
+    <tr><td><code>FileRetrying</code></td><td>Falló y se va a reintentar (<code>Attempt</code>, <code>Reason</code>).</td></tr>
+    <tr><td><code>FileFailed</code></td><td>Falló del todo, con el motivo.</td></tr>
+    <tr><td><code>FileCancelled</code></td><td>Se canceló el fichero, el destino o la tirada.</td></tr>
+    <tr><td><code>FileRequeued</code></td><td>Vuelve a la cola, por ejemplo tras una desconexión.</td></tr>
+    <tr><td><code>FileDeleted</code>, <code>FileMoved</code></td><td>Un modo que borra o sincroniza quitó o movió algo en el destino.</td></tr>
+    <tr><td><code>ItemFailed</code></td><td>Un origen no se pudo planificar (no existe, sin permiso…).</td></tr>
+    <tr><td><code>SourceRemoved</code>, <code>SourceKept</code></td><td>Al mover: el origen se quitó (o fue a la papelera), o se quedó y por qué.</td></tr>
+    <tr><td><code>TargetDisconnected</code>, <code>TargetReconnected</code></td><td>Un destino se fue o volvió (con cómo se reconoció).</td></tr>
+    <tr><td><code>ReconnectAmbiguous</code></td><td>Un dispositivo podría ser de varias sesiones: decide el cliente.</td></tr>
+    <tr><td><code>DuplicateIdentity</code></td><td>Un destino nuevo trae los mismos datos que otro conectado. Se acepta y se avisa.</td></tr>
+    <tr><td><code>SourceSwitched</code></td><td>Un lector cambió de origen a otro disco con el mismo contenido.</td></tr>
+    <tr><td><code>JobFinished</code></td><td>Terminó una tirada, con su <code>JobResult</code>.</td></tr>
+  </tbody>
+</table>
+<p>Los eventos de fichero llevan un <code>TransferInfo</code>: <code>Id</code>, <code>JobId</code>, <code>TargetId</code>, <code>SourcePath</code>, <code>DestinationPath</code> y <code>Length</code>. Todos llevan <code>At</code>, en UTC.</p>
+
+<h2>Fotos</h2>
+<p><code>engine.GetSnapshot()</code> devuelve un <code>EngineSnapshot</code> con todo a la vez. Es barato: está pensado para pedirlo varias veces por segundo, también con decenas de miles de ficheros en cola.</p>
+<ul>
+  <li><strong>Por destino</strong> (<code>TargetSnapshot</code>): ficheros y bytes hechos y totales, fallidos, omitidos, recopiados, cancelados, velocidad media de la sesión y del momento, tiempo restante, lo que se está escribiendo ahora, RAM en uso y si está pausado o desconectado.</li>
+  <li><strong>Lectores</strong> (<code>ReaderSnapshot</code>): los que tienen trabajo ahora, con su volumen, su cola y su velocidad.</li>
+  <li><strong>Motor</strong>: RAM compartida en uso y su capacidad, pausa general y salud de los servicios de fondo.</li>
+</ul>
+
+<h2>Lista de trabajo</h2>
+<p><code>target.GetWork()</code> da lo que tiene un destino: lo pendiente en orden de cola, lo que se escribe y lo hecho, con su estado. <code>target.WorkCount</code> solo cuenta. Sobre ella se actúa por <code>Id</code>:</p>
+<pre><code>target.CopyFirst(id);              // al frente de su cola
+target.CancelFile(id);
+target.RemoveFromWork([id1, id2]); // quitar de la lista lo que ya no interesa</code></pre>
+
+<h2>Historial del día</h2>
+<p>Con <code>EngineOptions.HistoryDir</code>, cada fichero copiado, fallido, borrado o movido queda anotado en un fichero JSON Lines por día, con el dispositivo (su identidad y etiquetas) y la sesión. Sirve para estadísticas y cobros. Se escribe en segundo plano: el motor nunca espera al disco.</p>
+<pre><code>var hoy = DayHistory.Read(carpeta, DateOnly.FromDateTime(DateTime.Now));</code></pre>
+<p>Una línea cortada por un apagón se salta al leer y no estropea el resto.</p>
+
+<h2>Diario de sesión</h2>
+<p>Con <code>EngineOptions.JournalPath</code>, el motor guarda cada poco lo que falta por copiar, de forma atómica. Tras un apagón o un cierre a mitad, <code>JournalSession.Read(ruta)</code> y <code>engine.Restore(sesión)</code> lo retoman: cada dispositivo sigue en cuanto se conecta.</p>
+</div>
+
+<div lang="en">
+<h1>Events, snapshots and history</h1>
+<p class="lead">The engine draws nothing: it tells what happens through events and gives the complete state through snapshots. Your interface decides what to show and how often.</p>
+
+<h2>Events</h2>
+<p><code>engine.Events</code> is an <code>IAsyncEnumerable&lt;CopyEvent&gt;</code>. Each enumeration is its own listener that receives every event from the moment it starts; there can be several at once. To stop listening without closing the engine, use <code>engine.SubscribeEvents(ct)</code> and cancel the token.</p>
+<div class="note warn"><p>A listener that does not read loses the oldest events: the engine never waits for the interface. For a reliable view of everything, use the snapshot.</p></div>
+<table>
+  <thead><tr><th>Event</th><th>When</th></tr></thead>
+  <tbody>
+    <tr><td><code>FileStarted</code></td><td>A file starts being written to a target.</td></tr>
+    <tr><td><code>FileCompleted</code></td><td>It is complete, verified and has its final name. <code>Repeat</code> tells whether it had already been delivered in the session (it does not count twice).</td></tr>
+    <tr><td><code>FileSkipped</code></td><td>Skipped, with its reason: already identical, empty file…</td></tr>
+    <tr><td><code>FileRetrying</code></td><td>It failed and will be retried (<code>Attempt</code>, <code>Reason</code>).</td></tr>
+    <tr><td><code>FileFailed</code></td><td>It failed for good, with the reason.</td></tr>
+    <tr><td><code>FileCancelled</code></td><td>The file, the target or the drop was cancelled.</td></tr>
+    <tr><td><code>FileRequeued</code></td><td>Back in the queue, for instance after a disconnection.</td></tr>
+    <tr><td><code>FileDeleted</code>, <code>FileMoved</code></td><td>A deleting or syncing mode removed or moved something on the target.</td></tr>
+    <tr><td><code>ItemFailed</code></td><td>A source could not be planned (missing, no permission…).</td></tr>
+    <tr><td><code>SourceRemoved</code>, <code>SourceKept</code></td><td>When moving: the source was removed (or recycled), or it stayed and why.</td></tr>
+    <tr><td><code>TargetDisconnected</code>, <code>TargetReconnected</code></td><td>A target went away or came back (with how it was recognised).</td></tr>
+    <tr><td><code>ReconnectAmbiguous</code></td><td>A device could belong to several sessions: the client decides.</td></tr>
+    <tr><td><code>DuplicateIdentity</code></td><td>A new target carries the same data as another connected one. It is accepted with a warning.</td></tr>
+    <tr><td><code>SourceSwitched</code></td><td>A reader switched its source to another disk with the same content.</td></tr>
+    <tr><td><code>JobFinished</code></td><td>A drop finished, with its <code>JobResult</code>.</td></tr>
+  </tbody>
+</table>
+<p>File events carry a <code>TransferInfo</code>: <code>Id</code>, <code>JobId</code>, <code>TargetId</code>, <code>SourcePath</code>, <code>DestinationPath</code> and <code>Length</code>. All of them carry <code>At</code>, in UTC.</p>
+
+<h2>Snapshots</h2>
+<p><code>engine.GetSnapshot()</code> returns an <code>EngineSnapshot</code> with everything at once. It is cheap: it is meant to be requested several times per second, even with tens of thousands of files queued.</p>
+<ul>
+  <li><strong>Per target</strong> (<code>TargetSnapshot</code>): files and bytes done and total, failed, skipped, recopied, cancelled, session and current speed, remaining time, what is being written now, RAM in use, and whether it is paused or disconnected.</li>
+  <li><strong>Readers</strong> (<code>ReaderSnapshot</code>): those with work right now, with their volume, queue and speed.</li>
+  <li><strong>Engine</strong>: shared RAM in use and its capacity, global pause, and health of the background services.</li>
+</ul>
+
+<h2>Work list</h2>
+<p><code>target.GetWork()</code> returns what a target has: pending items in queue order, what is being written and what is done, with their state. <code>target.WorkCount</code> only counts. You act on it by <code>Id</code>:</p>
+<pre><code>target.CopyFirst(id);              // to the front of its queue
+target.CancelFile(id);
+target.RemoveFromWork([id1, id2]); // drop what is no longer wanted</code></pre>
+
+<h2>Daily history</h2>
+<p>With <code>EngineOptions.HistoryDir</code>, every file copied, failed, deleted or moved is recorded in one JSON Lines file per day, with the device (its identity and labels) and the session. It is meant for statistics and billing. It is written in the background: the engine never waits for the disk.</p>
+<pre><code>var today = DayHistory.Read(folder, DateOnly.FromDateTime(DateTime.Now));</code></pre>
+<p>A line cut short by a power failure is skipped on reading and does not spoil the rest.</p>
+
+<h2>Session journal</h2>
+<p>With <code>EngineOptions.JournalPath</code>, the engine regularly saves what is left to copy, atomically. After a power cut or a crash, <code>JournalSession.Read(path)</code> and <code>engine.Restore(session)</code> pick it up again: each device carries on as soon as it is connected.</p>
+</div>
+</article></main>
+</body>
+</html>

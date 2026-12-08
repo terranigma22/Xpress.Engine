@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qué es el motor · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="motor">
+<main><article>
+<span hidden data-title-es="Qué es el motor · Xpress Engine" data-title-en="What the engine is · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Qué es el motor</h1>
+<p class="lead">Xpress Engine es una librería .NET que copia de muchos orígenes a muchos destinos a la vez, sin cuellos de botella. Con ella, cualquiera puede crear su propio copiador escribiendo solo la interfaz.</p>
+
+<h2>Qué hace</h2>
+<ul>
+  <li>Copia a N destinos a la vez con <strong>lectura compartida</strong> (un lector reparte a todos) o <strong>aislada</strong> (el destino tiene su propio lector).</li>
+  <li>Da control en vivo: pausar un destino o todo, cancelar un fichero, subir la prioridad, añadir destinos y ficheros mientras copia.</li>
+  <li>Escribe de forma segura, reintenta los errores pasajeros y sigue tras un corte.</li>
+  <li>Reconoce un dispositivo desconectado cuando vuelve, aunque cambie de ruta, y continúa su sesión.</li>
+  <li>Publica eventos y fotos del estado para que cada interfaz pinte lo que quiera.</li>
+  <li>Funciona en Windows, macOS y Linux, sin dependencias fuera de la biblioteca base de .NET.</li>
+</ul>
+
+<h2>Qué no hace, a propósito</h2>
+<p>El motor recibe rutas y copia. Todo lo demás es del cliente:</p>
+<ul>
+  <li><strong>No sabe qué es un dispositivo.</strong> Nada de USB, letras de unidad, teléfonos ni tipos de disco. Detectar, expulsar y formatear son cosas de la app (para eso está <a href="dispositivos.html">Xpress.Engine.Devices</a>).</li>
+  <li><strong>No decide cómo tratar un destino.</strong> Lectura compartida o aislada, modo de escritura, verificación y RAM se configuran. El motor hace exactamente lo configurado; no mide, no deduce y no cambia nada en silencio. Si una configuración es imposible, falla con un error claro al añadirla.</li>
+  <li><strong>No tiene interfaz.</strong> No abre ventanas ni muestra avisos: publica eventos y fotos del estado, y la app decide cómo enseñarlos.</li>
+</ul>
+
+<h2>Principios</h2>
+<h3>Potente, pero fácil por defecto</h3>
+<p>Todo tiene un valor por defecto fijo, documentado y pensado para PCs modestos. <code>CopyEngine.Create()</code> y <code>engine.Copy(origen, to: [destinos])</code> funcionan sin configurar nada. Ver <a href="configuracion.html">Configuración y valores por defecto</a>.</p>
+<h3>La seguridad manda</h3>
+<p>Ante cualquier duda, se copia el fichero entero. Cada fichero se escribe como <code>.xpart</code> y solo se renombra cuando está completo y verificado: <strong>un fichero con su nombre final siempre está completo</strong>.</p>
+<h3>Un solo lector por volumen de origen</h3>
+<p>Leer dos ficheros a la vez del mismo disco hace que se estorben. El motor crea un lector por volumen de origen al llegar el primer fichero de ese volumen y lo quita al quedarse sin trabajo. Todas las lecturas compartidas pasan por él.</p>
+<h3>Nunca bloquea</h3>
+<p><code>Copy</code> y <code>job.Add</code> encolan y vuelven al momento. Un destino pausado o lento nunca frena a los demás.</p>
+
+<h2>Proyectos</h2>
+<table>
+  <thead><tr><th>Proyecto</th><th>Para qué</th></tr></thead>
+  <tbody>
+    <tr><td><code>Xpress.Engine.Copy</code></td><td>El motor de copia. Solo la biblioteca base de .NET.</td></tr>
+    <tr><td><code>Xpress.Engine.Devices</code></td><td>Detección de dispositivos por sistema, vigilancia y enganche automático como destinos.</td></tr>
+    <tr><td><code>Xpress.Engine.Platform</code></td><td>Lo propio de cada sistema que el núcleo no lleva, como la papelera para mover.</td></tr>
+    <tr><td><code>Xpress.Engine.Host</code></td><td>Puente HTTP y pipe para interfaces que no son .NET (Tauri, Electron, web).</td></tr>
+    <tr><td><code>Xpress.Engine.Server</code></td><td>El ejecutable <code>xpress-engine-server</code> sobre el host. Es el que arranca la app de escritorio.</td></tr>
+    <tr><td><code>samples/Xpress.Engine.Desktop</code></td><td>La app <a href="app.html">Xpress Copy</a> (Tauri + React).</td></tr>
+    <tr><td><code>samples/Xpress.Engine.Copy.Tui</code></td><td>Un copiador de terminal para probar el motor a mano y medir (<code>--bench</code>).</td></tr>
+  </tbody>
+</table>
+
+<h2>Licencia</h2>
+<p>Apache License 2.0. Se puede usar, modificar y distribuir, también en productos cerrados y comerciales, conservando el aviso de copyright y la licencia (<code>LICENSE</code> y <code>NOTICE</code> del repositorio).</p>
+</div>
+
+<div lang="en">
+<h1>What the engine is</h1>
+<p class="lead">Xpress Engine is a .NET library that copies from many sources to many targets at once, with no bottlenecks. With it, anyone can build their own copier by writing only the interface.</p>
+
+<h2>What it does</h2>
+<ul>
+  <li>Copies to N targets at once with <strong>shared reading</strong> (one reader feeds them all) or <strong>isolated reading</strong> (the target has its own reader).</li>
+  <li>Gives live control: pause one target or everything, cancel a file, raise priority, add targets and files while copying.</li>
+  <li>Writes safely, retries transient errors and carries on after an interruption.</li>
+  <li>Recognises a disconnected device when it comes back, even on a different path, and resumes its session.</li>
+  <li>Publishes events and state snapshots so every interface can draw what it wants.</li>
+  <li>Runs on Windows, macOS and Linux, with no dependencies outside the .NET base class library.</li>
+</ul>
+
+<h2>What it does not do, on purpose</h2>
+<p>The engine receives paths and copies. Everything else belongs to the client:</p>
+<ul>
+  <li><strong>It does not know what a device is.</strong> No USB, drive letters, phones or disk types. Detecting, ejecting and formatting belong to the app (that is what <a href="dispositivos.html">Xpress.Engine.Devices</a> is for).</li>
+  <li><strong>It does not decide how to treat a target.</strong> Shared or isolated reading, write mode, verification and RAM are configured. The engine does exactly what is configured; it does not measure, guess or silently change anything. An impossible configuration fails with a clear error when it is added.</li>
+  <li><strong>It has no interface.</strong> It opens no windows and shows no toasts: it publishes events and state snapshots, and the app decides how to show them.</li>
+</ul>
+
+<h2>Principles</h2>
+<h3>Powerful, but easy by default</h3>
+<p>Every setting has a fixed, documented default chosen for modest PCs. <code>CopyEngine.Create()</code> and <code>engine.Copy(source, to: [targets])</code> work with no configuration. See <a href="configuracion.html">Configuration and defaults</a>.</p>
+<h3>Safety first</h3>
+<p>When in doubt, the whole file is copied. Each file is written as <code>.xpart</code> and only renamed once complete and verified: <strong>a file with its final name is always complete</strong>.</p>
+<h3>One reader per source volume</h3>
+<p>Reading two files at once from the same disk makes them get in each other's way. The engine creates one reader per source volume when the first file from that volume arrives, and removes it when it runs out of work. All shared reads go through it.</p>
+<h3>Never blocks</h3>
+<p><code>Copy</code> and <code>job.Add</code> enqueue and return immediately. A paused or slow target never holds the others back.</p>
+
+<h2>Projects</h2>
+<table>
+  <thead><tr><th>Project</th><th>What for</th></tr></thead>
+  <tbody>
+    <tr><td><code>Xpress.Engine.Copy</code></td><td>The copy engine. Base class library only.</td></tr>
+    <tr><td><code>Xpress.Engine.Devices</code></td><td>Per-OS device detection, watching, and automatic attaching as targets.</td></tr>
+    <tr><td><code>Xpress.Engine.Platform</code></td><td>Per-OS pieces the core does not carry, such as the recycle bin used when moving.</td></tr>
+    <tr><td><code>Xpress.Engine.Host</code></td><td>HTTP and pipe bridge for non-.NET interfaces (Tauri, Electron, web).</td></tr>
+    <tr><td><code>Xpress.Engine.Server</code></td><td>The <code>xpress-engine-server</code> executable on top of the host. The desktop app starts it.</td></tr>
+    <tr><td><code>samples/Xpress.Engine.Desktop</code></td><td>The <a href="app.html">Xpress Copy</a> app (Tauri + React).</td></tr>
+    <tr><td><code>samples/Xpress.Engine.Copy.Tui</code></td><td>A terminal copier to try the engine by hand and benchmark it (<code>--bench</code>).</td></tr>
+  </tbody>
+</table>
+
+<h2>License</h2>
+<p>Apache License 2.0. You may use, modify and distribute it, including in closed-source and commercial products, as long as you keep the copyright notice and the license (<code>LICENSE</code> and <code>NOTICE</code> in the repository).</p>
+</div>
+</article></main>
+</body>
+</html>

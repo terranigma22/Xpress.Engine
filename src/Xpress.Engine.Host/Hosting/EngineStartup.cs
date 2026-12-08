@@ -11,6 +11,7 @@ public static class EngineStartup
     {
         var engine = app.Services.GetRequiredService<CopyEngine>();
         await app.Services.GetRequiredService<EventFeed>().StartAsync(engine);
+        await app.Services.GetRequiredService<WriteModeFallback>().StartAsync();
         app.Services.GetRequiredService<Settings>().ApplyTo(engine);
         app.Services.GetRequiredService<AutoAttach>().Start(app.Lifetime.ApplicationStopping);
         // La hora de apertura que enseñan la foto y el registro exportado.

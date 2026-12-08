@@ -12,6 +12,9 @@ public sealed class ListScaleTests(ITestOutputHelper output)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>XPRESS_SCALE_FILES cambia cuántos (para medir a mano o perfilar).</summary>
+    /// <summary>GitHub Actions (y casi todos los CI) ponen CI=true.</summary>
+    private static bool RunningInCi => string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase);
+
     private static int Files => int.TryParse(Environment.GetEnvironmentVariable("XPRESS_SCALE_FILES"), out var n) ? n : 10_000;
 
     [Fact]
@@ -54,7 +57,11 @@ public sealed class ListScaleTests(ITestOutputHelper output)
         // Ahora, en un Mac: 10 000 × 3 se planifican en 0,2 s y se copian en 5,5 s. Los límites son
         // holgados para una máquina de CI lenta (con volcado a disco por fichero).
         Assert.True(plan < TimeSpan.FromSeconds(15), $"Planificar: {plan.TotalSeconds:0.0} s");
-        Assert.True(copy < TimeSpan.FromSeconds(120), $"Copiar: {copy.TotalSeconds:0.0} s");
+        // El tiempo de copia mide sobre todo el disco: cada fichero se vuelca al dispositivo antes de
+        // renombrarse, y en el runner de Windows de CI eso cuesta ~16 ms por fichero (10 000 × 3 ≈ 8 min).
+        // Ahí no dice nada de la escala, que la vigilan planificar, la lista y la foto.
+        if (!RunningInCi)
+            Assert.True(copy < TimeSpan.FromSeconds(120), $"Copiar: {copy.TotalSeconds:0.0} s");
         Assert.True(work < TimeSpan.FromMilliseconds(100), $"GetWork: {work.TotalMilliseconds:0} ms");
         Assert.True(isolated < TimeSpan.FromMilliseconds(100), $"GetWork aislado: {isolated.TotalMilliseconds:0} ms");
         Assert.True(snapshot < TimeSpan.FromMilliseconds(50), $"GetSnapshot: {snapshot.TotalMilliseconds:0} ms");

@@ -129,3 +129,15 @@ cd samples\Xpress.Engine.Desktop\app
 npm install
 npx tauri dev
 ```
+
+## Documentación
+
+La guía completa, en español e inglés, del motor (para desarrolladores) y de la app de escritorio
+(para usarla) está en [`docs/site`](docs/site/index.html). En la app se abre con el botón
+**Ayuda** de la barra lateral.
+
+## Licencia
+
+Apache License 2.0: ver [`LICENSE`](LICENSE) y [`NOTICE`](NOTICE). Se puede usar, modificar y
+distribuir, también en productos cerrados y comerciales, conservando el aviso de copyright y la
+licencia.

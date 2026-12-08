@@ -168,7 +168,9 @@ public sealed class MemoryModeTests
         try
         {
             await writerHolding.Task.WaitAsync(Timeout, Ct);
-            await WaitUntilAsync(() => engine.Memory.Shared.Pool.RetainedBytes >= 2 * Chunk, "vuelven búferes al pool");
+            // Maintain solo vacía si el pool retiene más de lo que está en uso (bloques 4 y 5): hay que
+            // esperar a que vuelvan los bloques 1 a 3. Con solo 2 retenidos, en Windows no hacía nada.
+            await WaitUntilAsync(() => engine.Memory.Shared.Pool.RetainedBytes > engine.Memory.Shared.InUse, "el pool retiene más de lo que está en uso");
             Assert.True(engine.Memory.Shared.InUse > 0, "hay trabajo en curso");
             Assert.False(job.Completion.IsCompleted, "la copia sigue viva");
 

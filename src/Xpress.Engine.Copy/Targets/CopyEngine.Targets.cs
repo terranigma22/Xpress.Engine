@@ -79,6 +79,17 @@ public sealed partial class CopyEngine
             : Path.TrimEndingDirectorySeparator(full);
     }
 
+    /// <summary>Que el modo de escritura de <paramref name="config"/> sea posible con su trozo.</summary>
+    internal void ValidateWriteMode(TargetConfig config)
+    {
+        if (config.WriteMode == WriteMode.Unbuffered)
+        {
+            var chunk = config.Read is IsolatedRead own ? own.Chunk : Options.SharedChunk;
+            if (chunk % Internal.Unbuffered.Alignment != 0)
+                throw Texts.Error(m => new ArgumentException(m), MessageCode.UnbufferedChunkAlignment, chunk, Internal.Unbuffered.Alignment);
+        }
+    }
+
     private void Validate(TargetConfig config)
     {
         // Sin caché, cada escritura empieza en un múltiplo del trozo: el trozo tiene que estar alineado.

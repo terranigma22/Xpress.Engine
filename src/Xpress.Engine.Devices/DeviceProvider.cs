@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Xpress.Engine.Copy;
 using Xpress.Engine.Devices.Platforms;
 
 namespace Xpress.Engine.Devices;
@@ -5,10 +7,42 @@ namespace Xpress.Engine.Devices;
 public static class DeviceProvider
 {
     /// <summary>El proveedor del sistema actual (Windows, macOS o Linux).</summary>
-    public static IDeviceProvider Default { get; } =
+    public static IDeviceProvider System { get; } =
         OperatingSystem.IsWindows() ? new WindowsDeviceProvider()
         : OperatingSystem.IsMacOS() ? new MacDeviceProvider()
         : new LinuxDeviceProvider();
+
+    /// <summary>El proveedor del sistema actual (igual que <see cref="System"/>).</summary>
+    public static IDeviceProvider Default => System;
+
+    /// <summary>
+    /// Une varios proveedores en uno: «los del sistema más los míos». Si dos dan el mismo
+    /// dispositivo (mismo <see cref="DeviceInfo.Id"/> o misma raíz), vale el del primero. Un
+    /// proveedor que falla no tumba a los demás: su lista se omite en esa vuelta.
+    /// </summary>
+    public static IDeviceProvider Combine(params IDeviceProvider[] providers) => new CombinedProvider(providers);
+
+    private sealed class CombinedProvider(IDeviceProvider[] providers) : IDeviceProvider
+    {
+        public IReadOnlyList<DeviceInfo> List()
+        {
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var result = new List<DeviceInfo>();
+            List<Exception>? errors = null;
+            foreach (var provider in providers)
+            {
+                IReadOnlyList<DeviceInfo> devices;
+                try { devices = provider.List(); }
+                catch (Exception e) { (errors ??= []).Add(e); continue; }
+                foreach (var device in devices)
+                    if (ids.Add(device.Id) & roots.Add(Path.TrimEndingDirectorySeparator(device.Root))) result.Add(device);
+            }
+            // Si fallaron todos, que se sepa (quien revisa lo anota); si solo alguno, los demás siguen.
+            if (errors is not null && errors.Count == providers.Length) throw new AggregateException(errors);
+            return result;
+        }
+    }
 
     /// <summary>Regla común para discos USB o Thunderbolt: medio extraíble o menos de 64 GB es memoria (como el Copier).</summary>
     internal static DeviceKind PortableKind(bool removable, long totalBytes) =>
@@ -30,6 +64,58 @@ public static class DeviceProvider
         "smbfs" or "cifs" or "smb3" => "SMB",
         _ => raw,
     };
+
+    /// <summary>
+    /// Identidad de un montaje de red en macOS o Linux: el origen del montaje
+    /// (<c>//servidor/recurso</c>, sin usuario), con la misma clave que <see cref="NetworkShareProvider"/>.
+    /// Así se reconoce el recurso aunque vuelva montado en otra ruta.
+    /// </summary>
+    internal static DeviceIdentity NetworkIdentity(string root)
+    {
+        try
+        {
+            var source = OperatingSystem.IsLinux() ? LinuxMountSource(root) : OperatingSystem.IsMacOS() ? MacMountSource(root) : null;
+            return source is null ? DeviceIdentity.Empty : DeviceIdentity.Of(("share", NormalizeMountSource(source)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or global::System.ComponentModel.Win32Exception)
+        {
+            return DeviceIdentity.Empty;   // sin identidad: solo se reconoce por la marca de sesión
+        }
+    }
+
+    /// <summary>«//usuario@NAS.local/Series» → «//nas.local/series».</summary>
+    internal static string NormalizeMountSource(string source)
+    {
+        var s = source.Trim();
+        var at = s.IndexOf('@');
+        var slash = s.IndexOf('/', 2);
+        if (s.StartsWith("//", StringComparison.Ordinal) && at > 1 && (slash < 0 || at < slash)) s = "//" + s[(at + 1)..];
+        return NetworkShareProvider.ShareKey(s);
+    }
+
+    private static string? LinuxMountSource(string root)
+    {
+        var mount = Path.TrimEndingDirectorySeparator(root);
+        foreach (var line in File.ReadLines("/proc/self/mounts"))
+        {
+            var parts = line.Split(' ');
+            if (parts.Length > 2 && Unescape(parts[1]) == mount) return Unescape(parts[0]);
+        }
+        return null;
+        static string Unescape(string s) => s.Replace("\\040", " ", StringComparison.Ordinal).Replace("\\011", "\t", StringComparison.Ordinal);
+    }
+
+    private static string? MacMountSource(string root)
+    {
+        // «//usuario@nas/Series on /Volumes/Series (smbfs, nodev, nosuid, mounted by usuario)»
+        using var mount = Process.Start(new ProcessStartInfo("/sbin/mount") { RedirectStandardOutput = true, UseShellExecute = false })!;
+        var output = mount.StandardOutput.ReadToEnd();
+        mount.WaitForExit(2000);
+        var target = $" on {Path.TrimEndingDirectorySeparator(root)} (";
+        foreach (var line in output.Split('\n'))
+            if (line.IndexOf(target, StringComparison.Ordinal) is var i and > 0) return line[..i];
+        return null;
+    }
 
     internal static readonly string[] NetworkFormats = ["smbfs", "afpfs", "nfs", "nfs4", "webdav", "cifs", "smb3", "fuse.sshfs", "9p"];
 }

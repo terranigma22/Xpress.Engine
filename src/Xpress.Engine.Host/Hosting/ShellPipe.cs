@@ -12,6 +12,7 @@ public static class ShellPipe
         var devices = app.Services.GetRequiredService<DeviceCatalog>();
         var feed = app.Services.GetRequiredService<EventFeed>();
         var jobs = app.Services.GetRequiredService<JobRegistry>();
+        var options = app.Services.GetRequiredService<XpressEngineHostOptions>();
 
         _ = CopyPipe.Start(engine, pipeName, copy =>
             {
@@ -21,7 +22,7 @@ public static class ShellPipe
                 var device = devices.Scan()
                     .Where(d => Directory.Exists(d.Root) && DevicePaths.IsUnder(full, d.Root))
                     .MaxBy(d => d.Root.Length);
-                return device is null ? [] : [AutoAttach.Activate(engine, settings, device)];
+                return device is null ? [] : [AutoAttach.Activate(engine, settings, device, options)];
             },
             app.Lifetime.ApplicationStopping,
             new CopyOptions { StructureOf = t => settings.StructureFor(devices.DeviceOf(t.Root)?.Kind) },

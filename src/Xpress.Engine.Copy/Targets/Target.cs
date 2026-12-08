@@ -20,6 +20,7 @@ public sealed class Target
         Id = id;
         _root = root;
         Config = config;
+        _writeMode = config.WriteMode;
         IndexDepth = config.IndexDepth;
         Identity = identity;
         IsolatedBudget = config.Read is IsolatedRead read ? new RamBudget(read.MaxRam, read.Chunk) : null;
@@ -36,6 +37,25 @@ public sealed class Target
     public TargetConfig Config { get; }
 
     private volatile IndexDepth _indexDepth;
+    private volatile WriteMode _writeMode;
+
+    /// <summary>
+    /// Modo de escritura efectivo. Empieza en el de <see cref="Config"/> y se puede cambiar en
+    /// caliente con <see cref="SetWriteMode"/>; vale para los ficheros que se abran desde entonces.
+    /// </summary>
+    public WriteMode WriteMode => _writeMode;
+
+    /// <summary>
+    /// Cambia el modo de escritura para los próximos ficheros. Lo decide el cliente, por ejemplo
+    /// al recibir <see cref="ReasonCode.UnbufferedNotSupported"/> de una carpeta de red. Sin caché
+    /// exige un trozo alineado: si no lo está, lanza como <see cref="CopyEngine.AddTarget(string, TargetConfig?, DeviceIdentity?)"/>.
+    /// </summary>
+    public void SetWriteMode(WriteMode mode)
+    {
+        if (mode == _writeMode) return;
+        _engine.ValidateWriteMode(Config with { WriteMode = mode });
+        _writeMode = mode;
+    }
 
     /// <summary>
     /// Profundidad de indexado efectiva. Se puede cambiar en caliente

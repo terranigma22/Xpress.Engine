@@ -209,6 +209,16 @@ button.chip:hover{border-color:var(--accent)}
 .loglist{display:flex;flex-direction:column;gap:3px;user-select:text;font-variant-numeric:tabular-nums}
 .logrow{display:flex;gap:10px}
 .logrow time{color:var(--mute);flex:none}
+/* carpetas de red registradas a mano */
+.netshares{border-radius:8px;outline:1px dashed transparent;outline-offset:6px;transition:outline-color .15s,background-color .15s}
+.netshares.dropping{outline-color:var(--accent);background:var(--accent-soft)}
+.netadd{display:flex;gap:6px;align-items:center;margin:8px 0 6px}
+.netadd .txtin{width:min(360px,60%)}
+.netadd .chip:disabled{opacity:.5;cursor:default}
+.netlist{list-style:none;margin:0;padding:0}
+.netlist li{display:flex;align-items:center;gap:8px;height:34px;border-bottom:1px solid var(--line);font-size:12px}
+.netlist .p{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:text}
+.netlist .dot{font-size:9px}
 .devtable{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums;margin-top:6px}
 .devtable .c-check{width:64px}.devtable .c-index{width:72px}
 .devtable th{vertical-align:bottom;text-align:left;font-size:11px;font-weight:500;color:var(--mute);padding:4px 8px;border-bottom:1px solid var(--line)}

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tirar: modos y estructura · Xpress Copy</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="app-tirar">
+<main><article>
+<span hidden data-title-es="Tirar: modos y estructura · Xpress Copy" data-title-en="Dropping: modes and structure · Xpress Copy"></span>
+
+<div lang="es">
+<h1>Tirar: modos y estructura</h1>
+<p class="lead">«Tirar» es soltar ficheros o carpetas sobre la ventana. El modo decide qué se hace con ellos y la estructura, dónde quedan en el dispositivo.</p>
+
+<h2>Modos</h2>
+<p>El botón de modo, en la barra de arriba de Destinos, vale para las siguientes tiradas:</p>
+<table>
+  <thead><tr><th>Modo</th><th>Qué hace</th></tr></thead>
+  <tbody>
+    <tr><td>Copiar</td><td>Copia lo tirado; no borra nada. Lo que ya está igual (mismo tamaño y fecha) se omite.</td></tr>
+    <tr><td>Mover</td><td>Copia lo tirado y manda el origen a la papelera cuando <strong>todos</strong> los destinos lo tienen completo. Si uno falla o se cancela, el origen se queda.</td></tr>
+    <tr><td>Eliminar diferencias</td><td>Borra del destino lo que no está en lo tirado, sin copiar nada.</td></tr>
+    <tr><td>Espejo</td><td>Borra lo que sobra y copia lo que falta: el destino queda igual que lo tirado.</td></tr>
+    <tr><td>Sincronizar</td><td>Como Espejo, pero un fichero que ya está en otra carpeta del destino se mueve a su sitio en vez de copiarse otra vez.</td></tr>
+  </tbody>
+</table>
+<div class="note warn"><p>Los modos que borran enseñan antes lo que van a hacer y piden confirmación. Nunca salen de la carpeta que ocupa en el destino cada carpeta tirada. Un dispositivo que no deja eliminar (en <a href="app-hoy.html">Dispositivos</a>) no se toca.</p></div>
+
+<h2>Estructura</h2>
+<p>Dónde queda lo tirado. Se elige por tipo de dispositivo en <a href="app-ajustes.html">Configuración</a>, y los botones de estructura de arriba la cambian para la próxima tirada:</p>
+<table>
+  <thead><tr><th>Estructura</th><th>Ejemplo: tiras <code>Series/The Show/T01</code></th></tr></thead>
+  <tbody>
+    <tr><td>Sin estructura</td><td>Como en un explorador: queda <code>T01/…</code>. Un fichero suelto queda suelto.</td></tr>
+    <tr><td>Carpetas</td><td><code>T01/…</code>, y un fichero suelto conserva su carpeta.</td></tr>
+    <tr><td>Carpeta superior</td><td><code>The Show/T01/…</code></td></tr>
+    <tr><td>Estructura</td><td>El camino completo desde la raíz del disco de origen: <code>Series/The Show/T01/…</code></td></tr>
+    <tr><td>Ficheros</td><td>Todo suelto en la raíz del dispositivo.</td></tr>
+    <tr><td>Carpeta personalizada</td><td>Dentro de una carpeta con el nombre que elijas (y la fecha, si quieres).</td></tr>
+  </tbody>
+</table>
+
+<h2>Teclas al soltar</h2>
+<table>
+  <thead><tr><th>Al soltar</th><th>Hace</th></tr></thead>
+  <tbody>
+    <tr><td><kbd>Alt</kbd> (<kbd>⌥</kbd> en Mac), o arrastrar con el botón derecho</td><td>«Ficheros» solo en esta tirada: todo suelto. El botón del documento, junto a la búsqueda, lo deja puesto para la próxima.</td></tr>
+    <tr><td><kbd>⌘</kbd> en Mac, <kbd>Ctrl</kbd> en Windows</td><td><strong>Quitar tirando</strong>: quita del dispositivo lo que tiras, solo si es el mismo fichero. Mientras arrastras se pinta en rojo, y siempre pide confirmación.</td></tr>
+  </tbody>
+</table>
+
+<h2>Desde la shell</h2>
+<p>Un script o el explorador del sistema pueden pedir copias sin pasar por la ventana. Ver <a href="host.html#es-pedir-copias-desde-la-shell">Pedir copias desde la shell</a>.</p>
+</div>
+
+<div lang="en">
+<h1>Dropping: modes and structure</h1>
+<p class="lead">"Dropping" means letting go of files or folders on the window. The mode decides what is done with them and the structure decides where they end up on the device.</p>
+
+<h2>Modes</h2>
+<p>The mode button, in the top bar of Targets, applies to the next drops:</p>
+<table>
+  <thead><tr><th>Mode</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>Copy</td><td>Copies what was dropped; deletes nothing. Whatever is already identical (same size and date) is skipped.</td></tr>
+    <tr><td>Move</td><td>Copies what was dropped and sends the source to the recycle bin once <strong>every</strong> target has it complete. If one fails or is cancelled, the source stays.</td></tr>
+    <tr><td>Delete differences</td><td>Deletes from the target whatever is not in the drop, without copying anything.</td></tr>
+    <tr><td>Mirror</td><td>Deletes what is extra and copies what is missing: the target ends up identical to the drop.</td></tr>
+    <tr><td>Sync</td><td>Like Mirror, but a file already sitting in another folder of the target is moved into place instead of being copied again.</td></tr>
+  </tbody>
+</table>
+<div class="note warn"><p>Modes that delete show what they will do first and ask for confirmation. They never leave the folder each dropped folder occupies on the target. A device that does not allow deleting (under <a href="app-hoy.html">Devices</a>) is not touched.</p></div>
+
+<h2>Structure</h2>
+<p>Where the drop ends up. It is chosen per device kind in <a href="app-ajustes.html">Settings</a>, and the structure buttons at the top change it for the next drop:</p>
+<table>
+  <thead><tr><th>Structure</th><th>Example: you drop <code>Series/The Show/S01</code></th></tr></thead>
+  <tbody>
+    <tr><td>No structure</td><td>Like a file explorer: you get <code>S01/…</code>. A single file stays on its own.</td></tr>
+    <tr><td>Folders</td><td><code>S01/…</code>, and a single file keeps its folder.</td></tr>
+    <tr><td>Parent folder</td><td><code>The Show/S01/…</code></td></tr>
+    <tr><td>Structure</td><td>The full path from the root of the source disk: <code>Series/The Show/S01/…</code></td></tr>
+    <tr><td>Files</td><td>Everything loose in the device's root.</td></tr>
+    <tr><td>Custom folder</td><td>Inside a folder with the name you choose (and the date, if you like).</td></tr>
+  </tbody>
+</table>
+
+<h2>Keys when dropping</h2>
+<table>
+  <thead><tr><th>When dropping</th><th>It does</th></tr></thead>
+  <tbody>
+    <tr><td><kbd>Alt</kbd> (<kbd>⌥</kbd> on Mac), or dragging with the right button</td><td>"Files" for this drop only: everything loose. The document button next to search keeps it on for the next one.</td></tr>
+    <tr><td><kbd>⌘</kbd> on Mac, <kbd>Ctrl</kbd> on Windows</td><td><strong>Remove by dropping</strong>: removes from the device what you drop, only where it is the same file. It turns red while dragging and always asks for confirmation.</td></tr>
+  </tbody>
+</table>
+
+<h2>From the shell</h2>
+<p>A script or the system file manager can request copies without going through the window. See <a href="host.html#en-requesting-copies-from-the-shell">Requesting copies from the shell</a>.</p>
+</div>
+</article></main>
+</body>
+</html>

@@ -6,4 +6,18 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+  <!-- Open source: Apache-2.0 (LICENSE y NOTICE en la raíz). -->
+  <PropertyGroup>
+    <Authors>Alexis Amaro Placeres</Authors>
+    <Copyright>Copyright 2026 Alexis Amaro Placeres</Copyright>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/terranigma22/Xpress.Engine</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/terranigma22/Xpress.Engine.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IsPackable)' != 'false'">
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)NOTICE" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
 </Project>

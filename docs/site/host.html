@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Host HTTP para otras interfaces · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="host">
+<main><article>
+<span hidden data-title-es="Host HTTP para otras interfaces · Xpress Engine" data-title-en="HTTP host for other UIs · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Host HTTP para otras interfaces</h1>
+<p class="lead">Si tu interfaz no es .NET (Tauri, Electron, una web), <code>Xpress.Engine.Host</code> pone el motor detrás de una API HTTP local, con lo que todo copiador necesita: dispositivos, ajustes, el historial de «Hoy», sesiones guardadas y un pipe para la shell.</p>
+
+<h2>El servidor listo para usar</h2>
+<p><code>xpress-engine-server</code> es el ejecutable que arranca la app de escritorio. Escucha solo en <code>127.0.0.1</code>:</p>
+<pre><code class="plain">xpress-engine-server --port 5199 --pipe --parent &lt;pid&gt;</code></pre>
+<table>
+  <thead><tr><th>Argumento</th><th>Qué hace</th></tr></thead>
+  <tbody>
+    <tr><td><code>--port</code></td><td>Puerto local. Por defecto 5199.</td></tr>
+    <tr><td><code>--pipe [nombre]</code></td><td>Abre el pipe para pedir copias desde la shell (ver abajo).</td></tr>
+    <tr><td><code>--parent &lt;pid&gt;</code></td><td>Se cierra solo si muere el proceso que lo arrancó.</td></tr>
+  </tbody>
+</table>
+<p>Los ajustes, el diario y las sesiones guardadas van en la carpeta de datos de la app (<code>Xpress Copy</code> dentro de los datos locales del usuario). <code>XPRESS_ENGINE_SETTINGS</code> apunta a otro fichero de ajustes, por ejemplo para pruebas.</p>
+
+<h2>En tu propio servidor ASP.NET</h2>
+<pre><code>var builder = WebApplication.CreateSlimBuilder(args);
+builder.WebHost.UseUrls("http://127.0.0.1:5199");
+builder.Services.AddXpressEngine();          // o con opciones: o =&gt; o.Devices = miProveedor
+
+var app = builder.Build();
+app.UseCors();
+await app.StartEngineAsync();
+app.MapXpressEngine();
+app.StopEngineOnShutdown();
+await app.RunAsync();</code></pre>
+<p><code>AddXpressEngine</code> registra el motor y sus servicios. Con <code>XpressEngineHostOptions</code> se cambia de dónde salen los dispositivos (<code>Devices</code>) y las piezas del motor (<code>EngineServices</code>).</p>
+
+<h2>La API</h2>
+<p>JSON sobre HTTP. Las más usadas:</p>
+<table>
+  <thead><tr><th>Petición</th><th>Para qué</th></tr></thead>
+  <tbody>
+    <tr><td><code>GET /api/snapshot</code></td><td>La foto de todo: destinos, lectores, RAM. Pídela cada poco y encadenada (la siguiente al llegar la respuesta).</td></tr>
+    <tr><td><code>GET /api/events?after=N</code></td><td>El registro, desde el último que ya tienes.</td></tr>
+    <tr><td><code>POST /api/copy</code></td><td>Tirar: <code>{ "paths": [...], "targetIds": [...], "mode", "move" }</code>.</td></tr>
+    <tr><td><code>POST /api/copy/preview</code></td><td>Qué haría una tirada que borra, antes de confirmarla.</td></tr>
+    <tr><td><code>POST /api/targets/{id}/{acción}</code></td><td>Pausar, continuar, cancelar o cambiar la prioridad de un destino.</td></tr>
+    <tr><td><code>GET /api/targets/{id}/work</code></td><td>Lista de trabajo; <code>/work/first</code>, <code>/work/cancel</code> y <code>/work/remove</code> actúan sobre ella.</td></tr>
+    <tr><td><code>GET /api/targets/{id}/browse?path=</code></td><td>Explorador del dispositivo; también <code>search</code>, <code>folder</code>, <code>rename</code> y <code>delete</code> (en cola por destino).</td></tr>
+    <tr><td><code>GET /api/devices</code></td><td>Dispositivos conectados, con su tipo y ajustes.</td></tr>
+    <tr><td><code>GET /api/today</code></td><td>El historial del día por dispositivo.</td></tr>
+    <tr><td><code>GET /api/recovery</code></td><td>Una sesión a medias tras un cierre; <code>continue</code>, <code>save</code> o <code>discard</code>.</td></tr>
+    <tr><td><code>GET /api/health</code></td><td>Si el servidor y el motor están bien.</td></tr>
+  </tbody>
+</table>
+<div class="note"><p>El servidor engancha solo los dispositivos reales conectados. Para pruebas, usa un proveedor de dispositivos propio con carpetas temporales (<code>o.Devices</code>) y un fichero de ajustes aparte.</p></div>
+
+<h2>Pedir copias desde la shell</h2>
+<p>Con <code>--pipe</code>, cualquier script o explorador de ficheros puede pedir una copia sin pasar por la interfaz. Escucha en <code>\\.\pipe\Xpress.Engine</code> en Windows y en <code>~/.xpress/engine.pipe</code> en macOS y Linux; solo el usuario que corre la app puede conectarse.</p>
+<pre><code class="plain">→ {"sources":["/Users/ana/Series/Show"],"target":"/Volumes/USB ANA"}
+← {"ok":true,"jobId":3}</code></pre>
+<p>Sin <code>target</code>, se copia a todos los destinos activos, como al arrastrar a la ventana. Un error responde <code>{"ok":false,"error":"..."}</code>.</p>
+</div>
+
+<div lang="en">
+<h1>HTTP host for other UIs</h1>
+<p class="lead">If your interface is not .NET (Tauri, Electron, a web page), <code>Xpress.Engine.Host</code> puts the engine behind a local HTTP API, with what every copier needs: devices, settings, the "Today" history, saved sessions and a pipe for the shell.</p>
+
+<h2>The ready-made server</h2>
+<p><code>xpress-engine-server</code> is the executable the desktop app starts. It only listens on <code>127.0.0.1</code>:</p>
+<pre><code class="plain">xpress-engine-server --port 5199 --pipe --parent &lt;pid&gt;</code></pre>
+<table>
+  <thead><tr><th>Argument</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>--port</code></td><td>Local port. 5199 by default.</td></tr>
+    <tr><td><code>--pipe [name]</code></td><td>Opens the pipe to request copies from the shell (see below).</td></tr>
+    <tr><td><code>--parent &lt;pid&gt;</code></td><td>Shuts down by itself if the process that started it dies.</td></tr>
+  </tbody>
+</table>
+<p>Settings, the journal and saved sessions live in the app's data folder (<code>Xpress Copy</code> inside the user's local data). <code>XPRESS_ENGINE_SETTINGS</code> points to a different settings file, for example for tests.</p>
+
+<h2>In your own ASP.NET server</h2>
+<pre><code>var builder = WebApplication.CreateSlimBuilder(args);
+builder.WebHost.UseUrls("http://127.0.0.1:5199");
+builder.Services.AddXpressEngine();          // or with options: o =&gt; o.Devices = myProvider
+
+var app = builder.Build();
+app.UseCors();
+await app.StartEngineAsync();
+app.MapXpressEngine();
+app.StopEngineOnShutdown();
+await app.RunAsync();</code></pre>
+<p><code>AddXpressEngine</code> registers the engine and its services. <code>XpressEngineHostOptions</code> changes where devices come from (<code>Devices</code>) and the engine's parts (<code>EngineServices</code>).</p>
+
+<h2>The API</h2>
+<p>JSON over HTTP. The most used ones:</p>
+<table>
+  <thead><tr><th>Request</th><th>What for</th></tr></thead>
+  <tbody>
+    <tr><td><code>GET /api/snapshot</code></td><td>The snapshot of everything: targets, readers, RAM. Poll it often and chained (the next one when the response arrives).</td></tr>
+    <tr><td><code>GET /api/events?after=N</code></td><td>The log, from the last item you already have.</td></tr>
+    <tr><td><code>POST /api/copy</code></td><td>Drop: <code>{ "paths": [...], "targetIds": [...], "mode", "move" }</code>.</td></tr>
+    <tr><td><code>POST /api/copy/preview</code></td><td>What a deleting drop would do, before confirming it.</td></tr>
+    <tr><td><code>POST /api/targets/{id}/{action}</code></td><td>Pause, resume, cancel or change the priority of a target.</td></tr>
+    <tr><td><code>GET /api/targets/{id}/work</code></td><td>Work list; <code>/work/first</code>, <code>/work/cancel</code> and <code>/work/remove</code> act on it.</td></tr>
+    <tr><td><code>GET /api/targets/{id}/browse?path=</code></td><td>Device explorer; also <code>search</code>, <code>folder</code>, <code>rename</code> and <code>delete</code> (queued per target).</td></tr>
+    <tr><td><code>GET /api/devices</code></td><td>Connected devices, with their kind and settings.</td></tr>
+    <tr><td><code>GET /api/today</code></td><td>Today's history per device.</td></tr>
+    <tr><td><code>GET /api/recovery</code></td><td>A half-finished session after a shutdown; <code>continue</code>, <code>save</code> or <code>discard</code>.</td></tr>
+    <tr><td><code>GET /api/health</code></td><td>Whether the server and the engine are fine.</td></tr>
+  </tbody>
+</table>
+<div class="note"><p>The server automatically attaches the real devices that are connected. For tests, use your own device provider with temporary folders (<code>o.Devices</code>) and a separate settings file.</p></div>
+
+<h2>Requesting copies from the shell</h2>
+<p>With <code>--pipe</code>, any script or file manager can request a copy without going through the interface. It listens on <code>\\.\pipe\Xpress.Engine</code> on Windows and <code>~/.xpress/engine.pipe</code> on macOS and Linux; only the user running the app can connect.</p>
+<pre><code class="plain">→ {"sources":["/Users/ana/Series/Show"],"target":"/Volumes/USB ANA"}
+← {"ok":true,"jobId":3}</code></pre>
+<p>Without <code>target</code>, it copies to every active target, just like dropping onto the window. An error answers <code>{"ok":false,"error":"..."}</code>.</p>
+</div>
+</article></main>
+</body>
+</html>

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piezas enchufables · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+<script src="assets/sims.js"></script>
+</head>
+<body data-page="piezas">
+<main><article>
+<span hidden data-title-es="Piezas enchufables · Xpress Engine" data-title-en="Pluggable parts · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Piezas enchufables</h1>
+<p class="lead">Las piezas que el motor usa por dentro se pueden cambiar por las tuyas con <code>EngineServices</code>. Lo que no indiques usa la de serie: sin <code>EngineServices</code>, el motor funciona exactamente igual.</p>
+
+<pre><code>var engine = CopyEngine.Create(new EngineOptions { HistoryDir = historial }, new EngineServices
+{
+    FileFilter       = new SoloVideos(),              // qué trae una carpeta tirada
+    PriorityStrategy = new LoMasPequenoPrimero(),     // qué lee ahora cada lector
+    HistorySink      = new HistorialEnBaseDeDatos(),  // dónde va el historial del día
+    RecycleBin       = RecycleBin.Default,            // mover a la papelera (Xpress.Engine.Platform)
+});</code></pre>
+
+<h2>Las piezas</h2>
+<table>
+  <thead><tr><th>Pieza</th><th>De serie</th><th>Para qué</th></tr></thead>
+  <tbody>
+    <tr><td><code>IFileFilter</code></td><td><code>HiddenAndSystemFilter</code></td><td>Qué ficheros y carpetas trae una carpeta tirada. La de serie salta lo oculto y lo de sistema; un fichero tirado suelto siempre se copia.</td></tr>
+    <tr><td><code>IPriorityStrategy</code></td><td><code>XpressPriority</code></td><td>Qué fichero lee ahora cada lector, entre los candidatos (<code>ReadCandidate</code>).</td></tr>
+    <tr><td><code>IHistorySink</code></td><td><code>FileHistorySink</code> en <code>HistoryDir</code></td><td>Dónde va cada línea del historial del día: un fichero, una base de datos, un servicio.</td></tr>
+    <tr><td><code>IJournalStore</code></td><td><code>FileJournalStore</code> en <code>JournalPath</code></td><td>Dónde se guarda el diario de sesión.</td></tr>
+    <tr><td><code>IRecycleBin</code></td><td>ninguna</td><td>La papelera del sistema para mover con <code>SourceRemoval.Recycle</code>. <code>Xpress.Engine.Platform</code> trae <code>RecycleBin.Default</code> para Windows, macOS y Linux.</td></tr>
+    <tr><td><code>IVolumeResolver</code></td><td><code>MountVolumeResolver</code></td><td>A qué volumen pertenece una ruta: decide cuántos lectores hay.</td></tr>
+    <tr><td><code>IDeviceProbe</code></td><td><code>FileSystemDeviceProbe</code></td><td>Si la raíz de un destino existe y responde. Siempre se llama con un plazo, así que una sonda colgada no bloquea.</td></tr>
+    <tr><td><code>IClock</code></td><td><code>SystemClock</code></td><td>La hora, en UTC. Útil en pruebas.</td></tr>
+  </tbody>
+</table>
+
+<h2>Reglas</h2>
+<ul>
+  <li><code>IPriorityStrategy.Pick</code> e <code>IHistorySink.Write</code> se llaman en mitad de la copia: deben volver al instante. Si tu historial va a una base de datos, encólalo y escribe en segundo plano.</li>
+  <li><code>Pick</code> recibe todos los candidatos y devuelve uno de ellos. Con muchos miles en cola, recórrelos una sola vez.</li>
+</ul>
+
+<h2>Ejemplo: lo más pequeño primero</h2>
+<pre><code>sealed class LoMasPequenoPrimero : IPriorityStrategy
+{
+    public ReadCandidate Pick(IReadOnlyList&lt;ReadCandidate&gt; candidates)
+    {
+        var best = candidates[0];
+        foreach (var c in candidates)
+            if (c.CopyFirst != best.CopyFirst ? c.CopyFirst : c.Length &lt; best.Length) best = c;
+        return best;
+    }
+}</code></pre>
+
+<h2>En el host</h2>
+<p>Con <code>AddXpressEngine</code> las piezas del host y las del motor se ponen en el mismo sitio. Elige una para ver dónde encaja:</p>
+<div data-sim="pieces"></div>
+<ul>
+  <li>Un <code>IHistorySink</code> propio se suma al fichero del día: «Hoy» sigue funcionando.</li>
+  <li>Unas <code>EngineServices</code> sin papelera reciben la del sistema.</li>
+  <li>Los servicios del host se registran con <code>TryAdd</code>: el que registres antes, manda.</li>
+</ul>
+
+<h2>Para tus pruebas</h2>
+<p>La app puede depender de la interfaz <code>ICopyEngine</code> en vez de la clase, y simularla en sus pruebas:</p>
+<pre><code>ICopyEngine copiador = CopyEngine.Create();</code></pre>
+</div>
+
+<div lang="en">
+<h1>Pluggable parts</h1>
+<p class="lead">The parts the engine uses internally can be swapped for your own through <code>EngineServices</code>. Whatever you leave out uses the built-in one: without <code>EngineServices</code>, the engine works exactly the same.</p>
+
+<pre><code>var engine = CopyEngine.Create(new EngineOptions { HistoryDir = history }, new EngineServices
+{
+    FileFilter       = new VideosOnly(),             // what a dropped folder brings
+    PriorityStrategy = new SmallestFirst(),          // what each reader reads next
+    HistorySink      = new DatabaseHistory(),        // where the daily history goes
+    RecycleBin       = RecycleBin.Default,           // move to the recycle bin (Xpress.Engine.Platform)
+});</code></pre>
+
+<h2>The parts</h2>
+<table>
+  <thead><tr><th>Part</th><th>Built-in</th><th>What for</th></tr></thead>
+  <tbody>
+    <tr><td><code>IFileFilter</code></td><td><code>HiddenAndSystemFilter</code></td><td>Which files and folders a dropped folder brings. The built-in one skips hidden and system items; a single dropped file is always copied.</td></tr>
+    <tr><td><code>IPriorityStrategy</code></td><td><code>XpressPriority</code></td><td>Which file each reader reads next, among the candidates (<code>ReadCandidate</code>).</td></tr>
+    <tr><td><code>IHistorySink</code></td><td><code>FileHistorySink</code> in <code>HistoryDir</code></td><td>Where each line of the daily history goes: a file, a database, a service.</td></tr>
+    <tr><td><code>IJournalStore</code></td><td><code>FileJournalStore</code> in <code>JournalPath</code></td><td>Where the session journal is saved.</td></tr>
+    <tr><td><code>IRecycleBin</code></td><td>none</td><td>The system recycle bin, to move with <code>SourceRemoval.Recycle</code>. <code>Xpress.Engine.Platform</code> provides <code>RecycleBin.Default</code> for Windows, macOS and Linux.</td></tr>
+    <tr><td><code>IVolumeResolver</code></td><td><code>MountVolumeResolver</code></td><td>Which volume a path belongs to: it decides how many readers there are.</td></tr>
+    <tr><td><code>IDeviceProbe</code></td><td><code>FileSystemDeviceProbe</code></td><td>Whether a target's root exists and responds. It is always called with a timeout, so a hung probe never blocks.</td></tr>
+    <tr><td><code>IClock</code></td><td><code>SystemClock</code></td><td>The time, in UTC. Handy in tests.</td></tr>
+  </tbody>
+</table>
+
+<h2>Rules</h2>
+<ul>
+  <li><code>IPriorityStrategy.Pick</code> and <code>IHistorySink.Write</code> are called in the middle of copying: they must return instantly. If your history goes to a database, queue it and write in the background.</li>
+  <li><code>Pick</code> receives every candidate and returns one of them. With many thousands queued, walk them only once.</li>
+</ul>
+
+<h2>Example: smallest first</h2>
+<pre><code>sealed class SmallestFirst : IPriorityStrategy
+{
+    public ReadCandidate Pick(IReadOnlyList&lt;ReadCandidate&gt; candidates)
+    {
+        var best = candidates[0];
+        foreach (var c in candidates)
+            if (c.CopyFirst != best.CopyFirst ? c.CopyFirst : c.Length &lt; best.Length) best = c;
+        return best;
+    }
+}</code></pre>
+
+<h2>In the host</h2>
+<p>With <code>AddXpressEngine</code> the host parts and the engine parts go in the same place. Pick one to see where it fits:</p>
+<div data-sim="pieces"></div>
+<ul>
+  <li>A custom <code>IHistorySink</code> is added alongside the daily file: "Today" keeps working.</li>
+  <li><code>EngineServices</code> without a recycle bin get the system one.</li>
+  <li>Host services are registered with <code>TryAdd</code>: whatever you register first wins.</li>
+</ul>
+
+<h2>For your tests</h2>
+<p>Your app can depend on the <code>ICopyEngine</code> interface instead of the class, and fake it in its tests:</p>
+<pre><code>ICopyEngine copier = CopyEngine.Create();</code></pre>
+</div>
+</article></main>
+</body>
+</html>

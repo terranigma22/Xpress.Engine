@@ -132,7 +132,7 @@ public sealed partial class CopyEngine
     internal void OnAttemptFailed(Transfer t, Exception error)
     {
         var gone = !t.Target.IsConnected || !t.Target.RootExists;
-        var permanent = Errors.Permanent(error) is { } code ? Texts.Reason(code) : (Reason?)null;
+        var permanent = Errors.Permanent(error) is not null ? Texts.Reason(error) : (Reason?)null;
         lock (Sync)
         {
             if (t.IsTerminal) return;
@@ -180,7 +180,9 @@ public sealed partial class CopyEngine
         {
             var delays = t.Job.Options.RetryDelays;
             var delay = delays.Count == 0 ? TimeSpan.Zero : delays[Math.Min(t.Attempts + 1, delays.Count) - 1];
-            var until = Clock.UtcNow + Timings.DeviceProbeWindow;
+            // Un error de red da más margen: un recurso SMB tarda en dejar de responder del todo.
+            var network = Errors.Disconnected(error);
+            var until = Clock.UtcNow + (network ? Timings.NetworkProbeWindow : Timings.DeviceProbeWindow);
             while (true)
             {
                 if (!await ReconnectMonitor.RespondsAsync(t.Target).ConfigureAwait(false))
@@ -197,9 +199,26 @@ public sealed partial class CopyEngine
                 await Task.Delay(200, _shutdown.Token).ConfigureAwait(false);
             }
 
+            // El destino responde. Con un error de red, quien falla puede ser el origen (una carpeta
+            // de red de la que se lee): el fichero espera a que vuelva sin gastar un intento.
+            if (network && !await SourceRespondsAsync(t).ConfigureAwait(false))
+            {
+                if (await WaitForSourceAsync(t).ConfigureAwait(false))
+                {
+                    lock (Sync)
+                    {
+                        if (t.State != TransferState.Pending || t.Queued) return;
+                        Enqueue(t);
+                    }
+                    Kick();
+                    return;
+                }
+            }
+
             lock (Sync)
             {
                 if (t.State != TransferState.Pending || t.Queued) return;
+                if (t.IsCancelled) { OnCancelled(t); return; }
                 if (!t.Target.IsConnected) { WaitForDevice(t); }
                 else if (++t.Attempts <= t.Job.Options.Retries)
                 {
@@ -222,6 +241,39 @@ public sealed partial class CopyEngine
         {
             OnCancelled(t);   // el engine se cierra
         }
+    }
+
+    /// <summary>Si la raíz del volumen de origen responde, con plazo: si tarda, se da por que no.</summary>
+    private async Task<bool> SourceRespondsAsync(Transfer t)
+    {
+        var root = t.File.VolumeRoot;
+        if (string.IsNullOrEmpty(root)) return true;
+        var probe = Task.Run(() => Directory.Exists(root));
+        try { return await probe.WaitAsync(Timings.ProbeTimeout).ConfigureAwait(false); }
+        catch (TimeoutException) { return false; }
+    }
+
+    /// <summary>
+    /// El origen no responde: se espera a que vuelva, sondeando cada <see cref="EngineTimings.ProbeBackoff"/>,
+    /// hasta <see cref="EngineTimings.SourceWaitLimit"/>. True si volvió (el fichero se reencola sin
+    /// gastar intento); false si no, y entonces cuenta como un intento normal. Se cancela con el engine.
+    /// </summary>
+    private async Task<bool> WaitForSourceAsync(Transfer t)
+    {
+        var why = Texts.Reason(ReasonCode.SourceUnavailable);
+        lock (Sync)
+        {
+            if (t.State != TransferState.Pending || t.Queued) return false;
+            _hub.Publish(new FileRequeued(t.Info, why.Text) { Code = why.Code });
+        }
+        var until = Clock.UtcNow + Timings.SourceWaitLimit;
+        while (Clock.UtcNow < until)
+        {
+            await Task.Delay(Timings.ProbeBackoff, _shutdown.Token).ConfigureAwait(false);
+            lock (Sync) if (t.State != TransferState.Pending || t.Queued || t.IsCancelled) return false;
+            if (await SourceRespondsAsync(t).ConfigureAwait(false)) return true;
+        }
+        return false;
     }
 
     /// <summary>Vuelve a poner en cola un reintento tras su espera. Nunca lanza.</summary>

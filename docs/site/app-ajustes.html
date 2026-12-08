@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuración · Xpress Copy</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="app-ajustes">
+<main><article>
+<span hidden data-title-es="Configuración · Xpress Copy" data-title-en="Settings · Xpress Copy"></span>
+
+<div lang="es">
+<h1>Configuración</h1>
+<p class="lead">Cuatro pestañas. Lo de por defecto sirve para casi todo; cámbialo cuando sepas qué buscas.</p>
+
+<h2 id="es-estructura">Estructura</h2>
+<p>Dónde quedan los ficheros, elegido por tipo de dispositivo (memorias, discos externos, celulares…). Las opciones están explicadas en <a href="app-tirar.html">Tirar</a>. Aquí también se pone el nombre de la <strong>carpeta personalizada</strong>, con la fecha si quieres, y si al soltar en el explorador se usa la misma estructura.</p>
+
+<h2 id="es-escritura">Escritura</h2>
+<p>Con o sin la caché del sistema, por tipo de dispositivo (internos, de red, externos, memorias y celulares). <em>Sin búfer</em> escribe directo al dispositivo: la barra refleja lo que de verdad está escrito y desenchufar al terminar es seguro antes. Se aplica a los dispositivos que se conecten después de cambiarlo.</p>
+
+<h2 id="es-memoria">Memoria</h2>
+<p>Cuánta RAM usa la copia. Elige un nivel; la app recomienda uno según la RAM del equipo.</p>
+<table>
+  <thead><tr><th>Nivel</th><th>Pensado para</th><th>Qué hace</th></tr></thead>
+  <tbody>
+    <tr><td>Básico</td><td>Equipos de unos 4 GB</td><td>Acotada: hasta 2 GB en total y 512 MB por dispositivo. La más predecible.</td></tr>
+    <tr><td>Intermedio</td><td>Equipos de unos 8 GB</td><td>Con adelantamiento: hasta 4 GB en total y 512 MB más 512 MB extra por dispositivo. Los rápidos no esperan al lento.</td></tr>
+    <tr><td>Avanzado</td><td>Más de 8 GB, o elegir cada tope</td><td>Modo, techo, RAM por dispositivo, extra y reserva a mano.</td></tr>
+  </tbody>
+</table>
+<p>Todos dejan siempre <strong>1 GB libre</strong> para el sistema: si la RAM libre baja de ahí, la lectura espera. El techo total se aplica al reiniciar; los topes por dispositivo, al momento.</p>
+
+<h2 id="es-indexado">Indexado</h2>
+<p>Cuánto recuerda el explorador de cada dispositivo, por tipo: solo la raíz, dos niveles o todo el dispositivo, o nada (cada visita lo lee). El índice va de fondo y nunca quita velocidad a la copia. «Todo» en un disco grande tarda y gasta batería: lo normal es la raíz o dos niveles. En <a href="app-hoy.html#es-dispositivos">Dispositivos</a> se ajusta uno a uno.</p>
+</div>
+
+<div lang="en">
+<h1>Settings</h1>
+<p class="lead">Four tabs. The defaults cover almost everything; change them when you know what you are after.</p>
+
+<h2 id="en-structure">Structure</h2>
+<p>Where files end up, chosen per device kind (memory sticks, external disks, phones…). The options are explained under <a href="app-tirar.html">Dropping</a>. This is also where you name the <strong>custom folder</strong>, with the date if you like, and decide whether dropping in the explorer uses the same structure.</p>
+
+<h2 id="en-writing">Writing</h2>
+<p>With or without the system cache, per device kind (internal, network, external, memory sticks and phones). <em>Unbuffered</em> writes straight to the device: the bar shows what is really written and unplugging when finished is safe sooner. It applies to devices plugged in after the change.</p>
+
+<h2 id="en-memory">Memory</h2>
+<p>How much RAM copying uses. Pick a level; the app recommends one based on the machine's RAM.</p>
+<table>
+  <thead><tr><th>Level</th><th>Meant for</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>Basic</td><td>Machines with about 4 GB</td><td>Bounded: up to 2 GB in total and 512 MB per device. The most predictable.</td></tr>
+    <tr><td>Intermediate</td><td>Machines with about 8 GB</td><td>With overtaking: up to 4 GB in total and 512 MB plus 512 MB extra per device. Fast devices do not wait for the slow one.</td></tr>
+    <tr><td>Advanced</td><td>More than 8 GB, or choosing every limit</td><td>Mode, ceiling, RAM per device, extra and reserve by hand.</td></tr>
+  </tbody>
+</table>
+<p>All of them always leave <strong>1 GB free</strong> for the system: if free RAM drops below that, reading waits. The total ceiling applies after a restart; per-device limits apply at once.</p>
+
+<h2 id="en-indexing">Indexing</h2>
+<p>How much the explorer remembers of each device, per kind: just the root, two levels or the whole device, or nothing (every visit reads it). The index runs in the background and never slows copying. "Everything" on a large disk takes time and drains battery: the root or two levels is the norm. Under <a href="app-hoy.html#en-devices">Devices</a> it can be set one by one.</p>
+</div>
+</article></main>
+</body>
+</html>

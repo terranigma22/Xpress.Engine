@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primer copiador · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="empezar">
+<main><article>
+<span hidden data-title-es="Primer copiador · Xpress Engine" data-title-en="Your first copier · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Primer copiador</h1>
+<p class="lead">Cinco líneas copian una carpeta a dos discos a la vez. Después, lo que haga falta: eventos, pausas, prioridades y destinos que llegan en vivo.</p>
+
+<h2>Instalar</h2>
+<p>Hace falta el SDK de .NET 11. Clona el repositorio y añade una referencia al proyecto del motor:</p>
+<pre><code class="plain">git clone https://github.com/terranigma22/Xpress.Engine.git
+dotnet add reference Xpress.Engine/src/Xpress.Engine.Copy/Xpress.Engine.Copy.csproj</code></pre>
+
+<h2>Lo mínimo</h2>
+<pre><code>using Xpress.Engine.Copy;
+
+await using var engine = CopyEngine.Create();
+var job = engine.Copy(@"D:\Series\The Show", to: [@"E:\", @"G:\"]);
+var result = await job.Completion;   // copiados, omitidos, fallidos, cancelados</code></pre>
+<p><code>Copy</code> vuelve al momento: la copia se planifica y corre en segundo plano. <code>job.Completion</code> termina cuando no queda nada de esa tirada, con un <code>JobResult</code> que cuenta lo copiado, omitido, fallido y cancelado.</p>
+<div class="note"><p>No hay nada que configurar: un lector para <code>D:</code>, lectura compartida para los dos destinos, escritura con <code>.xpart</code>, verificación del tamaño y omitir lo que ya está igual. Todos los valores están en <a href="configuracion.html">Configuración</a>.</p></div>
+
+<h2>Destinos y eventos</h2>
+<p>Para controlar cada destino, regístralo con <code>AddTarget</code> y escucha los eventos:</p>
+<pre><code>await using var engine = CopyEngine.Create();
+var disco = engine.AddTarget(@"E:\");                                         // todo por defecto
+var usb   = engine.AddTarget(@"G:\", new TargetConfig { Read = Read.Isolated() }); // su propio lector
+
+var job = engine.Copy([@"D:\Series\The Show\T01"], [disco, usb]);
+
+await foreach (var e in engine.Events)
+{
+    switch (e)
+    {
+        case FileCompleted f: Console.WriteLine($"✓ {f.Transfer.DestinationPath}"); break;
+        case FileFailed f:    Console.WriteLine($"✕ {f.Transfer.SourcePath}: {f.Reason}"); break;
+        case JobFinished:     return;
+    }
+}</code></pre>
+
+<h2>Control en vivo</h2>
+<p>Todo esto se puede llamar en cualquier momento, desde la interfaz, sin esperar:</p>
+<pre><code>usb.Pause();                         // solo ese destino; los demás siguen
+usb.Resume();
+disco.Priority = 10;                 // sus ficheros, primero
+job.Add(@"D:\Pelis\Estreno.mkv");    // más ficheros a la misma tirada
+job.CancelFile(transferId);          // un fichero concreto
+engine.Pause();                      // todo</code></pre>
+
+<h2>Mover</h2>
+<p>Mover es copiar y quitar el origen cuando <strong>todos</strong> sus destinos lo tienen completo y verificado:</p>
+<pre><code>engine.Copy([@"D:\Fotos"], [disco, usb], new CopyOptions { Move = new MoveOptions() });</code></pre>
+<p>Si un destino falla, se cancela o el origen cambia, el origen se queda y llega un evento <code>SourceKept</code> con la razón.</p>
+
+<h2>Siguiente</h2>
+<ul>
+  <li><a href="conceptos.html">Conceptos</a>: lectores, destinos, sesiones, contadores.</li>
+  <li><a href="eventos.html">Eventos, fotos e historial</a>: qué pintar en tu interfaz.</li>
+  <li>El copiador de terminal del repositorio es un ejemplo completo: <code>dotnet run --project samples/Xpress.Engine.Copy.Tui -- &lt;origen&gt; &lt;destino1&gt; [iso:&lt;destino2&gt; ...]</code>.</li>
+</ul>
+</div>
+
+<div lang="en">
+<h1>Your first copier</h1>
+<p class="lead">Five lines copy a folder to two disks at once. After that, whatever you need: events, pauses, priorities and targets arriving live.</p>
+
+<h2>Install</h2>
+<p>You need the .NET 11 SDK. Clone the repository and add a reference to the engine project:</p>
+<pre><code class="plain">git clone https://github.com/terranigma22/Xpress.Engine.git
+dotnet add reference Xpress.Engine/src/Xpress.Engine.Copy/Xpress.Engine.Copy.csproj</code></pre>
+
+<h2>The minimum</h2>
+<pre><code>using Xpress.Engine.Copy;
+
+await using var engine = CopyEngine.Create();
+var job = engine.Copy(@"D:\Series\The Show", to: [@"E:\", @"G:\"]);
+var result = await job.Completion;   // completed, skipped, failed, cancelled</code></pre>
+<p><code>Copy</code> returns immediately: the copy is planned and runs in the background. <code>job.Completion</code> finishes when nothing is left of that drop, with a <code>JobResult</code> counting what was completed, skipped, failed and cancelled.</p>
+<div class="note"><p>Nothing to configure: one reader for <code>D:</code>, shared reading for both targets, <code>.xpart</code> writing, size verification and skipping what is already identical. All values are in <a href="configuracion.html">Configuration</a>.</p></div>
+
+<h2>Targets and events</h2>
+<p>To control each target, register it with <code>AddTarget</code> and listen to the events:</p>
+<pre><code>await using var engine = CopyEngine.Create();
+var disk = engine.AddTarget(@"E:\");                                          // all defaults
+var usb  = engine.AddTarget(@"G:\", new TargetConfig { Read = Read.Isolated() }); // its own reader
+
+var job = engine.Copy([@"D:\Series\The Show\T01"], [disk, usb]);
+
+await foreach (var e in engine.Events)
+{
+    switch (e)
+    {
+        case FileCompleted f: Console.WriteLine($"✓ {f.Transfer.DestinationPath}"); break;
+        case FileFailed f:    Console.WriteLine($"✕ {f.Transfer.SourcePath}: {f.Reason}"); break;
+        case JobFinished:     return;
+    }
+}</code></pre>
+
+<h2>Live control</h2>
+<p>All of this can be called at any time, from the interface, without waiting:</p>
+<pre><code>usb.Pause();                         // only that target; the others carry on
+usb.Resume();
+disk.Priority = 10;                  // its files first
+job.Add(@"D:\Movies\Premiere.mkv");  // more files into the same drop
+job.CancelFile(transferId);          // one specific file
+engine.Pause();                      // everything</code></pre>
+
+<h2>Moving</h2>
+<p>Moving is copying and removing the source once <strong>all</strong> its targets have it complete and verified:</p>
+<pre><code>engine.Copy([@"D:\Photos"], [disk, usb], new CopyOptions { Move = new MoveOptions() });</code></pre>
+<p>If a target fails, is cancelled, or the source changes, the source stays and a <code>SourceKept</code> event arrives with the reason.</p>
+
+<h2>Next</h2>
+<ul>
+  <li><a href="conceptos.html">Concepts</a>: readers, targets, sessions, counters.</li>
+  <li><a href="eventos.html">Events, snapshots and history</a>: what to draw in your interface.</li>
+  <li>The terminal copier in the repository is a complete example: <code>dotnet run --project samples/Xpress.Engine.Copy.Tui -- &lt;source&gt; &lt;target1&gt; [iso:&lt;target2&gt; ...]</code>.</li>
+</ul>
+</div>
+</article></main>
+</body>
+</html>

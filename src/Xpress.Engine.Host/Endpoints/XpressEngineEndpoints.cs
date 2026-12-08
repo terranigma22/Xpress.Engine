@@ -1,6 +1,6 @@
 namespace Xpress.Engine.Host.Endpoints;
 
-/// <summary>Todos los endpoints del host (<c>/api/…</c>) de una vez.</summary>
+/// <summary>Todos los endpoints del host (<c>/api/…</c> y la documentación en <c>/docs</c>) de una vez.</summary>
 public static class XpressEngineEndpoints
 {
     public static IEndpointRouteBuilder MapXpressEngine(this IEndpointRouteBuilder app)
@@ -9,6 +9,7 @@ public static class XpressEngineEndpoints
         app.MapSnapshotEndpoints();
         app.MapSettingsEndpoints();
         app.MapDevicesEndpoints();
+        app.MapNetworkSharesEndpoints();
         app.MapTargetsEndpoints();
         app.MapExplorerEndpoints();
         app.MapWorkEndpoints();
@@ -17,6 +18,7 @@ public static class XpressEngineEndpoints
         app.MapRemoveEndpoints();
         app.MapTodayEndpoints();
         app.MapSessionsEndpoints();
+        app.MapDocsEndpoints();
         return app;
     }
 }

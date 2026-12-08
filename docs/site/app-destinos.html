@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Destinos · Xpress Copy</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="app-destinos">
+<main><article>
+<span hidden data-title-es="Destinos · Xpress Copy" data-title-en="Targets · Xpress Copy"></span>
+
+<div lang="es">
+<h1>Destinos</h1>
+<p class="lead">Cada dispositivo conectado es un destino. Su fila dice qué tiene, cuánto le falta, a qué velocidad va y si algo le pasa.</p>
+
+<h2>Qué dice cada destino</h2>
+<ul>
+  <li><strong>Nombre, tipo y bus</strong>: «USB · APFS · 400 GB libres».</li>
+  <li><strong>Lo copiado</strong>: bytes y ficheros hechos sobre el total (por ejemplo <code>181 MB/243 MB  2472/10020</code>) y el tiempo de trabajo.</li>
+  <li><strong>La barra y el porcentaje</strong>. Cuentan lo que hay en el dispositivo: si borras algo que se copió, deja de contar; si lo vuelves a copiar, cuenta otra vez, pero nunca dos veces.</li>
+  <li><strong>La velocidad media</strong> de la sesión y el tiempo restante. No cuenta el tiempo en pausa.</li>
+  <li><strong>Avisos</strong>: pausado, desconectado, con errores, ficheros que se recopian.</li>
+</ul>
+
+<h2>Vistas</h2>
+<p>El botón de vista cambia cómo se ven:</p>
+<table>
+  <thead><tr><th>Vista</th><th>Para qué</th></tr></thead>
+  <tbody>
+    <tr><td>Detallada</td><td>Dos líneas por dispositivo, con todo.</td></tr>
+    <tr><td>Compacta</td><td>Una línea: caben más.</td></tr>
+    <tr><td>Casilleros</td><td>Un recuadro por dispositivo, como un mapa del hub USB.</td></tr>
+  </tbody>
+</table>
+<p>Arriba puedes buscar un destino, filtrar (por ejemplo, los que también son origen de una lectura) y ordenar. En orden manual, arrastra un destino con <kbd>Alt</kbd> pulsada para colocarlo, o usa <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>. El orden se recuerda también para los dispositivos que vuelvan.</p>
+
+<h2>Seleccionar</h2>
+<ul>
+  <li><strong>Clic</strong>: uno solo.</li>
+  <li><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<strong>clic</strong>: añade o quita.</li>
+  <li><kbd>Mayús</kbd>+<strong>clic</strong>: el rango desde el último.</li>
+  <li><strong>Arrastrar un rectángulo</strong> sobre la lista selecciona varios.</li>
+</ul>
+<div class="note"><p>Con selección, lo que tires va <strong>solo</strong> a los seleccionados, y los botones de abajo actúan sobre ellos.</p></div>
+
+<h2>Los botones de abajo</h2>
+<table>
+  <thead><tr><th>Botón</th><th>Qué hace</th></tr></thead>
+  <tbody>
+    <tr><td>Pausar</td><td>Pausa lo seleccionado, o todo. Un destino en pausa no frena a los demás.</td></tr>
+    <tr><td>Subir prioridad</td><td>Sus ficheros se leen primero. Desde el menú, también bajarla o quitarla.</td></tr>
+    <tr><td>Cancelar</td><td>Cancela lo que le falta por copiar. Lo ya copiado se queda en el dispositivo.</td></tr>
+    <tr><td>Clonar lista</td><td>Los seleccionados reciben lo que tiene otro dispositivo en esta sesión, en la misma ruta. Primero selecciona los que la recibirán y después elige de cuál.</td></tr>
+    <tr><td>Cambiar lector, Ayudar a lector</td><td>Ver <a href="app-lectores.html">Lectores</a>.</td></tr>
+  </tbody>
+</table>
+<p>Un destino con ficheros fallidos se puede reintentar desde su menú.</p>
+
+<h2>Abrir un destino</h2>
+<p>Haz doble clic en un destino para abrir su <a href="app-explorador.html">explorador y su lista de trabajo</a>.</p>
+</div>
+
+<div lang="en">
+<h1>Targets</h1>
+<p class="lead">Every connected device is a target. Its row tells you what it has, how much is left, how fast it is going and whether anything is wrong.</p>
+
+<h2>What each target shows</h2>
+<ul>
+  <li><strong>Name, kind and bus</strong>: "USB · APFS · 400 GB free".</li>
+  <li><strong>What was copied</strong>: bytes and files done out of the total (for example <code>181 MB/243 MB  2472/10020</code>) and the working time.</li>
+  <li><strong>The bar and percentage</strong>. They count what is on the device: delete something that was copied and it stops counting; copy it again and it counts again, but never twice.</li>
+  <li><strong>The average speed</strong> of the session and the remaining time. Time paused does not count.</li>
+  <li><strong>Warnings</strong>: paused, disconnected, with errors, files being recopied.</li>
+</ul>
+
+<h2>Views</h2>
+<p>The view button changes how they look:</p>
+<table>
+  <thead><tr><th>View</th><th>What for</th></tr></thead>
+  <tbody>
+    <tr><td>Detailed</td><td>Two lines per device, with everything.</td></tr>
+    <tr><td>Compact</td><td>One line: more of them fit.</td></tr>
+    <tr><td>Tiles</td><td>One box per device, like a map of the USB hub.</td></tr>
+  </tbody>
+</table>
+<p>At the top you can search for a target, filter (for example, those that are also the source of a read) and sort. In manual order, drag a target while holding <kbd>Alt</kbd> to place it, or use <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>. The order is remembered for devices that come back too.</p>
+
+<h2>Selecting</h2>
+<ul>
+  <li><strong>Click</strong>: just one.</li>
+  <li><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<strong>click</strong>: add or remove.</li>
+  <li><kbd>Shift</kbd>+<strong>click</strong>: the range from the last one.</li>
+  <li><strong>Drag a rectangle</strong> over the list to select several.</li>
+</ul>
+<div class="note"><p>With a selection, whatever you drop goes <strong>only</strong> to the selected targets, and the buttons at the bottom act on them.</p></div>
+
+<h2>The bottom buttons</h2>
+<table>
+  <thead><tr><th>Button</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>Pause</td><td>Pauses the selection, or everything. A paused target never slows the others.</td></tr>
+    <tr><td>Raise priority</td><td>Its files are read first. From the menu you can also lower or clear it.</td></tr>
+    <tr><td>Cancel</td><td>Cancels what it still has to copy. What was already copied stays on the device.</td></tr>
+    <tr><td>Clone list</td><td>The selected targets receive what another device has in this session, at the same path. Select the receivers first, then pick which one to clone from.</td></tr>
+    <tr><td>Switch reader, Help reader</td><td>See <a href="app-lectores.html">Readers</a>.</td></tr>
+  </tbody>
+</table>
+<p>A target with failed files can be retried from its menu.</p>
+
+<h2>Opening a target</h2>
+<p>Double-click a target to open its <a href="app-explorador.html">explorer and work list</a>.</p>
+</div>
+</article></main>
+</body>
+</html>

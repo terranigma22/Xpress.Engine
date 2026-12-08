@@ -103,6 +103,8 @@
   <data name="Reason_MoveIncomplete" xml:space="preserve"><value>No todos los destinos lo tienen completo: el origen se queda.</value></data>
   <data name="Reason_SourceChangedBeforeRemoval" xml:space="preserve"><value>El origen cambió después de leerse: se queda.</value></data>
   <data name="Reason_RemoveFailed" xml:space="preserve"><value>No se pudo quitar el origen: {0}</value></data>
+  <data name="Reason_UnbufferedNotSupported" xml:space="preserve"><value>El dispositivo no admite escritura sin búfer: '{0}'. Hay que escribir en él con búfer.</value></data>
+  <data name="Reason_SourceUnavailable" xml:space="preserve"><value>El origen no responde: el fichero espera a que vuelva.</value></data>
   <data name="Reason_MoveCancelled" xml:space="preserve"><value>Se canceló en algún destino: el origen se queda.</value></data>
   <data name="MoveOnlyCopy" xml:space="preserve"><value>Mover solo funciona con el modo Copy.</value></data>
   <data name="MoveNeedsRecycleBin" xml:space="preserve"><value>Mover a la papelera necesita EngineServices.RecycleBin.</value></data>
