@@ -6,9 +6,15 @@ namespace Xpress.Engine.Devices;
 
 public static class DeviceProvider
 {
-    /// <summary>El proveedor del sistema actual (Windows, macOS o Linux).</summary>
+    /// <summary>
+    /// Los teléfonos y tabletas por MTP del sistema actual, o null donde aún no hay (solo Windows,
+    /// por ahora). Ya va sumado a <see cref="System"/>; está aquí para escuchar sus avisos.
+    /// </summary>
+    public static MtpDeviceProvider? Phones { get; } = MtpDeviceProvider.ForSystem();
+
+    /// <summary>El proveedor del sistema actual (Windows, macOS o Linux), con los teléfonos donde los hay.</summary>
     public static IDeviceProvider System { get; } =
-        OperatingSystem.IsWindows() ? new WindowsDeviceProvider()
+        OperatingSystem.IsWindows() ? Combine(new WindowsDeviceProvider(), Phones!)
         : OperatingSystem.IsMacOS() ? new MacDeviceProvider()
         : new LinuxDeviceProvider();
 
