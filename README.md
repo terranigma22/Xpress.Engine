@@ -1,11 +1,10 @@
 # Xpress Engine
 
-**Motor de copia multi-destino para .NET**, extraído del Copier de Xpress Suite, limpio y
-multiplataforma (Windows, macOS y Linux).
+**Motor de copia multi-destino para .NET**, multiplataforma (Windows, macOS y Linux).
 
 Copia de un origen a muchos destinos a la vez, sin cuellos de botella: lee cada fichero una sola vez
 y lo reparte a todos. Su objetivo es que cualquiera pueda crear un copiador escribiendo solo la
-interfaz, con la potencia de Xpress. El motor no tiene interfaz ni sabe qué es un dispositivo: recibe
+interfaz. El motor no tiene interfaz ni sabe qué es un dispositivo: recibe
 rutas (o drivers), copia y publica eventos y fotos del estado.
 
 El código está en [`src/Xpress.Engine.Copy`](src/Xpress.Engine.Copy): solo BCL, sin dependencias.
@@ -66,7 +65,7 @@ var foto = engine.GetSnapshot();         // destinos, lectores, velocidad, ETA: 
 - **Lectura aislada.** Un destino aislado (memorias USB, teléfonos) lee el origen por su cuenta, con
   su propio lector y escritor y su propio trozo (`Read.Isolated(chunk)`). Así uno lento nunca frena
   a los demás.
-- **Ficheros pequeños como la suite.** Los de 1 MB o menos no pasan por el lector: cada disco
+- **Ficheros pequeños directos.** Los de 1 MB o menos no pasan por el lector: cada disco
   compartido los copia él mismo, enteros y en orden (`SmallFileCopy.Direct`, por defecto). Así no
   ocupan RAM ni esperan turno, y va rápido también en discos mecánicos. Con `SmallFileCopy.Shared`
   van por el lector como los grandes.
