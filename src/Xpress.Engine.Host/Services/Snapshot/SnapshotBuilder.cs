@@ -64,11 +64,19 @@ public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, Device
             .ToList();
     }
 
-    private TargetView Target(TargetSnapshot t) => new()
+    private TargetView Target(TargetSnapshot t)
+    {
+        var name = devices.TargetName(t);
+        return Target(t, name);
+    }
+
+    private TargetView Target(TargetSnapshot t, string name) => new()
     {
         Id = t.Id,
         Root = t.Root,
-        Name = devices.TargetName(t),
+        Name = t.Alias ?? name,
+        Alias = t.Alias,
+        DeviceName = name,
         Mode = t.IsIsolated ? "isolated" : "shared",
         State = TargetStates.StateOf(t),
         IsPaused = t.IsPaused,
@@ -101,7 +109,7 @@ public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, Device
         ProgressDone = t.ProgressDone,
         ProgressTotal = t.ProgressTotal,
         ElapsedSeconds = (int)t.Elapsed.TotalSeconds,
-        Device = devices.DeviceOf(t.Root) is { } d ? new { d.Id, d.Format, d.FreeBytes, d.TotalBytes, d.Kind, d.DetectedKind, d.Bus } : null,
+        Device = devices.DeviceOf(t.Root) is { } d ? new { d.Id, d.Name, d.Alias, d.Format, d.FreeBytes, d.TotalBytes, d.Kind, d.DetectedKind, d.Bus } : null,
         Speed = Math.Round(t.BytesPerSecond),
         // La del momento: lo escrito en los últimos segundos (EngineOptions.SpeedWindow).
         CurrentSpeed = Math.Round(t.CurrentBytesPerSecond),

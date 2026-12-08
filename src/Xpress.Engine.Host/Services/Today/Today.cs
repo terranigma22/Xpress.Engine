@@ -67,7 +67,8 @@ public static class Today
     }
 
     private static string NameOf(HistoryEntry e) =>
-        e.Labels.TryGetValue("name", out var n) && n.Length > 0 ? n
+        e.Labels.TryGetValue("alias", out var a) && a.Length > 0 ? a
+        : e.Labels.TryGetValue("name", out var n) && n.Length > 0 ? n
         : Path.GetFileName(e.Root.TrimEnd('/', '\\')) is { Length: > 0 } f ? f : e.Root;
 
     private static string KindOf(HistoryEntry e) => e.Labels.GetValueOrDefault("kind") ?? "";

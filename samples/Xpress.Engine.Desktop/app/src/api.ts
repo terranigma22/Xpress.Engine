@@ -114,6 +114,8 @@ export type TargetState = 'copy' | 'off' | 'paused' | 'queued' | 'done' | 'error
 export interface Device {
   id: string;
   name: string;
+  /** Alias que le puso el usuario (Pepe, Ana…); si lo tiene, se muestra en lugar del nombre. */
+  alias?: string | null;
   root: string;
   totalBytes: number;
   freeBytes: number;
@@ -188,7 +190,11 @@ export interface DeviceIndexView {
 export interface TargetView {
   id: number;
   root: string;
+  /** Lo que se muestra: el alias si lo tiene; si no, el nombre del dispositivo. */
   name: string;
+  /** El alias, si lo tiene (entonces deviceName es el nombre real del dispositivo). */
+  alias?: string | null;
+  deviceName?: string;
   mode: 'shared' | 'isolated';
   state: TargetState;
   isPaused: boolean;
@@ -218,7 +224,7 @@ export interface TargetView {
   filesCancelled: number;
   filesCancelledRecent: number;
   elapsedSeconds: number;
-  device?: { id: string; format: string; freeBytes: number; totalBytes: number; kind: DeviceKind; detectedKind: DeviceKind; bus: string };
+  device?: { id: string; name: string; alias?: string | null; format: string; freeBytes: number; totalBytes: number; kind: DeviceKind; detectedKind: DeviceKind; bus: string };
   /** Media de la sesión: estadísticas y tiempo que queda. */
   speed: number;
   /** La del momento: lo escrito en los últimos 3 s. */
@@ -461,7 +467,8 @@ export const api = {
   setLive: (change: { enabled?: boolean; showFiles?: boolean }) =>
     call<LiveStatus>('/live', { method: 'POST', body: JSON.stringify(change) }),
   /** Abre la página en vivo en el navegador de este equipo (la enciende si está apagada). */
-  openLive: () => call<LiveStatus>('/live/open', { method: 'POST' }),
+  /** Abre la página en vivo en el navegador por esa dirección (o la más a mano); la enciende si hace falta. */
+  openLive: (address?: string) => call<LiveStatus>('/live/open', { method: 'POST', body: JSON.stringify({ address: address ?? null }) }),
   /** Crea un código para que otro equipo se empareje con este. */
   networkCode: () => call<NetworkStatus>('/network/code', { method: 'POST' }),
   /** Busca la app en esa IP y la añade a la lista. */
@@ -488,6 +495,9 @@ export const api = {
   /** Cambia el tipo de un dispositivo; null vuelve al detectado. */
   setDeviceKind: (id: string, kind: DeviceKind | null) =>
     call<Device[]>('/devices/kind', { method: 'POST', body: JSON.stringify({ id, kind }) }),
+  /** Pone o quita (null o vacío) el alias de un dispositivo: se muestra en Destinos y en la página en vivo. */
+  setDeviceAlias: (id: string, alias: string | null) =>
+    call<Device[]>('/devices/alias', { method: 'POST', body: JSON.stringify({ id, alias }) }),
   /** Guarda solo lo que se pasa; devuelve los ajustes completos. */
   saveSettings: (change: Partial<AppSettings>) => call<AppSettings>('/settings', { method: 'POST', body: JSON.stringify(change) }),
   targetAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'priority' | 'unpriority' | 'open' | 'retry', delta?: number) =>

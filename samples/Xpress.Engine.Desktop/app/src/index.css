@@ -223,7 +223,9 @@ button.chip:hover{border-color:var(--accent)}
 .netadd.inline{margin:0 0 0 auto}
 .netadd.inline .txtin{width:160px}
 .netdot{font-size:9px;vertical-align:1px}
-.devtable .c-action{width:120px}.devtable .c-space{width:190px}
+.devtable .c-action{width:44px}
+.devtable td.r > .ib{margin-left:auto}
+.devtable .c-space{width:190px}
 .devtable tbody tr.static{cursor:default}
 .devtable tbody tr.static:hover{background:none}
 .devtable td .devname small.acc{color:var(--accent)}
@@ -246,14 +248,19 @@ button.chip:hover{border-color:var(--accent)}
 .devname{display:flex;align-items:center;gap:10px;min-width:0}
 .devname > .ic{color:var(--mute);flex:none}
 .devtable tr.self .devname > .ic{color:var(--accent)}
-.selfip{display:flex;align-items:center;gap:10px;margin:4px 0 2px}
-.liveurl{margin-top:10px}
-.livehead{display:flex;align-items:center;gap:12px}
-.livehead h2{flex:1}
-.livehead .dbtn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px}
-.liveurl small{display:block;font-size:11px;margin-top:4px}
-.selfip .ip{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.01em;user-select:text}
-.selfip.more .ip{font-size:14px;font-weight:500;color:var(--mute)}
+.addrtable .ip{font-variant-numeric:tabular-nums;user-select:text}
+.qrdialog{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+.qrdialog svg{width:240px;height:240px;border-radius:6px}
+.qrdialog .ip{font-variant-numeric:tabular-nums;user-select:text}
+.qrdialog .dbtns{align-self:stretch}
+.addrtable .addr{display:flex;align-items:center;gap:4px}
+.addrtable .addr .ip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.addrtable td:first-child .ip{font-weight:600}
+.netsec{margin-top:22px}
+.sechead{display:flex;align-items:center;gap:8px;min-height:28px;margin-bottom:2px;padding-right:8px}
+.sechead h3{flex:1;margin:0;font-size:13px;font-weight:600}
+.sechead h3 .mute{font-weight:400}
+.sechead .netadd.inline{margin:0}
 .devname > div{min-width:0}
 .devname b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .devname small{display:block;color:var(--mute);font-size:11px;overflow:hidden;text-overflow:ellipsis}

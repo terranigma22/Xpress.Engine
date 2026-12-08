@@ -25,7 +25,7 @@ export const counters: { state: TargetState; icon: IconName }[] = [
 export type ViewKind = 'detailed' | 'compact' | 'tiles';
 
 /** Solo el dispositivo: la carpeta de trabajo es la misma en todos y se ve en el detalle. */
-export const deviceName = (t: TargetView) => t.name.split(' · ')[0];
+export const deviceName = (t: TargetView) => t.alias || t.name.split(' · ')[0];
 
 export const kinds: { kind: DeviceKind; icon: IconName; label: string }[] = [
   { kind: 'boot', icon: 'boot', label: 'Discos de arranque' },
@@ -173,6 +173,7 @@ export const itemClass = (t: TargetView, p: ViewProps, base: string) =>
 export function deviceTip(t: TargetView): string {
   return [
     table(deviceName(t), [
+      ['Dispositivo', t.alias ? t.deviceName : undefined],
       ['Estado', stateLabel[t.state]],
       ['Tipo', t.device && (kindName(t.device.kind) + (t.device.kind !== t.device.detectedKind ? ` (detectado: ${kindName(t.device.detectedKind).toLowerCase()})` : ''))],
       ['Conexión', t.device?.bus],

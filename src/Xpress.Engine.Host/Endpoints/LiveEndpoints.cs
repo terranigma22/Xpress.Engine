@@ -10,6 +10,9 @@ public static class LiveEndpoints
 {
     public sealed record LiveRequest(bool? Enabled, bool? ShowFiles);
 
+    /// <summary>Qué dirección abrir: una de <see cref="LiveStatus.Addresses"/>; null, la más a mano.</summary>
+    public sealed record LiveOpenRequest(string? Address);
+
     public static IEndpointRouteBuilder MapLiveEndpoints(this IEndpointRouteBuilder app)
     {
         var live = app.ServiceProvider.GetService<LiveServer>();
@@ -27,9 +30,12 @@ public static class LiveEndpoints
             await live.ApplyAsync(ct);
             return live.Status();
         });
-        // Abrirla en el navegador de este equipo; si está apagada, se enciende primero.
-        app.MapPost("/api/live/open", async (DesktopShell shell, CancellationToken ct) =>
+        // Abrirla en el navegador de este equipo (por la red que se pida); si está apagada, se enciende primero.
+        app.MapPost("/api/live/open", async (LiveOpenRequest? request, DesktopShell shell, CancellationToken ct) =>
         {
+            var address = request?.Address;
+            if (address is not null && !live.Status().Addresses.Contains(address))
+                return Results.BadRequest(new { error = $"Este equipo no tiene la dirección {address}." });
             if (!settings.Live().Enabled)
             {
                 settings.SetLive(true, null);
@@ -37,6 +43,7 @@ public static class LiveEndpoints
             }
             if (live.LocalUrl() is not { } url)
                 return Results.Problem(live.Status().Error ?? "La página en vivo no está abierta.", statusCode: 409);
+            if (address is not null) url = $"http://{address}:{live.Port}/";
             shell.Launch(url);
             return Results.Ok(live.Status());
         });

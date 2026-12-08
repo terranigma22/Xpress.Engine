@@ -106,6 +106,24 @@ public sealed partial class Settings
         }
     }
 
+    // Alias por Id del volumen: se enseña en lugar del nombre (Destinos, página en vivo, «Hoy»).
+    public Dictionary<string, string> Aliases { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public string? AliasFor(string id)
+    {
+        lock (_sync) return Aliases.TryGetValue(id, out var alias) ? alias : null;
+    }
+
+    /// <summary>Pone el alias de un dispositivo; null o vacío lo quita.</summary>
+    public void SetAlias(string id, string? alias)
+    {
+        lock (_sync)
+        {
+            if (string.IsNullOrWhiteSpace(alias)) Aliases.Remove(id); else Aliases[id] = alias.Trim();
+            Save();
+        }
+    }
+
     public string? KindFor(string id)
     {
         lock (_sync) return CustomKinds.TryGetValue(id, out var kind) ? kind : null;

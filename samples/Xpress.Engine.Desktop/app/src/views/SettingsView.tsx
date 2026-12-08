@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type Device, type IndexDepthMode, type NetworkShare } from '../api';
 import { Icon } from '../icons';
+import { AliasDialog } from '../AliasDialog';
 import { KindMenuItems } from '../KindMenu';
 import { deviceDescription, kindIcon } from '../model';
 
@@ -8,10 +9,11 @@ import { deviceDescription, kindIcon } from '../model';
  * Dispositivos, como en la configuración del Copier: una fila por dispositivo y una casilla por
  * opción. «Visible»: sale en Destinos y recibe copias. «Eliminar»: el explorador puede borrar en él.
  * «Indexar»: el explorador conoce ese dispositivo por adelantado; cuánto se indexa se elige por
- * categoría en Configuración › Indexado. Clic derecho: cambiar el tipo.
+ * categoría en Configuración › Indexado. Clic derecho: alias y tipo.
  */
 export function SettingsView({ devices, fail }: { devices: Device[]; fail: (e: unknown) => void }) {
   const [menu, setMenu] = useState<{ x: number; y: number; device: Device } | null>(null);
+  const [aliasFor, setAliasFor] = useState<Device | null>(null);
   // Lo marcado se ve al instante, sin esperar a la siguiente lectura de dispositivos.
   const [pending, setPending] = useState<Record<string, boolean>>({});
   useEffect(() => {
@@ -115,8 +117,8 @@ export function SettingsView({ devices, fail }: { devices: Device[]; fail: (e: u
                 <div className="devname">
                   <Icon name={kindIcon(d.kind)} size={20} />
                   <div>
-                    <b>{d.name}</b>
-                    <small>{deviceDescription(d)}{d.isSystem ? ' · carpeta personal' : ''}</small>
+                    <b>{d.alias || d.name}</b>
+                    <small>{d.alias ? `${d.name} · ` : ''}{deviceDescription(d)}{d.isSystem ? ' · carpeta personal' : ''}</small>
                   </div>
                 </div>
               </td>
@@ -139,9 +141,14 @@ export function SettingsView({ devices, fail }: { devices: Device[]; fail: (e: u
       <NetworkShares fail={fail} />
       {menu && (
         <div className="menu" style={{ left: menu.x, top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
+          <button role="menuitem" onClick={() => { setAliasFor(menu.device); setMenu(null); }}>
+            <Icon name="edit" size={13} />{menu.device.alias ? 'Cambiar alias…' : 'Poner alias…'}
+          </button>
+          <hr />
           <KindMenuItems device={menu.device} onDone={() => setMenu(null)} fail={fail} />
         </div>
       )}
+      {aliasFor && <AliasDialog device={aliasFor} onDone={() => setAliasFor(null)} fail={fail} />}
     </div>
   );
 }

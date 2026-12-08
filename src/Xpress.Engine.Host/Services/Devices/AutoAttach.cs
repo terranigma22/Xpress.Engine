@@ -40,11 +40,10 @@ public sealed class AutoAttach
             Read = isolated ? Read.Isolated() : Read.Shared(),
             WriteMode = settings.WriteModeFor(device.Kind),
             IndexDepth = settings.IndexDepthFor(device.Id, device.Kind),
-            SmallFileWriters = SmallFileWritersFor(device, isolated),
         };
         // Un disco de otro equipo se escribe allí, con su caché y de uno en uno: aquí no hay «sin búfer».
         var remote = options?.Remote?.DriverFor(device.Root);
-        if (remote is not null) config = config with { WriteMode = WriteMode.Buffered, SmallFileWriters = 1 };
+        if (remote is not null) config = config with { WriteMode = WriteMode.Buffered };
         // El desarrollador puede ajustarla (lectura, escritura, RAM) antes de engancharlo.
         if (options?.TargetConfigurator is { } configure) config = configure(device, config);
         var target = remote is not null
@@ -52,19 +51,10 @@ public sealed class AutoAttach
             : engine.AddTarget(device.Root, config, device.Identity);
         // Nombre y tipo van con cada fichero al historial del día.
         target.Labels = new Dictionary<string, string> { ["name"] = device.Name, ["kind"] = device.Kind };
+        target.Alias = settings.AliasFor(device.Id);
+        if (target.Alias is { } alias) target.Labels = new Dictionary<string, string>(target.Labels) { ["alias"] = alias };
         return target;
     }
-
-    /// <summary>
-    /// Ficheros pequeños a la vez: 4 en los discos compartidos y 1 (uno tras otro, en orden) en los
-    /// aislados y en FAT, FAT32 y exFAT, donde el orden de creación es el que enseñan la radio del coche,
-    /// la tele o el reproductor.
-    /// </summary>
-    public static int SmallFileWritersFor(Device device, bool isolated) =>
-        isolated || IsFat(device.Format) ? 1 : 4;
-
-    private static bool IsFat(string format) =>
-        format.Contains("fat", StringComparison.OrdinalIgnoreCase) || format.Contains("msdos", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>¿Se puede activar ya? Una carpeta que existe, o un disco de otro equipo que responde.</summary>
     public static bool Available(Device device, XpressEngineHostOptions? options) =>

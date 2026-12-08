@@ -17,6 +17,7 @@ import { DetailedList } from './views/DetailedList';
 import { LogView } from './views/LogView';
 import { NetworkView } from './views/NetworkView';
 import { SettingsView } from './views/SettingsView';
+import { AliasDialog } from './AliasDialog';
 import { KindMenuItems } from './KindMenu';
 import { ReaderButtons } from './ReaderButtons';
 import { ReaderList } from './ReaderList';
@@ -93,6 +94,7 @@ export default function App() {
   const [onlyNext, setOnlyNext] = useState(false);
   const [mode, setMode] = useState<DropMode>('copy');
   const [cloneOpen, setCloneOpen] = useState(false);
+  const [aliasFor, setAliasFor] = useState<{ id: string; name: string; alias?: string | null } | null>(null);
   const modeRef = useRef<DropMode>('copy');
   // Quitar tirando (⌘ en Mac, Ctrl en Windows, al soltar): lo que se quitaría, para confirmar.
   const [removeAsk, setRemoveAsk] = useState<{ paths: string[]; ids?: number[]; only: boolean; folder?: string; explorer?: boolean; plans: RemovePreview[] } | null>(null);
@@ -728,6 +730,8 @@ export default function App() {
           </>}
           {chosen.length === 1 && <button role="menuitem" disabled={onPeer} data-tip={onPeer ? `Un disco de ${peerName} no se abre en este equipo` : undefined}
             onClick={() => { api.targetAction(chosen[0].id, 'open').catch(fail); setMenu(null); }}><Icon name="folder" size={13} />Abrir carpeta</button>}
+          {!onPeer && chosen.length === 1 && chosen[0].device && <button role="menuitem" onClick={() => { setAliasFor(chosen[0].device!); setMenu(null); }}>
+            <Icon name="edit" size={13} />{chosen[0].alias ? 'Cambiar alias…' : 'Poner alias…'}</button>}
           {!onPeer && chosen.length === 1 && chosen[0].device && <><hr /><KindMenuItems device={chosen[0].device} onDone={() => setMenu(null)} fail={fail} /></>}
           <button role="menuitem" disabled={onPeer} data-tip={onPeer ? 'Llega en el siguiente paso' : undefined}
             onClick={() => { setMenu(null); setCloneOpen(true); }}><Icon name="clone" size={13} />Clonar lista desde…</button>
@@ -736,6 +740,8 @@ export default function App() {
           <button role="menuitem" className="danger" onClick={() => act(selection, 'cancel')}><Icon name="x" size={13} />Cancelar{chosen.length > 1 ? ` (${chosen.length})` : ''}</button>
         </div>
       )}
+
+      {aliasFor && <AliasDialog device={aliasFor} onDone={() => setAliasFor(null)} fail={fail} />}
 
       {drag && (
         <div className={`overlay${dropIds == null && !explored ? ' all' : ''}`}>

@@ -37,6 +37,26 @@ public static class DevicesEndpoints
             return Results.Ok(devices.Scan());
         });
 
+        // Poner o quitar el alias de un dispositivo: se enseña en lugar de su nombre, también en su destino activo.
+        app.MapPost("/api/devices/alias", (DeviceAliasRequest request) =>
+        {
+            var device = devices.Scan().FirstOrDefault(d => d.Id == request.Id);
+            if (device is null) return Results.BadRequest(new { error = Unavailable });
+            var alias = string.IsNullOrWhiteSpace(request.Alias) ? null : request.Alias.Trim();
+            if (alias is { Length: > 40 }) return Results.BadRequest(new { error = "El alias no puede pasar de 40 caracteres." });
+            settings.SetAlias(device.Id, alias);
+            foreach (var t in engine.Targets.Where(t => Path.GetFullPath(t.Root) == Path.GetFullPath(device.Root)))
+            {
+                t.Alias = alias;
+                // Lo que copie desde ahora va al historial del día con su alias.
+                var labels = new Dictionary<string, string>(t.Labels);
+                if (alias is null) labels.Remove("alias"); else labels["alias"] = alias;
+                t.Labels = labels;
+            }
+            devices.Invalidate();
+            return Results.Ok(devices.Scan());
+        });
+
         // Mostrar u ocultar dispositivos (como «Ocultar» del Copier). Uno visible se activa como destino;
         // uno oculto no sale en Destinos (salvo con trabajo en curso) ni recibe las tiradas «a todos».
         app.MapPost("/api/devices/visible", (DeviceVisibleRequest request) =>

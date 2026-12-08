@@ -32,7 +32,7 @@ public sealed class DeviceScanner(IDeviceProvider provider)
             target?.IndexState is { } state
                 ? new DeviceIndexState(IndexDepthText(state.Depth), state.Folders, state.Pending, state.Complete, state.DiskReads)
                 : null,
-            info.Identity);
+            info.Identity, settings.AliasFor(info.Id));
     }
 
     /// <summary>Modo de indexado como texto para la interfaz y los ajustes.</summary>
@@ -112,7 +112,7 @@ public sealed class DeviceScanner(IDeviceProvider provider)
                 target?.IndexState is { } state
                     ? new DeviceIndexState(IndexDepthText(state.Depth), state.Folders, state.Pending, state.Complete, state.DiskReads)
                     : null,
-                DeviceIdentity.Empty);
+                DeviceIdentity.Empty, settings.AliasFor(home));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {

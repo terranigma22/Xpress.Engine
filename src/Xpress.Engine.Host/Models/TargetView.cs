@@ -5,7 +5,12 @@ public sealed class TargetView
 {
     public int Id { get; init; }
     public required string Root { get; init; }
+    /// <summary>Lo que se enseña: el alias si lo tiene; si no, el nombre del dispositivo.</summary>
     public required string Name { get; init; }
+    /// <summary>El alias (Target.Alias), o null.</summary>
+    public string? Alias { get; init; }
+    /// <summary>El nombre del dispositivo, con alias o sin él.</summary>
+    public required string DeviceName { get; init; }
     /// <summary>isolated o shared.</summary>
     public required string Mode { get; init; }
     /// <summary>off, cancelled, paused, copy, queued, errors, done o idle.</summary>

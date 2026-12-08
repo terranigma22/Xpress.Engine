@@ -39,7 +39,7 @@ public sealed class LiveTests(LiveHostFixture host) : IClassFixture<LiveHostFixt
         var status = await host.Http.GetFromJsonAsync<JsonElement>("/api/live", Ct);
         Assert.True(status.GetProperty("available").GetBoolean());
         Assert.False(status.GetProperty("enabled").GetBoolean());
-        Assert.False(status.GetProperty("showFiles").GetBoolean());
+        Assert.True(status.GetProperty("showFiles").GetBoolean());
         Assert.False(status.GetProperty("running").GetBoolean());
 
         // Encendida responde; apagada, en ese puerto ya no escucha nadie.
@@ -129,18 +129,18 @@ public sealed class LiveTests(LiveHostFixture host) : IClassFixture<LiveHostFixt
     }
 
     [Fact]
-    public async Task Showing_file_names_is_kept_and_is_off_by_default()
+    public async Task Showing_file_names_is_on_by_default_and_turning_it_off_is_kept()
     {
         try
         {
-            var status = await SetLive(null, showFiles: true);
-            Assert.True(status.GetProperty("showFiles").GetBoolean());
+            var status = await SetLive(null, showFiles: false);
+            Assert.False(status.GetProperty("showFiles").GetBoolean());
             Assert.False(status.GetProperty("enabled").GetBoolean());
-            Assert.True((await host.Http.GetFromJsonAsync<JsonElement>("/api/live", Ct)).GetProperty("showFiles").GetBoolean());
+            Assert.False((await host.Http.GetFromJsonAsync<JsonElement>("/api/live", Ct)).GetProperty("showFiles").GetBoolean());
         }
         finally
         {
-            await SetLive(false, showFiles: false);
+            await SetLive(false, showFiles: true);
         }
     }
 

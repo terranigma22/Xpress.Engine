@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, formatBytes, type Device, type LiveStatus, type NetworkIncoming, type NetworkStatus } from '../api';
 import { Icon } from '../icons';
+import { qrPath } from '../qr';
 import { deviceDescription, isRemote, kindIcon } from '../model';
 
 const peerOf = (d: Device) => d.id.slice('agent:'.length).split('|')[0];
@@ -10,7 +11,6 @@ export function NetworkView({ devices, fail }: { devices: Device[]; fail: (e: un
   return (
     <>
       <NetworkPeers devices={devices.filter(isRemote)} fail={fail} />
-      <LiveShare fail={fail} />
     </>
   );
 }
@@ -30,14 +30,15 @@ const ipRank = (ip: string) => ip.startsWith('192.168.') ? 0 : ip.startsWith('10
   : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : ip.startsWith('169.254.') ? 4 : 3;
 
 /**
- * «Pantalla para clientes»: una web de solo lectura con cómo va la copia de cada dispositivo, para
- * que los clientes la miren desde el móvil en la misma wifi. Apagada de fábrica; sin nombres de
- * ficheros salvo que se pida. Ni rutas, ni botones: nadie puede pausar, cancelar ni borrar desde ella.
+ * «Este equipo»: una fila por red con sus dos direcciones. La de la app, para escribirla en otro equipo
+ * si no lo encuentra solo; la de la página en vivo, de solo lectura, para que los clientes vean desde el
+ * móvil cómo va su copia (abrirla la enciende si estaba apagada).
  */
-function LiveShare({ fail }: { fail: (e: unknown) => void }) {
+function SelfTable({ self, fail }: { self: NonNullable<NetworkStatus['self']>; fail: (e: unknown) => void }) {
   const [live, setLive] = useState<LiveStatus | null>(null);
-  const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [qr, setQr] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -48,107 +49,94 @@ function LiveShare({ fail }: { fail: (e: unknown) => void }) {
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
 
-  if (!live?.available) return null;
-  const save = (change: { enabled?: boolean; showFiles?: boolean }) => {
-    if (busy) return;
-    setBusy(true);
-    api.setLive(change).then(setLive).catch(fail).finally(() => setBusy(false));
-  };
-  const open = () => {
-    if (busy) return;
-    setBusy(true);
-    api.openLive().then(setLive).catch(fail).finally(() => setBusy(false));
-  };
-  const urls = [...live.addresses].sort((a, b) => ipRank(a) - ipRank(b)).map(ip => `http://${ip}:${live.port}/`);
+  const addresses = [...self.addresses].sort((a, b) => ipRank(a) - ipRank(b));
+  const port = self.port !== 5200 ? `:${self.port}` : '';
+  const showLive = !!live?.available;
   const copy = (text: string) => navigator.clipboard.writeText(text)
     .then(() => { setCopied(text); window.setTimeout(() => setCopied(c => (c === text ? null : c)), 1500); })
     .catch(fail);
+  const open = (address: string) => {
+    if (busy) return;
+    setBusy(true);
+    api.openLive(address).then(setLive).catch(fail).finally(() => setBusy(false));
+  };
+  const copyButton = (text: string) => (
+    <button className="ib" aria-label={`Copiar ${text}`} data-tip={copied === text ? 'Copiada' : 'Copiar'} onClick={() => copy(text)}>
+      <Icon name={copied === text ? 'check' : 'files'} size={13} />
+    </button>
+  );
+  // Cómo está la página en vivo: un punto en la cabecera de su columna, con el detalle en el tooltip.
+  const liveDot = !live?.available ? null
+    : live.running ? <span className="netdot ok" role="img" aria-label="Encendida" data-tip={`Encendida en el puerto ${live.port}. Si un móvil no la abre, el cortafuegos tiene que dejar pasar ese puerto.`}>●</span>
+      : live.enabled && live.error ? <span className="netdot bad" role="img" aria-label="No se pudo abrir" data-tip={live.error}>●</span>
+        : <span className="netdot mute" role="img" aria-label="Apagada" data-tip="Apagada. «Abrir» la enciende.">●</span>;
 
   return (
-    <div className="page wide">
-      <div className="livehead">
-        <h2 className="sp">Pantalla para clientes</h2>
-        <button className="dbtn primary" disabled={busy} onClick={open}
-          data-tip={live.enabled ? 'Ver la página tal como la ven tus clientes' : 'La enciende y la abre en el navegador'}>
-          <Icon name="external" size={14} />Abrir la página
-        </button>
+    <section className="netsec">
+      <div className="sechead">
+        <h3>Este equipo <span className="mute">· {self.name}</span></h3>
       </div>
-      <p className="mute">
-        Una página de solo lectura con cómo va la copia de cada dispositivo: nombre, porcentaje, ficheros, velocidad y tiempo restante.
-        Quien esté en la misma wifi la abre en el móvil con la dirección de abajo. Nadie puede pausar, cancelar ni borrar desde ella,
-        y no enseña las carpetas de este equipo.
-      </p>
-      <div className="devlist">
-        <label className="dev">
-          <Icon name="net" size={16} />
-          <div className="dinfo">
-            <span>Mostrar el estado en la red</span>
-            <small>{live.enabled ? (live.running ? `Encendida en el puerto ${live.port}` : live.error ?? 'Abriendo…') : 'Apagada: nadie la ve'}</small>
-          </div>
-          <button className="switch" role="switch" aria-checked={live.enabled} aria-label="Mostrar el estado de la copia en la red" disabled={busy}
-            onClick={e => { e.preventDefault(); save({ enabled: !live.enabled }); }} />
-        </label>
-        <label className="dev">
-          <Icon name="files" size={16} />
-          <div className="dinfo">
-            <span>Enseñar el nombre del fichero que se copia</span>
-            <small>{live.showFiles ? 'Sí: se ve el fichero de cada momento' : 'No: solo el dispositivo y cómo va'}</small>
-          </div>
-          <button className="switch" role="switch" aria-checked={live.showFiles} aria-label="Enseñar el nombre del fichero que se copia" disabled={busy}
-            onClick={e => { e.preventDefault(); save({ showFiles: !live.showFiles }); }} />
-        </label>
-      </div>
-      {live.running && (
-        urls.length === 0
-          ? <p className="mute note">Sin red: conecta este equipo a la wifi para que los clientes puedan abrirla.</p>
-          : (
-            <div className="liveurl">
-              {urls.map((url, i) => (
-                <div key={url} className={`selfip${i > 0 ? ' more' : ''}`}>
-                  <span className="ip">{url}</span>
-                  <button className="chip" aria-label={`Copiar ${url}`} onClick={() => copy(url)}>
-                    <Icon name={copied === url ? 'check' : 'files'} size={12} />{copied === url ? 'Copiada' : 'Copiar'}
-                  </button>
-                </div>
-              ))}
-              <small className="mute">Compártela con tus clientes, por ejemplo por mensaje. Si no abre, el cortafuegos tiene que dejar pasar el puerto {live.port}.</small>
-            </div>
-          )
-      )}
-    </div>
+      {addresses.length === 0
+        ? <p className="mute">Sin red: conecta este equipo a la wifi o al cable.</p>
+        : (
+          <table className="devtable addrtable">
+            <thead>
+              <tr>
+                <th data-tip="Escríbela en el otro equipo si no encuentra este solo">Dirección</th>
+                {showLive && <th><span data-tip="Solo lectura: tus clientes ven desde el móvil cómo va su copia">Página en vivo</span> {liveDot}</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {addresses.map(ip => {
+                const url = live ? `http://${ip}:${live.port}/` : '';
+                return (
+                  <tr key={ip} className="static">
+                    <td><span className="addr"><span className="ip">{ip}{port}</span>{copyButton(`${ip}${port}`)}</span></td>
+                    {showLive && (
+                      <td>
+                        <span className="addr">
+                          <span className="ip">{url}</span>
+                          {copyButton(url)}
+                          <button className="ib" aria-label={`Código QR de ${url}`} data-tip="Código QR para abrirla con el móvil" onClick={() => setQr(url)}>
+                            <Icon name="qr" size={13} />
+                          </button>
+                          <button className="ib" disabled={busy} aria-label={`Abrir ${url}`} data-tip="Abrir" onClick={() => open(ip)}>
+                            <Icon name="external" size={13} />
+                          </button>
+                        </span>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      {qr && <QrDialog url={qr} on={!!live?.running} onClose={() => setQr(null)} />}
+    </section>
   );
 }
 
-/** «Este equipo»: su nombre y sus IP a la vista, con Copiar, para escribirlas en el otro equipo. */
-function SelfRow({ self, fail }: { self: NonNullable<NetworkStatus['self']>; fail: (e: unknown) => void }) {
-  const [copied, setCopied] = useState<string | null>(null);
-  const addresses = [...self.addresses].sort((a, b) => ipRank(a) - ipRank(b));
-  const port = self.port !== 5200 ? `:${self.port}` : '';
-  const copy = (text: string) => navigator.clipboard.writeText(text)
-    .then(() => { setCopied(text); window.setTimeout(() => setCopied(c => (c === text ? null : c)), 1500); })
-    .catch(fail);
+/** El QR de la página en vivo, para que un cliente la abra apuntando con la cámara del móvil. */
+function QrDialog({ url, on, onClose }: { url: string; on: boolean; onClose: () => void }) {
+  const { path, size } = qrPath(url);
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } };
+    window.addEventListener('keydown', keys, true);
+    return () => window.removeEventListener('keydown', keys, true);
+  }, [onClose]);
   return (
-    <tr className="static self">
-      <td colSpan={2}>
-        <div className="devname">
-          <Icon name="computer" size={20} />
-          <div>
-            <b>Este equipo · {self.name}</b>
-            {addresses.length === 0
-              ? <small className="mute">Sin red: conecta este equipo a la wifi o al cable.</small>
-              : addresses.map((ip, i) => (
-                <div key={ip} className={`selfip${i > 0 ? ' more' : ''}`}>
-                  <span className="ip">{ip}{port}</span>
-                  <button className="chip" aria-label={`Copiar ${ip}${port}`} onClick={() => copy(`${ip}${port}`)}>
-                    <Icon name={copied === `${ip}${port}` ? 'check' : 'files'} size={12} />{copied === `${ip}${port}` ? 'Copiada' : 'Copiar'}
-                  </button>
-                </div>
-              ))}
-            {addresses.length > 0 && <small className="mute">Si el otro equipo no lo encuentra solo, escribe allí esta IP.</small>}
-          </div>
-        </div>
-      </td>
-    </tr>
+    <div className="modal" role="presentation" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className="dialog qrdialog" role="dialog" aria-modal="true" aria-label="Código QR de la página en vivo">
+        <svg viewBox={`-4 -4 ${size + 8} ${size + 8}`} role="img" aria-label={`Código QR de ${url}`} shapeRendering="crispEdges">
+          <rect x={-4} y={-4} width={size + 8} height={size + 8} fill="#fff" />
+          <path d={path} fill="#000" />
+        </svg>
+        <span className="ip">{url}</span>
+        {!on && <small className="mute">La página está apagada: «Abrir» la enciende.</small>}
+        <div className="dbtns"><button className="dbtn primary" autoFocus onClick={onClose}>Cerrar</button></div>
+      </div>
+    </div>
   );
 }
 
@@ -213,25 +201,47 @@ function NetworkPeers({ devices, fail }: { devices: Device[]; fail: (e: unknown)
   return (
     <div className="page wide">
       <h2>Red</h2>
-      <p className="mute">
-        Otros equipos con esta app en la misma red. Empareja una vez con el código que enseña el otro equipo: sus discos visibles
-        salen aquí y en Destinos, y la copia va por la red. Lo que otro equipo copie a los discos de este se ve en su fila.
-      </p>
 
+      {net.self && <SelfTable self={net.self} fail={fail} />}
+
+      <section className="netsec">
+      <div className="sechead">
+        <h3>Otros equipos</h3>
+        {net.code && left > 0 ? (
+          <span className="paircode" aria-live="polite"
+            data-tip={`Escríbelo en el otro equipo. Caduca en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}>
+            Código <b>{net.code.code}</b>
+          </span>
+        ) : (
+          <button className="ib" disabled={busy} onClick={() => run(api.networkCode)} aria-label="Mostrar código para emparejar"
+            data-tip="Mostrar código para emparejar: otro equipo lo escribe para emparejarse con este (vale 5 minutos y una vez)" data-tip-end="">
+            <Icon name="net" size={14} />
+          </button>
+        )}
+        <form className="netadd inline" onSubmit={e => { e.preventDefault(); const a = address.trim(); if (a) run(() => api.networkProbe(a), () => setAddress('')); }}>
+          <input className="txtin" value={address} onChange={e => setAddress(e.target.value)} disabled={busy}
+            autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} placeholder="IP del otro equipo" aria-label="IP del otro equipo" />
+          <button type="submit" className="ib" disabled={!address.trim() || busy} aria-label="Buscar por IP"
+            data-tip="Buscar por IP: si el otro equipo no sale solo (hay redes que no dejan anunciarse)" data-tip-end="">
+            <Icon name="search" size={14} />
+          </button>
+        </form>
+      </div>
       <table className="devtable">
         <colgroup><col /><col className="c-action" /></colgroup>
         <thead><tr><th>Equipo</th><th /></tr></thead>
         <tbody>
-          {net.self && <SelfRow self={net.self} fail={fail} />}
           {net.peers.map(p => (
             <tr key={p.id} className={`static${p.online ? '' : ' off'}`} title={`${p.address}:${p.port}`}>
               <td>
                 <div className="devname">
                   <Icon name="net" size={20} />
                   <div>
-                    <b><span className={`netdot ${p.online ? 'ok' : p.checkedUtc ? 'bad' : 'mute'}`} aria-hidden="true">● </span>{p.name}</b>
+                    <b><span className={`netdot ${p.online ? 'ok' : p.checkedUtc ? 'bad' : 'mute'}`} role="img"
+                      aria-label={p.online ? 'Emparejado' : p.checkedUtc ? 'No responde' : 'Conectando'}
+                      data-tip={p.online ? 'Emparejado y conectado' : p.checkedUtc ? (p.error ?? 'No responde') : 'Conectando…'}>● </span>{p.name}</b>
                     <small>
-                      {p.address} · {p.online ? `Emparejado · ${p.devices} ${p.devices === 1 ? 'disco' : 'discos'}` : p.checkedUtc ? (p.error ?? 'No responde') : 'Conectando…'}
+                      {p.address} · {p.online ? `${p.devices} ${p.devices === 1 ? 'disco' : 'discos'}` : p.checkedUtc ? (p.error ?? 'No responde') : 'Conectando…'}
                     </small>
                     {p.incoming.map(i => (
                       <small key={i.device} className={i.active ? 'acc' : ''} aria-live="polite">
@@ -242,8 +252,8 @@ function NetworkPeers({ devices, fail }: { devices: Device[]; fail: (e: unknown)
                 </div>
               </td>
               <td className="r">
-                <button className="chip" disabled={busy} aria-label={`Quitar ${p.name}`} data-tip="Deja de estar emparejado (en los dos equipos)." data-tip-end=""
-                  onClick={() => run(() => api.networkUnpair(p.id))}><Icon name="x" size={12} />Quitar</button>
+                <button className="ib" disabled={busy} aria-label={`Quitar ${p.name}`} data-tip="Quitar: deja de estar emparejado (en los dos equipos)" data-tip-end=""
+                  onClick={() => run(() => api.networkUnpair(p.id))}><Icon name="x" size={13} /></button>
               </td>
             </tr>
           ))}
@@ -254,19 +264,20 @@ function NetworkPeers({ devices, fail }: { devices: Device[]; fail: (e: unknown)
                   <Icon name="net" size={20} />
                   <div>
                     <b>{f.name}</b>
-                    <small>{f.address} · {f.manual ? 'Añadido por IP' : 'En la red'} · sin emparejar</small>
+                    <small>{f.address} · sin emparejar</small>
                   </div>
                 </div>
               </td>
               <td className="r">
-                <button className="chip" disabled={busy} onClick={() => { setPairing({ address: f.address, port: f.port, name: f.name }); setCode(''); }}>
-                  <Icon name="net" size={12} />Emparejar…
+                <button className="ib" disabled={busy} aria-label={`Emparejar con ${f.name}`} data-tip="Emparejar con el código que enseña ese equipo" data-tip-end=""
+                  onClick={() => { setPairing({ address: f.address, port: f.port, name: f.name }); setCode(''); }}>
+                  <Icon name="net" size={13} />
                 </button>
               </td>
             </tr>
           ))}
           {net.peers.length === 0 && net.found.length === 0 && (
-            <tr className="static"><td colSpan={2}><span className="mute">Aún no se ve ningún equipo. Abre la app en el otro equipo, o búscalo por su IP.</span></td></tr>
+            <tr className="static"><td colSpan={2}><span className="mute">Ningún equipo a la vista. Abre la app en el otro, o búscalo por su IP.</span></td></tr>
           )}
         </tbody>
       </table>
@@ -281,26 +292,7 @@ function NetworkPeers({ devices, fail }: { devices: Device[]; fail: (e: unknown)
         </form>
       )}
 
-      <div className="netadd">
-        {net.code && left > 0 ? (
-          <span className="paircode" aria-live="polite">
-            Código: <b>{net.code.code}</b> <span className="mute">· escríbelo en el otro equipo · caduca en {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>
-          </span>
-        ) : (
-          <button className="chip" disabled={busy} onClick={() => run(api.networkCode)}
-            data-tip="Enseña un código de 8 letras para que otro equipo se empareje con este. Vale 5 minutos y una sola vez.">
-            <Icon name="net" size={14} />Mostrar código para emparejar
-          </button>
-        )}
-        <form className="netadd inline" onSubmit={e => { e.preventDefault(); const a = address.trim(); if (a) run(() => api.networkProbe(a), () => setAddress('')); }}>
-          <input className="txtin" value={address} onChange={e => setAddress(e.target.value)} disabled={busy}
-            autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} placeholder="192.168.1.20" aria-label="IP del otro equipo" />
-          <button type="submit" className="chip" disabled={!address.trim() || busy}
-            data-tip="Si el otro equipo no sale solo (hay redes que no dejan anunciarse), búscalo por su IP.">
-            <Icon name="search" size={14} />Buscar por IP
-          </button>
-        </form>
-      </div>
+      </section>
 
       {net.peers.map(p => {
         const disks = devices.filter(d => peerOf(d) === p.id.replaceAll('-', ''));
@@ -310,8 +302,8 @@ function NetworkPeers({ devices, fail }: { devices: Device[]; fail: (e: unknown)
         const deletable = disks.filter(canDelete).length;
         const allDelete = deletable === disks.length;
         return (
-          <section key={p.id}>
-            <h2 className="sp">Discos de {p.name}</h2>
+          <section key={p.id} className="netsec">
+            <div className="sechead"><h3>Discos de {p.name}</h3></div>
             <table className="devtable">
               <colgroup><col /><col className="c-space" /><col className="c-check" /><col className="c-check" /></colgroup>
               <thead>

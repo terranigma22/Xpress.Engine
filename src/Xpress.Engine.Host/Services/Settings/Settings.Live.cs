@@ -1,11 +1,11 @@
 namespace Xpress.Engine.Host.Services;
 
-// La página en vivo para los clientes (ver Live/LiveServer.cs). Apagada por defecto, y sin nombres
-// de ficheros salvo que el usuario lo pida: solo el nombre del dispositivo y cómo va.
+// La página en vivo para los clientes (ver Live/LiveServer.cs). Apagada por defecto; enseña el
+// nombre del fichero que se copia (sin carpetas), salvo que el cliente lo apague por la API.
 public sealed partial class Settings
 {
     public bool LiveEnabled { get; set; }
-    public bool LiveShowFiles { get; set; }
+    public bool LiveShowFiles { get; set; } = true;
 
     /// <summary>Lo que hay ahora (copia: se puede leer desde otro hilo).</summary>
     public (bool Enabled, bool ShowFiles) Live()

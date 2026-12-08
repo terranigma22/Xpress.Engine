@@ -6,6 +6,9 @@ public sealed record AddTargetRequest(string Root);
 /// <summary>Cambiar el tipo de un dispositivo (null: el detectado).</summary>
 public sealed record DeviceKindRequest(string Id, string? Kind);
 
+/// <summary>Alias de un dispositivo (Pepe, Ana…); null o vacío lo quita.</summary>
+public sealed record DeviceAliasRequest(string Id, string? Alias);
+
 /// <summary>Mostrar u ocultar dispositivos.</summary>
 public sealed record DeviceVisibleRequest(string[]? Ids, bool Visible);
 
