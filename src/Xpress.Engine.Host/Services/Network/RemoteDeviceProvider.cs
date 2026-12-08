@@ -40,11 +40,16 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
     /// <summary>Ese disco tal como salió en la última lista de su equipo, o null si ya no sale.</summary>
     internal RemoteDevice? Listed(string root)
     {
+        var now = DateTime.UtcNow;
         lock (_sync)
             foreach (var probe in _probes.Values)
-                if (probe.Error is null && probe.Raw.TryGetValue(root, out var d)) return d;
+                // Una respuesta que tarda por la wifi no es un equipo que se fue: se da margen.
+                if ((probe.Error is null || now - probe.OkUtc < Grace) && probe.Raw.TryGetValue(root, out var d)) return d;
         return null;
     }
+
+    /// <summary>Cuánto se sigue dando por presente un disco cuyo equipo dejó de responder.</summary>
+    private TimeSpan Grace => options.RefreshInterval * 3;
 
     /// <summary>El último nombre que tuvo ese disco de otro equipo («Datos (D:) · ALEX-PC»), aunque ya no esté.</summary>
     public string? LabelOf(string root)
@@ -116,8 +121,12 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
         }
         lock (_sync)
         {
+            if (error is null)
+            {
+                probe.Raw = raw;
+                probe.OkUtc = DateTime.UtcNow;
+            }
             probe.Devices = devices;
-            probe.Raw = raw;
             foreach (var d in devices) _labels[d.Root] = d.Label ?? d.Root;
             probe.Error = error;
             probe.CheckedUtc = DateTime.UtcNow;
@@ -156,5 +165,6 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
         public string? Error;
         public List<DeviceInfo> Devices = [];
         public Dictionary<string, RemoteDevice> Raw = new(StringComparer.OrdinalIgnoreCase);
+        public DateTime OkUtc;
     }
 }
