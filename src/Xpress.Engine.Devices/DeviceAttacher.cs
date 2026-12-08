@@ -132,7 +132,7 @@ public sealed class DeviceAttacher<TDevice>(ICopyEngine engine, IAttachPolicy<TD
 
 /// <summary>
 /// La política más simple, para apps que no tienen la suya: engancha todo lo que no es el disco del
-/// sistema; memorias y teléfonos leen aislados, los discos comparten lector. Por tipo, nunca por tamaño.
+/// sistema ni lo que no es una carpeta (un teléfono por MTP, hasta que haya driver); memorias y teléfonos leen aislados, los discos comparten lector. Por tipo, nunca por tamaño.
 /// </summary>
 public sealed class DefaultAttachPolicy(ICopyEngine engine, IDeviceProvider provider) : IAttachPolicy<DeviceInfo>
 {
@@ -140,7 +140,7 @@ public sealed class DefaultAttachPolicy(ICopyEngine engine, IDeviceProvider prov
 
     public string RootOf(DeviceInfo device) => device.Root;
 
-    public bool ShouldAttach(DeviceInfo device) => !device.IsSystem;
+    public bool ShouldAttach(DeviceInfo device) => !device.IsSystem && DevicePaths.IsFolder(device.Root);
 
     public Target Attach(DeviceInfo device)
     {

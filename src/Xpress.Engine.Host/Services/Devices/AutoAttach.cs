@@ -57,7 +57,9 @@ public sealed class AutoAttach
 
         public string RootOf(Device device) => device.Root;
 
-        public bool ShouldAttach(Device device) => device.Visible && (options.AttachRule?.Invoke(device) ?? true);
+        // Un teléfono por MTP sale en la lista, pero aún no tiene driver para ser destino.
+        public bool ShouldAttach(Device device) =>
+            device.Visible && DevicePaths.IsFolder(device.Root) && (options.AttachRule?.Invoke(device) ?? true);
 
         public Target Attach(Device device) => Activate(engine, settings, device, options);
     }

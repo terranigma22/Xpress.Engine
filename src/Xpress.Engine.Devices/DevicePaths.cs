@@ -5,6 +5,12 @@ namespace Xpress.Engine.Devices;
 /// <summary>Qué ruta está dentro de qué dispositivo o destino.</summary>
 public static class DevicePaths
 {
+    /// <summary>
+    /// ¿Es una carpeta del sistema de ficheros? Un teléfono por MTP tiene raíz <c>mtp://…</c>: sale
+    /// en la lista, pero no se puede usar como destino hasta que haya un driver para él.
+    /// </summary>
+    public static bool IsFolder(string root) => !root.Contains("://", StringComparison.Ordinal);
+
     /// <summary>¿<paramref name="path"/> es <paramref name="root"/> o está dentro?</summary>
     public static bool IsUnder(string path, string root)
     {

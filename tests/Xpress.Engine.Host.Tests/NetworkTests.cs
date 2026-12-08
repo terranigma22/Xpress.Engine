@@ -1,0 +1,260 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Xpress.Engine.Copy;
+using Xpress.Engine.Devices;
+using Xpress.Engine.Host.Endpoints;
+using Xpress.Engine.Host.Hosting;
+using Xpress.Engine.Host.Services.Network;
+
+namespace Xpress.Engine.Host.Tests;
+
+/// <summary>
+/// Dos apps de verdad en el mismo equipo, cada una con su puerto local, su puerto TLS para equipos y
+/// sus datos en una carpeta temporal: se emparejan y se ven los discos (falsos) por la red.
+/// </summary>
+[Collection("host")]
+public sealed class NetworkTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Paired_apps_see_each_others_devices()
+    {
+        await using var a = await Node.Start("PC-A", "DATOS");
+        await using var b = await Node.Start("MAC-B", "FOTOS");
+
+        var code = await a.Code();
+        var pair = await b.Http.PostAsJsonAsync("/api/network/pair", new { address = "127.0.0.1", port = a.AgentPort, code }, Ct);
+        Assert.Equal(HttpStatusCode.OK, pair.StatusCode);
+
+        Assert.Equal("PC-A", Assert.Single((await b.Status()).Peers).Name);
+        Assert.Equal("MAC-B", Assert.Single((await a.Status()).Peers).Name);
+        Assert.Null((await a.Status()).Code);   // el código se gastó
+
+        // Cada uno ve el disco del otro, con el nombre del equipo; nunca los que el otro ve de terceros.
+        var fromA = await b.WaitForDevice("DATOS · PC-A");
+        Assert.Equal("external", fromA.GetProperty("kind").GetString());
+        Assert.False(fromA.TryGetProperty("targetId", out _));   // solo se ve: no es destino
+        await a.WaitForDevice("FOTOS · MAC-B");
+        var names = (await a.Devices()).Select(d => d.GetProperty("name").GetString()).ToList();
+        Assert.DoesNotContain(names, n => n!.Contains("PC-A", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_wrong_code_is_refused_and_five_failures_burn_the_code()
+    {
+        await using var a = await Node.Start("PC-A", "DATOS");
+        await using var b = await Node.Start("MAC-B", "FOTOS");
+        var code = await a.Code();
+
+        for (var i = 0; i < PairingCode.MaxAttempts; i++)
+        {
+            var wrong = await b.Http.PostAsJsonAsync("/api/network/pair", new { address = "127.0.0.1", port = a.AgentPort, code = "ZZZZ-ZZZZ" }, Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+        }
+        var right = await b.Http.PostAsJsonAsync("/api/network/pair", new { address = "127.0.0.1", port = a.AgentPort, code }, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, right.StatusCode);
+        Assert.Empty((await a.Status()).Peers);
+        Assert.Empty((await b.Status()).Peers);
+    }
+
+    [Fact]
+    public async Task An_expired_code_is_refused()
+    {
+        await using var a = await Node.Start("PC-A", "DATOS", codeLifetime: TimeSpan.FromMilliseconds(200));
+        await using var b = await Node.Start("MAC-B", "FOTOS");
+        var code = await a.Code();
+        await Task.Delay(400, Ct);
+
+        var pair = await b.Http.PostAsJsonAsync("/api/network/pair", new { address = "127.0.0.1", port = a.AgentPort, code }, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, pair.StatusCode);
+        Assert.Empty((await b.Status()).Peers);
+    }
+
+    [Fact]
+    public async Task A_changed_certificate_is_not_trusted()
+    {
+        await using var a = await Node.Start("PC-A", "DATOS");
+        await using var b = await Node.Start("MAC-B", "FOTOS");
+        await b.Pair(a);
+        await b.WaitForDevice("DATOS · PC-A");
+
+        // Como si PC-A fuera otro equipo con su IP: la huella guardada ya no coincide.
+        var store = b.Services.GetRequiredService<PeerStore>();
+        var peer = Assert.Single(store.All);
+        store.Save(peer with { CertificateHash = new string('0', 64) });
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        NetworkPeer state;
+        do
+        {
+            _ = await b.Devices();
+            state = Assert.Single((await b.Status()).Peers);
+            if (state.Error is not null) break;
+            await Task.Delay(50, Ct);
+        } while (DateTime.UtcNow < deadline);
+
+        Assert.False(state.Online);
+        Assert.Contains("certificado", state.Error);
+        Assert.DoesNotContain(await b.Devices(), d => d.GetProperty("name").GetString() == "DATOS · PC-A");
+    }
+
+    [Fact]
+    public async Task Unpairing_removes_it_on_both_sides()
+    {
+        await using var a = await Node.Start("PC-A", "DATOS");
+        await using var b = await Node.Start("MAC-B", "FOTOS");
+        await b.Pair(a);
+        var id = Assert.Single((await b.Status()).Peers).Id;
+
+        var removed = await b.Http.DeleteAsync($"/api/network/peers/{id}", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        Assert.Empty((await b.Status()).Peers);
+        Assert.Empty((await a.Status()).Peers);
+    }
+
+    [Fact]
+    public async Task The_network_port_only_serves_agent_and_the_local_port_never_does()
+    {
+        await using var a = await Node.Start("PC-A", "DATOS");
+        using var tls = new HttpClient(new SocketsHttpHandler
+        {
+            SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => true },
+        });
+
+        var api = await tls.GetAsync($"https://127.0.0.1:{a.AgentPort}/api/health", Ct);
+        var devices = await tls.GetAsync($"https://127.0.0.1:{a.AgentPort}/agent/devices", Ct);
+        var hello = await tls.GetAsync($"https://127.0.0.1:{a.AgentPort}/agent/hello", Ct);
+        var localAgent = await a.Http.GetAsync("/agent/hello", Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, api.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, devices.StatusCode);   // sin emparejar no se ve nada
+        Assert.Equal(HttpStatusCode.OK, hello.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, localAgent.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_device_list_never_waits_for_a_peer_that_hangs()
+    {
+        await using var b = await Node.Start("MAC-B", "FOTOS");
+        // Acepta la conexión y nunca contesta (ni el saludo TLS).
+        using var hung = new TcpListener(IPAddress.Loopback, 0);
+        hung.Start();
+        var port = ((IPEndPoint)hung.LocalEndpoint).Port;
+        b.Services.GetRequiredService<PeerStore>().Save(new Peer(Guid.NewGuid(), "COLGADO", "127.0.0.1", port, new string('A', 64), "t", "h"));
+
+        var watch = Stopwatch.StartNew();
+        for (var i = 0; i < 5; i++) _ = await b.Devices();
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"La lista tardó {watch.Elapsed}");
+    }
+
+    /// <summary>Una app con red, en puertos libres.</summary>
+    private sealed class Node : IAsyncDisposable
+    {
+        private readonly string _dir;
+        private readonly WebApplication _app;
+
+        private Node(string dir, WebApplication app, int agentPort)
+        {
+            _dir = dir;
+            _app = app;
+            AgentPort = agentPort;
+            Http = new HttpClient { BaseAddress = new Uri(app.Urls.First(u => u.StartsWith("http://", StringComparison.Ordinal))) };
+        }
+
+        public HttpClient Http { get; }
+        public int AgentPort { get; }
+        public IServiceProvider Services => _app.Services;
+
+        public static async Task<Node> Start(string name, string device, TimeSpan? codeLifetime = null)
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "xnet-tests", Guid.NewGuid().ToString("N"));
+            var root = Directory.CreateDirectory(Path.Combine(dir, device)).FullName;
+            Environment.SetEnvironmentVariable("XPRESS_ENGINE_SETTINGS", Path.Combine(dir, "settings.json"));
+            var devices = new FakeProvider();
+            devices.Add(new DeviceInfo(device, root, device, DeviceKind.External, DeviceBus.Usb, false, false, "APFS",
+                100L << 30, 50L << 30, null, DeviceIdentity.Empty));
+            var network = new XpressNetworkOptions
+            {
+                AgentPort = 0,
+                DiscoveryPort = null,
+                DataDir = Path.Combine(dir, "network"),
+                Name = name,
+                CodeLifetime = codeLifetime ?? TimeSpan.FromMinutes(5),
+                RefreshInterval = TimeSpan.FromMilliseconds(200),
+                RequestTimeout = TimeSpan.FromSeconds(2),
+            };
+
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.ConfigureKestrel(k =>
+            {
+                k.Listen(IPAddress.Loopback, 0);
+                k.ListenForPeers(network);
+            });
+            builder.Logging.SetMinimumLevel(LogLevel.Warning);
+            builder.Services.AddXpressEngine(o =>
+            {
+                o.Devices = devices;
+                o.Network = network;
+            });
+            var app = builder.Build();
+            await app.StartEngineAsync();
+            app.MapXpressEngine();
+            app.StopEngineOnShutdown();
+            await app.StartAsync();
+            var https = app.Urls.First(u => u.StartsWith("https://", StringComparison.Ordinal));
+            return new Node(dir, app, new Uri(https.Replace("[::]", "localhost", StringComparison.Ordinal).Replace("0.0.0.0", "localhost", StringComparison.Ordinal)).Port);
+        }
+
+        public async Task<string> Code()
+        {
+            var response = await Http.PostAsync("/api/network/code", null, Ct);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<NetworkStatus>(Ct))!.Code!.Code;
+        }
+
+        public async Task Pair(Node other)
+        {
+            var code = await other.Code();
+            var response = await Http.PostAsJsonAsync("/api/network/pair", new { address = "127.0.0.1", port = other.AgentPort, code }, Ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        public async Task<NetworkStatus> Status() => (await Http.GetFromJsonAsync<NetworkStatus>("/api/network", Ct))!;
+
+        public async Task<List<JsonElement>> Devices() => (await Http.GetFromJsonAsync<List<JsonElement>>("/api/devices", Ct))!;
+
+        public async Task<JsonElement> WaitForDevice(string name)
+        {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < deadline)
+            {
+                var found = (await Devices()).FirstOrDefault(d => d.GetProperty("name").GetString() == name);
+                if (found.ValueKind != JsonValueKind.Undefined) return found;
+                await Task.Delay(50, Ct);
+            }
+            throw new Xunit.Sdk.XunitException($"No apareció «{name}»");
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Http.Dispose();
+            await _app.StopAsync();
+            await _app.DisposeAsync();
+            Environment.SetEnvironmentVariable("XPRESS_ENGINE_SETTINGS", null);
+            try { Directory.Delete(_dir, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* temporal: el SO la limpiará */ }
+        }
+    }
+}

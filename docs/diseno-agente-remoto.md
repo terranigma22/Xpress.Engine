@@ -333,6 +333,27 @@ CLAUDE.md deja para más adelante.
 | **R4** | Explorador remoto (listar, renombrar, borrar), mover con destino remoto, `Verify.Hash` | Sí | Tests de cada operación y del mover con un destino remoto desconectado |
 | **R5** | El PC remoto como **origen** (`ISourceReader` remoto, un lector por volumen remoto con clave `agent:<id>/<volumen>`), QUIC si las medidas lo justifican, `Resume.Checkpoint` remoto | Sí | Por definir al llegar |
 
+### R1: lo hecho (8-12-2026)
+
+En `src/Xpress.Engine.Host/Services/Network` y `Endpoints/NetworkEndpoints.cs`; el servidor lo
+activa solo (`--agent-port 5200`, `--no-network` para apagarlo; si el puerto está ocupado arranca sin red).
+
+- Puerto TLS 5200 con certificado ECDSA propio, fijado por huella. Por ese puerto solo se sirve
+  `/agent/…`, y `/agent/…` nunca se sirve por el puerto local.
+- Código de 8 caracteres, 5 min, un solo uso, se quema a los 5 fallos. Nunca viaja: se manda
+  `HMAC(código, huella vista | id)`, así que un intermediario con otro certificado no puede usarlo.
+- Emparejar es mutuo: cada lado recibe un token para llamar al otro. Quitar lo quita en los dos.
+- Los discos del otro equipo salen en Dispositivos («DATOS (D:) · PC-SALA»), solo para verlos
+  (raíz `agent://…`, no se enganchan como destino). La lista nunca espera a un equipo que no responde.
+- Pantalla «Equipos en la red» en Ajustes: código, equipos vistos, emparejar, buscar por IP, quitar.
+- 7 tests del Host con dos servidores en el mismo equipo.
+
+Diferencias con lo diseñado, a revisar:
+- **Descubrimiento por difusión UDP (puerto 5201)** en lugar de mDNS: sin dependencias y suficiente
+  en una red doméstica. mDNS queda pendiente. Si la red no deja difundir, se añade por IP.
+- **Tokens en `network/peers.json`** de la carpeta de datos, no en DPAPI, Keychain o libsecret (pendiente).
+- Copiar por SMB a un disco remoto con recurso registrado: pendiente (R2/R3).
+
 ## 7. Riesgos
 
 ### Firewall y red

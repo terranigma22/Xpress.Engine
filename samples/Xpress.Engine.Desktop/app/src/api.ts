@@ -146,6 +146,18 @@ export interface NetworkShare {
   error?: string | null;
 }
 
+/** La app en otros equipos de la red. */
+export interface NetworkStatus {
+  enabled: boolean;
+  self?: { id: string; name: string; port: number; addresses: string[] } | null;
+  /** Código para emparejar mientras vale (dura 5 minutos). */
+  code?: { code: string; expires: string } | null;
+  /** Equipos con la app vistos en la red (o añadidos por IP) y aún sin emparejar. */
+  found: { id: string; name: string; address: string; port: number; manual: boolean }[];
+  /** Equipos emparejados: sus discos salen en Dispositivos. */
+  peers: { id: string; name: string; address: string; port: number; online: boolean; error?: string | null; devices: number; checkedUtc?: string | null }[];
+}
+
 export interface DeviceIndexView {
   depth: IndexDepthMode;
   folders: number;
@@ -405,6 +417,17 @@ export const api = {
     call<NetworkShare[]>('/network-shares', { method: 'POST', body: JSON.stringify({ path }) }),
   removeNetworkShare: (path: string) =>
     call<NetworkShare[]>(`/network-shares?path=${encodeURIComponent(path)}`, { method: 'DELETE' }),
+  /** La red: este equipo, los que se ven y los emparejados. */
+  network: () => call<NetworkStatus>('/network'),
+  /** Crea un código para que otro equipo se empareje con este. */
+  networkCode: () => call<NetworkStatus>('/network/code', { method: 'POST' }),
+  /** Busca la app en esa IP y la añade a la lista. */
+  networkProbe: (address: string) =>
+    call<NetworkStatus>('/network/probe', { method: 'POST', body: JSON.stringify({ address }) }),
+  /** Empareja con el equipo de esa IP usando el código que enseña su pantalla. */
+  networkPair: (address: string, port: number, code: string) =>
+    call<NetworkStatus>('/network/pair', { method: 'POST', body: JSON.stringify({ address, port, code }) }),
+  networkUnpair: (id: string) => call<NetworkStatus>(`/network/peers/${id}`, { method: 'DELETE' }),
   snapshot: () => call<Snapshot>('/snapshot'),
   events: (after: number) => call<FeedItem[]>(`/events?after=${after}`),
   /** Guarda en Descargas un .zip con el resumen, el registro, el historial, los ajustes y las sesiones, y lo muestra en el Finder. */
