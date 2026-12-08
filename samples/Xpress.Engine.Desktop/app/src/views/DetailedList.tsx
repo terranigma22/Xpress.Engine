@@ -4,6 +4,7 @@ import { NowFile, RamRing } from '../FileRing';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
 import { RemoteTag } from './RemoteTag';
+import { NoRoomCount } from './NoRoomCount';
 import { revealTip } from '../platform';
 import { deliveredTip, ramTip, shownFree, spaceTip, deviceDescription, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownBytes, shownFiles, stateColor, type ViewProps } from '../model';
 
@@ -39,6 +40,7 @@ export function DetailedList(p: ViewProps) {
                   <span data-tip={deliveredTip(t)}>{files.done}/{files.total}</span>
                   <span data-tip={speedTip(t)}>{formatClock(t.elapsedSeconds)}</span>
                 </>}
+                <NoRoomCount t={t} />
                 {/* Sin trabajo aún: qué es el dispositivo, en vez de una línea vacía. */}
                 {!worked && !dropping && !nowText(t) && <span className="now">{t.device ? deviceDescription(t.device) : 'Listo para copiar'}</span>}
                 {!(t.state === 'copy' && t.current && !dropping) && (worked || dropping || nowText(t)) &&

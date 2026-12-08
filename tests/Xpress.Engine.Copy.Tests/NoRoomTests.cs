@@ -88,6 +88,28 @@ public sealed class NoRoomTests
     }
 
     [Fact]
+    public async Task No_room_enters_by_itself_when_free_space_grows_without_any_notice()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        // Entra A (100); B (500) y C (200) se quedan en «No caben».
+        var show = MakeShow(src, 100_000, 500_000, 200_000);
+        var driver = new SpaceDriver(dst.Path, 450_000);
+        await using var engine = CopyEngine.Create();
+        engine.Timings.FreeSpaceInterval = TimeSpan.FromMilliseconds(50);
+        var target = engine.AddTarget(driver);
+        Assert.Equal(new JobResult(1, 0, 0, 0, NoRoom: 2), await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct));
+
+        // Sitio nuevo sin aviso: borrado desde fuera sin que el explorador lo vea, o un disco que
+        // suelta tarde lo borrado. El libre que se mide de fondo lo nota y lo de «No caben» entra solo.
+        driver.Capacity = 2_000_000;
+        await WaitUntilAsync(() => target.GetNoRoom().Count == 0
+            && File.Exists(Path.Combine(dst.Path, Rel(1))) && File.Exists(Path.Combine(dst.Path, Rel(2))), "«No caben» entra solo");
+        await WaitUntilAsync(() => target.GetWork().All(w => w.State == WorkState.Done), "copiados");
+        Assertions.NoPartials(dst.Path);
+    }
+
+    [Fact]
     public async Task What_does_not_fit_goes_to_no_room_cutting_in_order_and_is_no_failure()
     {
         using var src = new TempDir("src");

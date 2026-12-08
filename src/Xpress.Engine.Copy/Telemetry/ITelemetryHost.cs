@@ -14,4 +14,7 @@ internal interface ITelemetryHost
 
     /// <summary>El dispositivo no responde: se da por desconectado. Bajo el candado.</summary>
     void MarkDisconnected(Target target);
+
+    /// <summary>Se acaba de medir el libre de un destino (de fondo, fuera del candado).</summary>
+    void FreeSampled(Target target, long free);
 }

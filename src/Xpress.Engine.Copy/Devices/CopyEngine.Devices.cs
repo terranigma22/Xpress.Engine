@@ -163,6 +163,19 @@ public sealed partial class CopyEngine
     IReadOnlyCollection<Target> ITelemetryHost.RegisteredTargets => _state.Targets;
     IReadOnlyCollection<ReaderStats> ITelemetryHost.ReaderStats => _readers.AllStats;
     void ITelemetryHost.MarkDisconnected(Target target) => MarkDisconnected(target);
+
+    /// <summary>
+    /// El libre medido de fondo deja entrar lo primero de «No caben»: se re-encola solo. Cubre lo que
+    /// no avisa (un borrado desde fuera que el explorador no vio, o un disco que suelta tarde lo borrado).
+    /// </summary>
+    void ITelemetryHost.FreeSampled(Target target, long free)
+    {
+        bool fits;
+        lock (Sync)
+            fits = target.Config.AutoRequeueNoRoom && target.IsConnected && !target.Work.NoRoomChecking
+                && target.Work.NoRoom.First is { } head && RemainingBytes(target) + head.File.Length <= free;
+        if (fits) RoomMayHaveFreed(target);
+    }
     IReadOnlyCollection<Target> IReconnectHost.RegisteredTargets => _state.Targets;
     void IReconnectHost.MarkDisconnected(Target target) => MarkDisconnected(target);
     void IReconnectHost.Reattach(Target target, ITargetDriver driver, string how) => Reattach(target, driver, how);
