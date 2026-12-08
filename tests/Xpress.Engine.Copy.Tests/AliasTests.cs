@@ -1,6 +1,6 @@
 namespace Xpress.Engine.Copy.Tests;
 
-/// <summary>El alias opcional de un destino: va en la foto y en el diario; vacío es sin alias.</summary>
+/// <summary>El alias opcional de un destino: va en la foto y en el diario; vacío es sin alias; siempre en mayúsculas.</summary>
 public sealed class AliasTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
@@ -15,9 +15,9 @@ public sealed class AliasTests
         Assert.Null(target.Alias);
         Assert.Null(engine.GetSnapshot().Targets.Single().Alias);
 
-        target.Alias = "  Ana ";
-        Assert.Equal("Ana", target.Alias);
-        Assert.Equal("Ana", engine.GetSnapshot().Targets.Single().Alias);
+        target.Alias = "  Ana ñandú ";
+        Assert.Equal("ANA ÑANDÚ", target.Alias);
+        Assert.Equal("ANA ÑANDÚ", engine.GetSnapshot().Targets.Single().Alias);
 
         target.Alias = "   ";
         Assert.Null(target.Alias);
@@ -33,17 +33,17 @@ public sealed class AliasTests
         await using (var engine = CopyEngine.Create())
         {
             var target = engine.AddTarget(dst.Path);
-            target.Alias = "Pepe";
+            target.Alias = "pepe";
             target.Pause();
             engine.Copy([Path.Combine(src.Path, "Show")], [target]);
             var deadline = DateTime.UtcNow + Timeout;
             while (target.WorkCount == 0 && DateTime.UtcNow < deadline) await Task.Delay(10, Ct);
             saved = engine.GetJournal()!;
         }
-        Assert.Equal("Pepe", saved.Targets.Single().Alias);
+        Assert.Equal("PEPE", saved.Targets.Single().Alias);
 
         await using var again = CopyEngine.Create();
         again.Restore(saved);
-        Assert.Equal("Pepe", again.Targets.Single().Alias);
+        Assert.Equal("PEPE", again.Targets.Single().Alias);
     }
 }

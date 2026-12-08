@@ -29,8 +29,8 @@ export function AliasDialog({ device, onDone, fail }: {
         <b>Alias de {device.name}</b>
         <p>Se muestra en lugar del nombre del disco, en Destinos y en la página en vivo.</p>
         <input autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} className="txtin" autoFocus
-          value={alias} maxLength={40} placeholder="Por ejemplo, Ana" aria-label="Alias"
-          onChange={e => setAlias(e.target.value)}
+          value={alias} maxLength={40} placeholder="Por ejemplo, ANA" aria-label="Alias"
+          onChange={e => setAlias(e.target.value.toLocaleUpperCase('es'))}
           onKeyDown={e => { if (e.key === 'Enter' && !busy) save(alias); }} />
         <div className="dbtns">
           {device.alias && <button className="dbtn" disabled={busy} onClick={() => save(null)}>Quitar alias</button>}

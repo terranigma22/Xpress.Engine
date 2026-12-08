@@ -99,16 +99,20 @@ public sealed class Target
 
     /// <summary>
     /// Alias opcional del destino (Pepe, Ana…) que el cliente enseña en lugar del nombre del dispositivo.
-    /// Null o vacío: sin alias. Se puede cambiar en marcha, va en la foto y en el diario, y no cuenta
+    /// Se guarda en mayúsculas («ana» es ANA). Null o vacío: sin alias. Se puede cambiar en marcha, va en la foto y en el diario, y no cuenta
     /// para reconocer el dispositivo.
     /// </summary>
     public string? Alias
     {
         get => _alias;
-        set => _alias = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        set => _alias = NormalizeAlias(value);
     }
 
     private volatile string? _alias;
+
+    /// <summary>Cómo queda un alias: sin espacios a los lados y en mayúsculas; vacío es null.</summary>
+    public static string? NormalizeAlias(string? alias) =>
+        string.IsNullOrWhiteSpace(alias) ? null : alias.Trim().ToUpperInvariant();
 
     /// <summary>Id único de la sesión de este destino. Es el que se escribe en la marca del dispositivo.</summary>
     public Guid SessionId { get; }

@@ -42,7 +42,7 @@ public static class DevicesEndpoints
         {
             var device = devices.Scan().FirstOrDefault(d => d.Id == request.Id);
             if (device is null) return Results.BadRequest(new { error = Unavailable });
-            var alias = string.IsNullOrWhiteSpace(request.Alias) ? null : request.Alias.Trim();
+            var alias = Target.NormalizeAlias(request.Alias);
             if (alias is { Length: > 40 }) return Results.BadRequest(new { error = "El alias no puede pasar de 40 caracteres." });
             settings.SetAlias(device.Id, alias);
             foreach (var t in engine.Targets.Where(t => Path.GetFullPath(t.Root) == Path.GetFullPath(device.Root)))

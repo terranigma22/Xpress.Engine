@@ -111,7 +111,8 @@ public sealed partial class Settings
 
     public string? AliasFor(string id)
     {
-        lock (_sync) return Aliases.TryGetValue(id, out var alias) ? alias : null;
+        // En mayúsculas también los guardados antes de normalizar.
+        lock (_sync) return Aliases.TryGetValue(id, out var alias) ? Target.NormalizeAlias(alias) : null;
     }
 
     /// <summary>Pone el alias de un dispositivo; null o vacío lo quita.</summary>
@@ -119,7 +120,7 @@ public sealed partial class Settings
     {
         lock (_sync)
         {
-            if (string.IsNullOrWhiteSpace(alias)) Aliases.Remove(id); else Aliases[id] = alias.Trim();
+            if (Target.NormalizeAlias(alias) is { } normalized) Aliases[id] = normalized; else Aliases.Remove(id);
             Save();
         }
     }
