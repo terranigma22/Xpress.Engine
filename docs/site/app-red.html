@@ -40,10 +40,11 @@
 <h2>Escritura sin búfer</h2>
 <p>Por defecto la app escribe en la red sin búfer, como en los discos internos (se cambia en <a href="app-ajustes.html#es-escritura">Configuración</a>). Algunos NAS no lo admiten: entonces la app pasa ese destino a «con búfer», lo anota en el <a href="app-hoy.html#es-registro">Registro</a> y reintenta lo que falló. No hace falta hacer nada.</p>
 <h2>Pantalla para clientes</h2>
-<p>Una página web de solo lectura con cómo va la copia de cada dispositivo, para que tus clientes la miren desde el móvil mientras esperan: nombre del dispositivo, porcentaje, ficheros, lo copiado, velocidad, tiempo restante y estado (copiando, en pausa, terminado, con errores). Se actualiza sola cada segundo y medio.</p>
+<p>Una página web de solo lectura con cómo va la copia de cada dispositivo, para que tus clientes la miren desde el móvil mientras esperan: una tarjeta por dispositivo con su tipo, porcentaje, tiempo restante, ficheros, lo copiado, velocidad y estado (copiando, en cola, en pausa, desconectado, terminado, con errores), y los que no caben. Lo que se está copiando sale primero; los dispositivos conectados sin copia, abajo, solo con su nombre. Se actualiza sola cada segundo y medio.</p>
 <ol class="steps">
   <li><strong>Abre Red</strong> en la barra de la izquierda y baja a «Pantalla para clientes».</li>
   <li><strong>Enciende «Mostrar el estado en la red».</strong> Viene apagada de fábrica: hasta entonces el puerto no escucha.</li>
+  <li><strong>Pulsa <em>Abrir la página</em></strong> para verla tú en el navegador, tal como la verán tus clientes. Si estaba apagada, la enciende.</li>
   <li><strong>Pulsa <em>Copiar</em></strong> junto a la dirección (por ejemplo <code>http://192.168.1.20:5202/</code>) y compártela con tus clientes. Tienen que estar en la misma wifi que este equipo.</li>
 </ol>
 <ul>

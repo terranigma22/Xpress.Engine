@@ -460,6 +460,8 @@ export const api = {
   live: () => call<LiveStatus>('/live'),
   setLive: (change: { enabled?: boolean; showFiles?: boolean }) =>
     call<LiveStatus>('/live', { method: 'POST', body: JSON.stringify(change) }),
+  /** Abre la página en vivo en el navegador de este equipo (la enciende si está apagada). */
+  openLive: () => call<LiveStatus>('/live/open', { method: 'POST' }),
   /** Crea un código para que otro equipo se empareje con este. */
   networkCode: () => call<NetworkStatus>('/network/code', { method: 'POST' }),
   /** Busca la app en esa IP y la añade a la lista. */

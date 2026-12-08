@@ -248,6 +248,9 @@ button.chip:hover{border-color:var(--accent)}
 .devtable tr.self .devname > .ic{color:var(--accent)}
 .selfip{display:flex;align-items:center;gap:10px;margin:4px 0 2px}
 .liveurl{margin-top:10px}
+.livehead{display:flex;align-items:center;gap:12px}
+.livehead h2{flex:1}
+.livehead .dbtn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px}
 .liveurl small{display:block;font-size:11px;margin-top:4px}
 .selfip .ip{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.01em;user-select:text}
 .selfip.more .ip{font-size:14px;font-weight:500;color:var(--mute)}

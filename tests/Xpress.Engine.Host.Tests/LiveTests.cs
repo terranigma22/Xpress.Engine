@@ -80,7 +80,7 @@ public sealed class LiveTests(LiveHostFixture host) : IClassFixture<LiveHostFixt
             Assert.Equal(2, mine.GetProperty("filesTotal").GetInt32());
             Assert.Equal(500_000, mine.GetProperty("bytesDone").GetInt64());
             Assert.Equal(500_000, mine.GetProperty("bytesTotal").GetInt64());
-            foreach (var name in new[] { "speed", "filesFailed" })
+            foreach (var name in new[] { "speed", "filesFailed", "filesNoRoom" })
                 Assert.True(mine.TryGetProperty(name, out _), $"falta {name}");
 
             // Nada de rutas del equipo, ni carpetas ni ficheros del cliente, ni datos de la app.

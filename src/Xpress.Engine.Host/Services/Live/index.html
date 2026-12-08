@@ -7,153 +7,342 @@
 <meta name="robots" content="noindex">
 <title>Estado de la copia</title>
 <style>
+  /* Los colores de la app: el mismo azul, verde, ámbar y rojo, en claro y en oscuro. */
   :root {
-    --bg: #f4f5f7; --card: #fff; --text: #1b1e23; --mute: #6a717c; --line: #e3e6ea;
-    --bar: #e8ebef; --copy: #2f6fed; --done: #1f9d55; --warn: #c27c0e; --bad: #d03b3b; --off: #8a909a;
+    --bg: #f3f4f7; --card: #ffffff; --ink: #16191f; --mute: #646b78; --line: #e3e6eb; --track: #e9ecf1;
+    --accent: #2563eb; --ok: #15803d; --warn: #b45309; --bad: #c62828; --info: #0e7490; --idle: #8a909a;
+    --shadow: 0 1px 2px rgb(16 24 40 / .05), 0 4px 16px rgb(16 24 40 / .06);
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #121418; --card: #1c1f25; --text: #e9ecf1; --mute: #9aa1ad; --line: #2b3038;
-      --bar: #2b3038; --copy: #5b8ff9; --done: #3cc47c; --warn: #e6a23c; --bad: #f06363; --off: #7d838d; }
+    :root {
+      --bg: #0f1115; --card: #171a20; --ink: #e8eaef; --mute: #98a0ad; --line: #262a33; --track: #262a33;
+      --accent: #5b9bff; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --info: #22d3ee; --idle: #7d838d;
+      --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 6px 20px rgb(0 0 0 / .25);
+    }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    padding: max(16px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 24px max(14px, env(safe-area-inset-left)); }
-  main { max-width: 640px; margin: 0 auto; }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 4px 2px 14px; }
-  h1 { font-size: 20px; margin: 0; font-weight: 650; }
-  #status { font-size: 13px; color: var(--mute); white-space: nowrap; }
-  #status.bad { color: var(--bad); }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
-  .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .name { font-weight: 650; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .badge { flex: none; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; color: #fff; background: var(--off); }
-  .badge.copy, .badge.queued { background: var(--copy); }
-  .badge.done { background: var(--done); }
-  .badge.paused { background: var(--warn); }
-  .badge.errors, .badge.cancelled { background: var(--bad); }
-  .pct { font-size: 34px; font-weight: 700; letter-spacing: -0.5px; margin: 8px 0 6px; font-variant-numeric: tabular-nums; }
-  .bar { height: 10px; border-radius: 999px; background: var(--bar); overflow: hidden; }
-  .bar > span { display: block; height: 100%; width: 0; background: var(--copy); border-radius: 999px; transition: width .6s ease; }
-  .card.done .bar > span { background: var(--done); }
-  .card.paused .bar > span { background: var(--warn); }
-  .card.errors .bar > span, .card.cancelled .bar > span { background: var(--bad); }
-  .card.off .bar > span { background: var(--off); }
-  dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin: 12px 0 0; font-variant-numeric: tabular-nums; }
-  dt { font-size: 12px; color: var(--mute); }
-  dd { margin: 0; font-size: 15px; font-weight: 550; }
-  .file { margin-top: 10px; font-size: 13px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fail { margin-top: 8px; font-size: 13px; color: var(--bad); }
-  .empty { text-align: center; color: var(--mute); padding: 48px 16px; }
-  footer { text-align: center; font-size: 12px; color: var(--mute); margin-top: 18px; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+    padding: 0 max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+  svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  main { max-width: 1180px; margin: 0 auto; }
+
+  /* Cabecera: el título, cuántos van y si está en vivo. */
+  header {
+    position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    display: flex; align-items: center; gap: 14px; padding: max(18px, env(safe-area-inset-top)) 2px 14px; margin-bottom: 4px;
+  }
+  .logo { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; color: #fff;
+    background: linear-gradient(145deg, #3b82f6, #1d4ed8); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12); flex: none; }
+  .titles { min-width: 0; flex: 1; }
+  h1 { font-size: 21px; line-height: 1.15; margin: 0; font-weight: 700; letter-spacing: -.2px; }
+  #summary { margin-top: 2px; color: var(--mute); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--ok);
+    padding: 6px 11px; border-radius: 999px; background: color-mix(in srgb, var(--ok) 12%, transparent); flex: none; }
+  .live i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: beat 1.6s ease-in-out infinite; }
+  .live.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+  .live.bad i { animation: none; }
+  @keyframes beat { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--mute); text-transform: uppercase; letter-spacing: .06em; margin: 26px 2px 10px; }
+
+  /* Un dispositivo. El color de su estado tiñe el icono, la etiqueta y la barra. */
+  .card { --c: var(--accent); background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px 15px;
+    box-shadow: var(--shadow); min-width: 0; position: relative; overflow: hidden; }
+  .card.queued { --c: var(--info); }
+  .card.paused { --c: var(--warn); }
+  .card.done { --c: var(--ok); }
+  .card.errors, .card.off { --c: var(--bad); }
+  .card.cancelled { --c: var(--idle); }
+  .head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none;
+    color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); }
+  .who { min-width: 0; flex: 1; }
+  .name { font-weight: 650; font-size: 17px; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .kind { color: var(--mute); font-size: 13px; }
+  .pill { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 650; padding: 4px 10px;
+    border-radius: 999px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); }
+
+  .mid { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 16px 0 8px; }
+  .pct { font-size: 40px; font-weight: 750; letter-spacing: -1px; line-height: 1; }
+  .pct small { font-size: 20px; font-weight: 650; margin-left: 2px; color: var(--mute); }
+  .eta { text-align: right; font-size: 15px; font-weight: 600; }
+  .eta small { display: block; font-size: 12px; font-weight: 500; color: var(--mute); }
+  .card.done .eta { color: var(--ok); }
+
+  .bar { height: 12px; border-radius: 999px; background: var(--track); overflow: hidden; }
+  .bar > span { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--c); transition: width .8s ease; }
+  .card.copy .bar > span {
+    background-image: linear-gradient(110deg, transparent 0 35%, rgb(255 255 255 / .28) 50%, transparent 65% 100%);
+    background-color: var(--c); background-size: 220% 100%; animation: shine 2.2s linear infinite;
+  }
+  @keyframes shine { from { background-position: 120% 0; } to { background-position: -100% 0; } }
+
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .stats div { min-width: 0; }
+  .stats dt { font-size: 12px; color: var(--mute); margin: 0 0 1px; }
+  .stats dd { margin: 0; font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stats dd small { display: block; font-size: 12.5px; font-weight: 500; color: var(--mute); }
+
+  .file { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 10px; border-radius: 10px; font-size: 13px;
+    background: color-mix(in srgb, var(--ink) 4%, transparent); color: var(--mute); min-width: 0; }
+  .file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .file b { font-weight: 600; color: var(--ink); flex: none; }
+  .note { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13.5px; font-weight: 550; }
+  .note.bad { color: var(--bad); }
+  .note.warn { color: var(--warn); }
+  [hidden] { display: none !important; }
+
+  /* Conectados sin copia: solo su nombre, sin barras ni porcentajes. */
+  .idle { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px 8px 10px; border-radius: 12px; background: var(--card);
+    border: 1px solid var(--line); color: var(--mute); font-size: 14px; max-width: 100%; }
+  .chip span { color: var(--ink); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .empty { text-align: center; color: var(--mute); padding: 70px 20px 40px; }
+  .empty .icon { --c: var(--idle); width: 64px; height: 64px; border-radius: 18px; margin: 0 auto 16px; }
+  .empty b { display: block; color: var(--ink); font-size: 18px; margin-bottom: 4px; }
+  footer { text-align: center; font-size: 12.5px; color: var(--mute); margin-top: 28px; }
+
+  @media (max-width: 420px) {
+    h1 { font-size: 19px; }
+    .grid { grid-template-columns: 1fr; gap: 12px; }
+    .pct { font-size: 36px; }
+    .live span { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .live i, .card.copy .bar > span { animation: none; }
+    .bar > span { transition: none; }
+  }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Estado de la copia</h1>
-    <span id="status" aria-live="polite">Conectando…</span>
+    <div class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><rect x="3" y="3" width="10" height="13" rx="2"/><rect x="11" y="8" width="10" height="13" rx="2"/><path d="M14 14.5h4M16 12.5v4" stroke-width="2"/></svg></div>
+    <div class="titles">
+      <h1>Estado de la copia</h1>
+      <div id="summary">Conectando…</div>
+    </div>
+    <div id="live" class="live" role="status"><i></i><span>En vivo</span></div>
   </header>
-  <div id="list"></div>
-  <footer>Se actualiza sola. Solo lectura.</footer>
+  <section id="active" class="grid" aria-label="Dispositivos con copia"></section>
+  <div id="empty" class="empty" hidden>
+    <div class="icon"></div>
+    <b>Ahora mismo no se está copiando nada</b>
+    Cuando empiece una copia, la verás aquí al momento.
+  </div>
+  <div id="restWrap" hidden>
+    <h2>Conectados, sin copia</h2>
+    <div id="rest" class="idle"></div>
+  </div>
+  <footer id="foot">Se actualiza sola. Solo lectura.</footer>
 </main>
 <script>
 (() => {
   'use strict';
-  const STATES = {
-    copy: 'Copiando', queued: 'En cola', paused: 'En pausa', done: 'Terminado',
-    errors: 'Con errores', cancelled: 'Cancelado', off: 'Desconectado', idle: 'Sin copia',
+  // Iconos de la app (los mismos trazos), para que cada dispositivo se reconozca de un vistazo.
+  const ICONS = {
+    disk: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h.01M11 15h6"/>',
+    usb: '<rect x="7" y="2" width="10" height="7" rx="1"/><path d="M6 9h12v8a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z"/><path d="M10 5h.01M14 5h.01"/>',
+    hdd: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="11" r="3.5"/><path d="M7 17h.01"/>',
+    phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+    boot: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 9v4M9.5 10.5a3.5 3.5 0 1 0 5 0"/>',
+    net: '<rect x="3" y="3" width="18" height="7" rx="1.5"/><rect x="3" y="14" width="18" height="7" rx="1.5"/><path d="M7 6.5h.01M7 17.5h.01"/>',
+    check: '<path d="M5 12l5 5 9-10"/>',
+    alert: '<path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.01"/>',
+    pause: '<path d="M9 5v14M15 5v14"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    unplug: '<path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-6 6 6 6 0 0 1-6-6zM12 17v5"/><path d="M3 3l18 18"/>',
+    copy: '<path d="M12 4v12M6 10l6 6 6-6"/><path d="M5 20h14"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+    sleep: '<path d="M4 12h4l3-8 4 16 3-8h2"/>',
   };
-  const num = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
-  const int = new Intl.NumberFormat('es-ES');
+  const svg = (name, size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.disk}</svg>`;
+  const KINDS = {
+    boot: ['boot', 'Disco del sistema'], hdd: ['hdd', 'Disco interno'], external: ['disk', 'Disco externo'],
+    memory: ['usb', 'Memoria'], cell: ['phone', 'Celular'], network: ['net', 'Red'],
+  };
+  const STATES = {
+    copy: ['Copiando', 'copy'], queued: ['En cola', 'clock'], paused: ['En pausa', 'pause'], done: ['Terminado', 'check'],
+    errors: ['Con errores', 'alert'], cancelled: ['Cancelado', 'x'], off: ['Desconectado', 'unplug'],
+  };
+  // Primero lo que se mueve; lo terminado, después. Dentro de cada grupo, el orden de la app.
+  const RANK = { copy: 0, paused: 1, queued: 2, off: 3, errors: 4, cancelled: 5, done: 6 };
+
+  const dec = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
+  const int = new Intl.NumberFormat('es-ES', { useGrouping: 'always' });
   const bytes = b => {
     if (!b || b < 0) return '0 B';
     const u = ['B', 'KB', 'MB', 'GB', 'TB'];
     let i = 0;
     while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; }
-    return `${num.format(i === 0 ? b : Math.round(b * 10) / 10)} ${u[i]}`;
+    return `${i === 0 ? int.format(b) : dec.format(b >= 100 ? Math.round(b) : b)} ${u[i]}`;
   };
   const eta = s => {
-    if (s == null) return '—';
-    if (s < 60) return `${Math.max(1, s)} s`;
-    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-    return h > 0 ? `${h} h ${m} min` : `${m} min ${s % 60 < 10 ? '0' : ''}${s % 60} s`;
+    if (s == null || s < 0) return null;
+    if (s < 60) return `${Math.max(1, Math.round(s))} s`;
+    const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+    if (h > 0) return m > 0 ? `${h} h ${m} min` : `${h} h`;
+    return `${Math.max(1, m)} min`;
   };
+  const plural = (n, one, many) => `${int.format(n)} ${n === 1 ? one : many}`;
 
-  const list = document.getElementById('list');
-  const status = document.getElementById('status');
-  const cards = new Map();
-
+  const $ = id => document.getElementById(id);
   const el = (tag, cls, parent) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
     if (parent) parent.appendChild(e);
     return e;
   };
-  const field = (dl, label) => {
-    el('dt', null, dl).textContent = label;
-    return el('dd', null, dl);
+  const stat = (dl, label) => {
+    const d = el('div', null, dl);
+    el('dt', null, d).textContent = label;
+    return el('dd', null, d);
   };
+  $('empty').querySelector('.icon').innerHTML = svg('sleep', 30);
 
+  const cards = new Map();
   function card(id) {
     let c = cards.get(id);
     if (c) return c;
-    const root = el('section', 'card');
-    const top = el('div', 'top', root);
-    c = { root, name: el('div', 'name', top), badge: el('span', 'badge', top), pct: el('div', 'pct', root) };
+    const root = el('article', 'card');
+    const head = el('div', 'head', root);
+    c = { root, icon: el('div', 'icon', head) };
+    const who = el('div', 'who', head);
+    c.name = el('div', 'name', who);
+    c.kind = el('div', 'kind', who);
+    c.pill = el('span', 'pill', head);
+    const mid = el('div', 'mid', root);
+    c.pct = el('div', 'pct', mid);
+    c.eta = el('div', 'eta', mid);
     c.fill = el('span', null, el('div', 'bar', root));
-    const dl = el('dl', null, root);
-    c.files = field(dl, 'Ficheros');
-    c.bytes = field(dl, 'Copiado');
-    c.speed = field(dl, 'Velocidad');
-    c.eta = field(dl, 'Tiempo restante');
+    c.root.querySelector('.bar').setAttribute('role', 'progressbar');
+    const dl = el('dl', 'stats', root);
+    c.files = stat(dl, 'Ficheros');
+    c.bytes = stat(dl, 'Copiado');
+    c.speed = stat(dl, 'Velocidad');
     c.file = el('div', 'file', root);
-    c.fail = el('div', 'fail', root);
+    c.fail = el('div', 'note bad', root);
+    c.room = el('div', 'note warn', root);
     cards.set(id, c);
     return c;
   }
 
+  // Solo se toca el DOM si cambia: la página puede quedarse abierta horas en una tele o un móvil.
+  const set = (e, prop, v) => { if (e[prop] !== v) e[prop] = v; };
+  const show = (e, on) => { if (e.hidden === on) e.hidden = !on; };
+
+  function paintCard(t, st, c) {
+    const [label, icon] = STATES[st] || [st, 'disk'];
+    const [kindIcon, kindName] = KINDS[t.kind] || ['disk', ''];
+    set(c.root, 'className', `card ${st}`);
+    if (c.iconKey !== kindIcon) { c.icon.innerHTML = svg(kindIcon, 22); c.iconKey = kindIcon; }
+    set(c.name, 'textContent', t.name);
+    set(c.kind, 'textContent', kindName);
+    show(c.kind, !!kindName);
+    if (c.pillKey !== st) { c.pill.innerHTML = svg(icon, 13) + `<span>${label}</span>`; c.pillKey = st; }
+
+    const pct = Math.max(0, Math.min(100, t.percent || 0));
+    const whole = st === 'done' ? 100 : Math.floor(pct);
+    if (c.pctKey !== whole) { c.pct.innerHTML = `${whole}<small>%</small>`; c.pctKey = whole; }
+    c.fill.style.width = `${st === 'done' ? 100 : pct}%`;
+    c.root.querySelector('.bar').setAttribute('aria-valuenow', String(whole));
+
+    let left = '', sub = '';
+    if (st === 'done') { left = 'Listo'; sub = t.filesFailed > 0 ? 'con avisos' : 'todo copiado'; }
+    else if (st === 'copy' || st === 'queued') { const e = eta(t.etaSeconds); left = e ? `Quedan ${e}` : 'Calculando…'; sub = st === 'queued' ? 'esperando su turno' : 'tiempo restante'; }
+    else if (st === 'paused') { left = 'En pausa'; sub = 'sigue al reanudar'; }
+    else if (st === 'off') { left = 'Desconectado'; sub = 'conéctalo para seguir'; }
+    else if (st === 'cancelled') { left = 'Cancelado'; }
+    else if (st === 'errors') { left = 'Con errores'; }
+    const etaHtml = `${left}${sub ? `<small>${sub}</small>` : ''}`;
+    if (c.etaKey !== etaHtml) { c.eta.innerHTML = etaHtml; c.etaKey = etaHtml; }
+
+    set(c.files, 'innerHTML', `${int.format(t.filesDone)} <small>de ${int.format(t.filesTotal)}</small>`);
+    set(c.bytes, 'innerHTML', `${bytes(t.bytesDone)} <small>de ${bytes(t.bytesTotal)}</small>`);
+    set(c.speed, 'textContent', st === 'copy' && t.speed > 0 ? `${bytes(t.speed)}/s` : '—');
+
+    const fileHtml = t.file ? `${svg('file', 15)}<span></span><b>${Math.floor(t.file.percent)} %</b>` : '';
+    if (c.fileKey !== fileHtml) { c.file.innerHTML = fileHtml; c.fileKey = fileHtml; }
+    if (t.file) set(c.file.querySelector('span'), 'textContent', t.file.name);
+    show(c.file, !!t.file && st === 'copy');
+
+    const fails = t.filesFailed > 0 ? svg('alert', 15) + plural(t.filesFailed, 'fichero no se pudo copiar', 'ficheros no se pudieron copiar') : '';
+    set(c.fail, 'innerHTML', fails);
+    show(c.fail, !!fails);
+    const room = t.filesNoRoom > 0 ? svg('alert', 15) + `${plural(t.filesNoRoom, 'fichero no cabe', 'ficheros no caben')} en el dispositivo` : '';
+    set(c.room, 'innerHTML', room);
+    show(c.room, !!room);
+  }
+
   function paint(state) {
-    const seen = new Set();
+    const active = [], idle = [];
     state.targets.forEach((t, i) => {
+      const worked = t.bytesTotal > 0 || t.filesTotal > 0 || t.filesNoRoom > 0;
+      if (!worked || t.state === 'idle') { idle.push(t); return; }
+      const st = state.paused && (t.state === 'copy' || t.state === 'queued') ? 'paused' : t.state;
+      active.push({ t, st, i });
+    });
+    active.sort((a, b) => (RANK[a.st] ?? 9) - (RANK[b.st] ?? 9) || a.i - b.i);
+
+    const grid = $('active');
+    const seen = new Set();
+    active.forEach(({ t, st }, i) => {
       seen.add(t.id);
       const c = card(t.id);
-      if (list.children[i] !== c.root) list.insertBefore(c.root, list.children[i] || null);
-      const st = state.paused && (t.state === 'copy' || t.state === 'queued') ? 'paused' : t.state;
-      c.root.className = `card ${st}`;
-      c.name.textContent = t.name;
-      c.badge.textContent = STATES[st] || st;
-      c.badge.className = `badge ${st}`;
-      const pct = Math.max(0, Math.min(100, t.percent || 0));
-      c.pct.textContent = `${num.format(Math.floor(pct * 10) / 10)} %`;
-      c.fill.style.width = `${pct}%`;
-      c.files.textContent = `${int.format(t.filesDone)} de ${int.format(t.filesTotal)}`;
-      c.bytes.textContent = `${bytes(t.bytesDone)} de ${bytes(t.bytesTotal)}`;
-      c.speed.textContent = st === 'copy' && t.speed > 0 ? `${bytes(t.speed)}/s` : '—';
-      c.eta.textContent = st === 'done' ? 'Listo' : st === 'copy' || st === 'queued' ? eta(t.etaSeconds) : '—';
-      c.file.textContent = t.file ? `${t.file.name} · ${num.format(Math.floor(t.file.percent))} %` : '';
-      c.file.hidden = !t.file;
-      c.fail.textContent = t.filesFailed > 0 ? `${int.format(t.filesFailed)} ${t.filesFailed === 1 ? 'fichero no se pudo copiar' : 'ficheros no se pudieron copiar'}` : '';
-      c.fail.hidden = !(t.filesFailed > 0);
+      paintCard(t, st, c);
+      if (grid.children[i] !== c.root) grid.insertBefore(c.root, grid.children[i] || null);
     });
     for (const [id, c] of cards) if (!seen.has(id)) { c.root.remove(); cards.delete(id); }
-    let empty = document.getElementById('empty');
-    if (state.targets.length === 0) {
-      if (!empty) { empty = el('div', 'empty', list); empty.id = 'empty'; empty.textContent = 'Ahora mismo no hay ningún dispositivo copiándose.'; }
-    } else if (empty) empty.remove();
+
+    const rest = $('rest');
+    const restHtml = idle.map(t => {
+      const [icon] = KINDS[t.kind] || ['disk'];
+      return `<div class="chip">${svg(icon, 17)}<span></span></div>`;
+    }).join('');
+    if (rest.dataset.key !== restHtml + idle.map(t => t.name).join('|')) {
+      rest.innerHTML = restHtml;
+      idle.forEach((t, i) => { rest.children[i].querySelector('span').textContent = t.name; });
+      rest.dataset.key = restHtml + idle.map(t => t.name).join('|');
+    }
+    show($('restWrap'), idle.length > 0);
+    show($('empty'), active.length === 0);
+
+    // El resumen de arriba: lo que le importa a quien espera.
+    const count = s => active.filter(a => a.st === s).length;
+    const parts = [];
+    if (count('copy')) parts.push(`${count('copy')} copiando`);
+    if (count('queued')) parts.push(`${count('queued')} en cola`);
+    if (count('paused')) parts.push(`${count('paused')} en pausa`);
+    if (count('off')) parts.push(`${plural(count('off'), 'desconectado', 'desconectados')}`);
+    if (count('done')) parts.push(`${plural(count('done'), 'terminado', 'terminados')}`);
+    if (count('errors')) parts.push(`${count('errors')} con errores`);
+    set($('summary'), 'textContent', parts.length ? parts.join(' · ') : 'Sin copias en curso');
   }
 
   let failures = 0;
   async function tick() {
     try {
       const r = await fetch('state', { cache: 'no-store' });
-      if (!r.ok) throw new Error(r.status);
+      if (!r.ok) throw new Error(String(r.status));
       paint(await r.json());
       failures = 0;
-      status.className = '';
-      status.textContent = `Actualizado ${new Date().toLocaleTimeString('es-ES')}`;
+      set($('live'), 'className', 'live');
+      set($('live').lastChild, 'textContent', 'En vivo');
+      set($('foot'), 'textContent', `Se actualiza sola · ${new Date().toLocaleTimeString('es-ES')}`);
     } catch {
-      if (++failures >= 2) { status.className = 'bad'; status.textContent = 'Sin conexión con el equipo'; }
+      if (++failures >= 2) {
+        set($('live'), 'className', 'live bad');
+        set($('live').lastChild, 'textContent', 'Sin conexión');
+      }
     }
     setTimeout(tick, document.hidden ? 5000 : 1500);
   }

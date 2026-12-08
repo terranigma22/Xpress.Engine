@@ -54,6 +54,11 @@ function LiveShare({ fail }: { fail: (e: unknown) => void }) {
     setBusy(true);
     api.setLive(change).then(setLive).catch(fail).finally(() => setBusy(false));
   };
+  const open = () => {
+    if (busy) return;
+    setBusy(true);
+    api.openLive().then(setLive).catch(fail).finally(() => setBusy(false));
+  };
   const urls = [...live.addresses].sort((a, b) => ipRank(a) - ipRank(b)).map(ip => `http://${ip}:${live.port}/`);
   const copy = (text: string) => navigator.clipboard.writeText(text)
     .then(() => { setCopied(text); window.setTimeout(() => setCopied(c => (c === text ? null : c)), 1500); })
@@ -61,7 +66,13 @@ function LiveShare({ fail }: { fail: (e: unknown) => void }) {
 
   return (
     <div className="page wide">
-      <h2 className="sp">Pantalla para clientes</h2>
+      <div className="livehead">
+        <h2 className="sp">Pantalla para clientes</h2>
+        <button className="dbtn primary" disabled={busy} onClick={open}
+          data-tip={live.enabled ? 'Ver la página tal como la ven tus clientes' : 'La enciende y la abre en el navegador'}>
+          <Icon name="external" size={14} />Abrir la página
+        </button>
+      </div>
       <p className="mute">
         Una página de solo lectura con cómo va la copia de cada dispositivo: nombre, porcentaje, ficheros, velocidad y tiempo restante.
         Quien esté en la misma wifi la abre en el móvil con la dirección de abajo. Nadie puede pausar, cancelar ni borrar desde ella,

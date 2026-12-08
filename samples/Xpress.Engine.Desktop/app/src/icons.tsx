@@ -4,6 +4,7 @@ const paths = {
   usb: <><rect x="7" y="2" width="10" height="7" rx="1" /><path d="M6 9h12v8a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z" /><path d="M10 5h.01M14 5h.01" /></>,
   pause: <path d="M9 5v14M15 5v14" />,
   play: <path d="M7 4l13 8-13 8z" />,
+  external: <><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" /></>,
   x: <path d="M6 6l12 12M18 6L6 18" />,
   up: <path d="M12 19V5M6 11l6-6 6 6" />,
   down: <path d="M12 5v14M6 13l6 6 6-6" />,

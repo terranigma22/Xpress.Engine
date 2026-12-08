@@ -17,7 +17,7 @@ public sealed record LiveStatus(bool Available, bool Enabled, bool ShowFiles, bo
 /// existe en él: no hay manera de llegar a ellas por este puerto. Se abre al encenderla y se cierra
 /// al apagarla; apagada, el puerto no escucha.
 /// </summary>
-public sealed class LiveServer(XpressLiveOptions options, Settings settings, SnapshotBuilder snapshots) : IHostedService, IAsyncDisposable
+public sealed class LiveServer(XpressLiveOptions options, Settings settings, SnapshotBuilder snapshots, DeviceCatalog devices) : IHostedService, IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private WebApplication? _app;
@@ -32,6 +32,22 @@ public sealed class LiveServer(XpressLiveOptions options, Settings settings, Sna
         var (enabled, showFiles) = settings.Live();
         return new LiveStatus(true, enabled, showFiles, _app is not null, Port, Network.XpressNetworkOptions.LocalAddresses(), _error);
     }
+
+    /// <summary>
+    /// La dirección para abrirla en este equipo: la de la red, la misma que ven los clientes (así se
+    /// comprueba que llega), o la local si no hay red. Null si está cerrada.
+    /// </summary>
+    public string? LocalUrl()
+    {
+        if (_app is null) return null;
+        var ip = Network.XpressNetworkOptions.LocalAddresses().OrderBy(Rank).FirstOrDefault() ?? "127.0.0.1";
+        return $"http://{ip}:{_port}/";
+    }
+
+    // La de casa o la oficina antes que las demás, y la que el sistema se pone sin red (169.254) al final.
+    private static int Rank(string ip) =>
+        ip.StartsWith("192.168.", StringComparison.Ordinal) ? 0 : ip.StartsWith("10.", StringComparison.Ordinal) ? 1
+        : ip.StartsWith("169.254.", StringComparison.Ordinal) ? 3 : 2;
 
     /// <summary>Abre o cierra el servidor según los ajustes.</summary>
     public async Task ApplyAsync(CancellationToken ct = default)
@@ -72,7 +88,7 @@ public sealed class LiveServer(XpressLiveOptions options, Settings settings, Sna
             return next(context);
         });
         app.MapGet("/", () => Results.Text(Page.Value, "text/html; charset=utf-8"));
-        app.MapGet("/state", () => Results.Json(LiveStates.Build(snapshots, settings.Live().ShowFiles), JsonOptions));
+        app.MapGet("/state", () => Results.Json(LiveStates.Build(snapshots, devices, settings.Live().ShowFiles), JsonOptions));
 
         try
         {

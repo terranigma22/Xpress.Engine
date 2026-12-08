@@ -27,6 +27,19 @@ public static class LiveEndpoints
             await live.ApplyAsync(ct);
             return live.Status();
         });
+        // Abrirla en el navegador de este equipo; si está apagada, se enciende primero.
+        app.MapPost("/api/live/open", async (DesktopShell shell, CancellationToken ct) =>
+        {
+            if (!settings.Live().Enabled)
+            {
+                settings.SetLive(true, null);
+                await live.ApplyAsync(ct);
+            }
+            if (live.LocalUrl() is not { } url)
+                return Results.Problem(live.Status().Error ?? "La página en vivo no está abierta.", statusCode: 409);
+            shell.Launch(url);
+            return Results.Ok(live.Status());
+        });
         return app;
     }
 }
