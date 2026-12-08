@@ -19,11 +19,16 @@ internal sealed partial class ExplorerService
         // que aún no existe se puede abrir si tiene copias en cola dentro.
         var rel = RelativeFolder(root, dir);
         var index = IndexFor(target);
+        var browser = BrowserOf(target);
         List<DiskEntry> disk;
         var fromCache = false;
         try
         {
-            disk = index is not null ? index.Get(rel, out fromCache)
+            disk = browser is not null
+                ? browser.List(DriverPath(target, dir))?.Where(e => !e.Hidden && !IsMarker(e.Path))
+                    .Select(e => new DiskEntry(e.Path[(e.Path.LastIndexOf('/') + 1)..], e.IsFolder, e.Length, e.LastWriteUtc)).ToList()
+                  ?? throw texts.Error(m => new DirectoryNotFoundException(m), MessageCode.FolderGone)
+                : index is not null ? index.Get(rel, out fromCache)
                 : Directory.Exists(dir) ? DeviceIndex.ReadDisk(dir)
                 : throw texts.Error(m => new DirectoryNotFoundException(m), MessageCode.FolderGone);
         }
@@ -80,8 +85,10 @@ internal sealed partial class ExplorerService
         foreach (var f in failed) Count(f, true);
 
         long free = -1, total = -1;
-        try { var drive = new DriveInfo(target.Root); free = drive.AvailableFreeSpace; total = drive.TotalSize; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+        if (browser is not null) (free, total) = browser.Space() ?? (-1, -1);
+        else
+            try { var drive = new DriveInfo(target.Root); free = drive.AvailableFreeSpace; total = drive.TotalSize; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
 
         var ordered = entries.Values
             .OrderByDescending(e => e.IsFolder)
@@ -121,36 +128,30 @@ internal sealed partial class ExplorerService
         var found = new Dictionary<string, BrowseEntry>(Planner.PathComparer);
         var truncated = false;
 
-        if (Directory.Exists(dir))
+        foreach (var item in SearchSource(target, dir))
         {
-            foreach (var item in new DirectoryInfo(dir).EnumerateFileSystemInfos("*", SearchEnumeration))
+            ct.ThrowIfCancellationRequested();
+            var name = item.Name;
+            if (!Matches(name)) continue;
+            if (found.Count >= limit) { truncated = true; break; }
+            var full = item.Full;
+            if (item.IsFolder)
             {
-                ct.ThrowIfCancellationRequested();
-                var name = item.Name;
-                if (!Matches(name)) continue;
-                if (found.Count >= limit) { truncated = true; break; }
-                var full = item.FullName;
-                if (item is DirectoryInfo)
-                {
-                    found[full] = new BrowseEntry(name, Rel(full), true, 0, item.LastWriteTimeUtc, EntryState.None, 0, 0, 0);
-                    continue;
-                }
-                if (Planner.PathComparer.Equals(name, SessionMarker.FileName)) continue;
-                long length;
-                try { length = ((FileInfo)item).Length; }
-                catch (IOException) { continue; }
-                if (full.EndsWith(PartFiles.Extension, PathCase))
-                {
-                    if (live.Any(l => full.StartsWith(l.Path + ".", PathCase))) continue;
-                    found[full] = new BrowseEntry(name, Rel(full), false, length, item.LastWriteTimeUtc, EntryState.Partial, 0, 0, 0);
-                    continue;
-                }
-                var (state, progress) = liveByPath.TryGetValue(full, out var l2) ? (l2.State, l2.Progress)
-                    : failed.Contains(full) ? (EntryState.Failed, 0d)
-                    : delivered.Contains(Rel(full)) ? (EntryState.Delivered, 0d)
-                    : (EntryState.None, 0d);
-                found[full] = new BrowseEntry(name, Rel(full), false, length, item.LastWriteTimeUtc, state, progress, 0, 0);
+                found[full] = new BrowseEntry(name, Rel(full), true, 0, item.LastWriteUtc, EntryState.None, 0, 0, 0);
+                continue;
             }
+            if (Planner.PathComparer.Equals(name, SessionMarker.FileName)) continue;
+            if (full.EndsWith(PartFiles.Extension, PathCase))
+            {
+                if (live.Any(l => full.StartsWith(l.Path + ".", PathCase))) continue;
+                found[full] = new BrowseEntry(name, Rel(full), false, item.Length, item.LastWriteUtc, EntryState.Partial, 0, 0, 0);
+                continue;
+            }
+            var (state, progress) = liveByPath.TryGetValue(full, out var l2) ? (l2.State, l2.Progress)
+                : failed.Contains(full) ? (EntryState.Failed, 0d)
+                : delivered.Contains(Rel(full)) ? (EntryState.Delivered, 0d)
+                : (EntryState.None, 0d);
+            found[full] = new BrowseEntry(name, Rel(full), false, item.Length, item.LastWriteUtc, state, progress, 0, 0);
         }
 
         // Lo que espera turno y aún no está en el disco también se encuentra.
@@ -166,6 +167,29 @@ internal sealed partial class ExplorerService
         var ordered = found.Values.OrderBy(e => e.Path, NaturalComparer.Instance).ToList();
         return new SearchResult(ordered, truncated);
     }
+
+    /// <summary>Todo lo que hay bajo la carpeta, sin ocultos: del disco, o del driver si no es una carpeta de este equipo.</summary>
+    private static IEnumerable<(string Full, string Name, bool IsFolder, long Length, DateTime LastWriteUtc)> SearchSource(Target target, string dir)
+    {
+        if (BrowserOf(target) is { } browser)
+        {
+            foreach (var e in browser.List(DriverPath(target, dir), recursive: true) ?? [])
+                if (!e.Hidden) yield return (FullOf(target, e.Path), e.Path[(e.Path.LastIndexOf('/') + 1)..], e.IsFolder, e.Length, e.LastWriteUtc);
+            yield break;
+        }
+        if (!Directory.Exists(dir)) yield break;
+        foreach (var item in new DirectoryInfo(dir).EnumerateFileSystemInfos("*", SearchEnumeration))
+        {
+            if (item is DirectoryInfo) { yield return (item.FullName, item.Name, true, 0, item.LastWriteTimeUtc); continue; }
+            long length;
+            try { length = ((FileInfo)item).Length; }
+            catch (IOException) { continue; }   // desapareció mientras se leía
+            yield return (item.FullName, item.Name, false, length, item.LastWriteTimeUtc);
+        }
+    }
+
+    private static bool IsMarker(string driverPath) =>
+        Planner.PathComparer.Equals(driverPath[(driverPath.LastIndexOf('/') + 1)..], SessionMarker.FileName);
 
     /// <summary>
     /// El texto en minúsculas y sin tildes, para comparar como lo haría una persona. A mano (sin

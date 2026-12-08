@@ -17,7 +17,11 @@ public sealed record NetworkSelf(Guid Id, string Name, int Port, IReadOnlyList<s
 
 public sealed record NetworkCode(string Code, DateTimeOffset Expires);
 
-public sealed record NetworkPeer(Guid Id, string Name, string Address, int Port, bool Online, string? Error, int Devices, DateTime? CheckedUtc);
+public sealed record NetworkPeer(Guid Id, string Name, string Address, int Port, bool Online, string? Error, int Devices, DateTime? CheckedUtc)
+{
+    /// <summary>Lo que ese equipo está copiando (o acaba de copiar) a los discos de este.</summary>
+    public IReadOnlyList<NetworkIncoming> Incoming { get; init; } = [];
+}
 
 /// <summary>
 /// Emparejar, quitar y contar cómo está la red. Emparejar es mutuo: el que teclea el código le da
@@ -25,7 +29,7 @@ public sealed record NetworkPeer(Guid Id, string Name, string Address, int Port,
 /// </summary>
 public sealed class NetworkService(
     XpressNetworkOptions options, PeerStore store, PairingCode code, PeerDiscovery discovery,
-    RemoteDeviceProvider remote, EventFeed feed, IServer server)
+    RemoteDeviceProvider remote, EventFeed feed, IServer server, AgentFiles files)
 {
     private int _port;
 
@@ -60,8 +64,8 @@ public sealed class NetworkService(
             [.. discovery.List().Where(f => peers.All(p => p.Id != f.Id))],
             [.. peers.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).Select(p =>
                 remote.StateOf(p.Id) is { } s
-                    ? new NetworkPeer(p.Id, p.Name, p.Address, p.Port, s.Online, s.Error, s.Devices, s.CheckedUtc)
-                    : new NetworkPeer(p.Id, p.Name, p.Address, p.Port, false, null, 0, null))]);
+                    ? new NetworkPeer(p.Id, p.Name, p.Address, p.Port, s.Online, s.Error, s.Devices, s.CheckedUtc) { Incoming = files.Incoming(p.Id) }
+                    : new NetworkPeer(p.Id, p.Name, p.Address, p.Port, false, null, 0, null) { Incoming = files.Incoming(p.Id) })]);
     }
 
     public NetworkCode CreateCode()

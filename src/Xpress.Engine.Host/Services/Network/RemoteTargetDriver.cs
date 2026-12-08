@@ -8,9 +8,10 @@ namespace Xpress.Engine.Host.Services.Network;
 /// Un disco de otro equipo como destino: cada operación del engine es una llamada TLS a la app de
 /// ese equipo, que escribe con su driver de carpetas. Si el equipo no responde, el disco «no está»
 /// (<see cref="RootExists"/> false) y el destino pasa a desconectado sin gastar reintentos.
+/// <para>También es su explorador (<see cref="ITargetBrowser"/>): mirar, carpeta nueva, renombrar y borrar.</para>
 /// <para>La raíz es una ruta de este equipo que nunca existe: solo es la clave del destino.</para>
 /// </summary>
-internal sealed class RemoteTargetDriver : ITargetDriver
+internal sealed class RemoteTargetDriver : ITargetDriver, ITargetBrowser
 {
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
     private readonly Peer _peer;
@@ -89,15 +90,39 @@ internal sealed class RemoteTargetDriver : ITargetDriver
 
     public void DeleteMarker() => Send<bool>(_quick, HttpMethod.Delete, "marker");
 
+    // ───── Explorador ─────
+
+    public IReadOnlyList<TargetEntry>? List(string folder, bool recursive = false, bool hidden = false) =>
+        (Send<AgentListing>(recursive ? _data : _quick, HttpMethod.Get, "list",
+            extra: $"&path={Uri.EscapeDataString(folder)}&recursive={(recursive ? "true" : "false")}&hidden={(hidden ? "true" : "false")}")
+            ?? throw new IOException($"{_peer.Name} no respondió bien.")).Entries;
+
+    public TargetEntry? Entry(string path) =>
+        (Send<AgentFound>(_quick, HttpMethod.Get, "entry", extra: $"&path={Uri.EscapeDataString(path)}")
+            ?? throw new IOException($"{_peer.Name} no respondió bien.")).Entry;
+
+    public (long Free, long Total)? Space()
+    {
+        try { return Send<AgentSpace>(_quick, HttpMethod.Get, "space") is { } s ? (s.Free, s.Total) : null; }
+        catch (IOException) { return null; }   // no se sabe: el explorador lo deja en blanco
+    }
+
+    public void CreateFolder(string path) => Send<bool>(_quick, HttpMethod.Post, "folder", path);
+
+    public void Move(string from, string to) => Send<bool>(_quick, HttpMethod.Post, "move", new AgentMove(from, to));
+
+    // Una carpeta grande puede tardar en irse: más margen.
+    public void Delete(string path) => Send<bool>(_data, HttpMethod.Post, "delete", path);
+
     private Uri Url(string action, string? extra = null) =>
         PeerHttp.Url(_peer.Address, _peer.Port, $"/agent/fs/{action}") is var u
             ? new UriBuilder(u) { Query = $"device={Uri.EscapeDataString(_device)}{extra}" }.Uri
             : throw new InvalidOperationException();
 
     /// <summary>Llamada síncrona (las del driver lo son); los fallos salen como <see cref="IOException"/>.</summary>
-    private T? Send<T>(HttpClient http, HttpMethod method, string action, object? body = null)
+    private T? Send<T>(HttpClient http, HttpMethod method, string action, object? body = null, string? extra = null)
     {
-        using var request = new HttpRequestMessage(method, Url(action));
+        using var request = new HttpRequestMessage(method, Url(action, extra));
         if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: Json);
         HttpResponseMessage response;
         try { response = http.Send(request); }

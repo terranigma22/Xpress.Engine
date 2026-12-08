@@ -219,8 +219,16 @@ button.chip:hover{border-color:var(--accent)}
 .netlist li{display:flex;align-items:center;gap:8px;height:34px;border-bottom:1px solid var(--line);font-size:12px}
 .netlist .p{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:text}
 .netlist .dot{font-size:9px}
-.peerdisks{margin:14px 0}
-.peerdisks h3{font-size:12px;font-weight:600;margin:0 0 4px}
+.netadd.inline{margin:0 0 0 auto}
+.netadd.inline .txtin{width:160px}
+.netdot{font-size:9px;vertical-align:1px}
+.devtable .c-action{width:120px}.devtable .c-space{width:190px}
+.devtable tbody tr.static{cursor:default}
+.devtable tbody tr.static:hover{background:none}
+.devtable td .devname small.acc{color:var(--accent)}
+.devtable td .devname small .ic{vertical-align:-1px}
+.devtable td.r .usage{display:inline-block;margin:0 0 3px auto}
+.devtable td.r small{display:block}
 .usage{width:90px;height:5px;border-radius:3px;background:var(--line);overflow:hidden;flex:none}
 .usage span{display:block;height:100%;background:var(--accent)}
 .paircode{font-size:13px}
@@ -228,7 +236,7 @@ button.chip:hover{border-color:var(--accent)}
 .devtable{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums;margin-top:6px}
 .devtable .c-check{width:64px}.devtable .c-index{width:72px}
 .devtable th{vertical-align:bottom;text-align:left;font-size:11px;font-weight:500;color:var(--mute);padding:4px 8px;border-bottom:1px solid var(--line)}
-.devtable td{padding:0 8px;height:48px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}
+.devtable td{padding:6px 8px;height:48px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}
 .devtable tbody tr{cursor:pointer}
 .devtable tbody tr:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
 .devtable tr.off .devname,.devtable tr.off td.r{opacity:.45}

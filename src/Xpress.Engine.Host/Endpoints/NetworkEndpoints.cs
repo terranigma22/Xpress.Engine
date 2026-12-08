@@ -148,7 +148,7 @@ public static class NetworkEndpoints
             var (peer, driver, refused) = Check(context, device);
             if (refused is not null) return refused;
             if (!AgentFiles.SafePath(request.Path)) return BadPath();
-            try { return Results.Ok(files.Open(peer!.Id, driver!, request)); }
+            try { return Results.Ok(files.Open(peer!, device!, driver!, request)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
         });
 
@@ -164,6 +164,7 @@ public static class NetworkEndpoints
             try
             {
                 await open.WriteAsync(buffer.GetBuffer().AsMemory(0, (int)buffer.Length), offset, context.RequestAborted);
+                files.Wrote(peer.Id, part, buffer.Length);
                 return Results.Ok(true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
@@ -172,10 +173,11 @@ public static class NetworkEndpoints
         app.MapPost("/agent/fs/complete", async (HttpContext context, string? device, Guid part) =>
         {
             if (network.Authenticate(context) is not { } peer) return Results.Unauthorized();
-            if (files.Close(peer.Id, part) is not { } open) return Results.NotFound(new { error = "Ese fichero ya no se está escribiendo." });
+            if (files.Close(peer.Id, part) is not (var open, var closedDevice)) return Results.NotFound(new { error = "Ese fichero ya no se está escribiendo." });
             try
             {
                 await open.CompleteAsync(context.RequestAborted);
+                files.Completed(peer.Id, closedDevice);
                 return Results.Ok(true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -188,7 +190,7 @@ public static class NetworkEndpoints
         app.MapPost("/agent/fs/abort", async (HttpContext context, string? device, Guid part) =>
         {
             if (network.Authenticate(context) is not { } peer) return Results.Unauthorized();
-            return Results.Ok(files.Close(peer.Id, part) is not { } open || await open.AbortAsync());
+            return Results.Ok(files.Close(peer.Id, part) is not (var open, _) || await open.AbortAsync());
         });
 
         app.MapPost("/agent/fs/delete-part", (HttpContext context, string? device, [Microsoft.AspNetCore.Mvc.FromBody] string path) =>
@@ -196,6 +198,60 @@ public static class NetworkEndpoints
             var (_, driver, refused) = Check(context, device);
             if (refused is not null) return refused;
             return AgentFiles.SafePath(path) ? Results.Ok(driver!.DeletePart(path)) : BadPath();
+        });
+
+        // ───── Explorador: mirar, carpeta nueva, renombrar y borrar ─────
+        static bool SafeOrRoot(string? path) => string.IsNullOrEmpty(path) || AgentFiles.SafePath(path);
+
+        app.MapGet("/agent/fs/list", (HttpContext context, string? device, string? path, bool? recursive, bool? hidden) =>
+        {
+            var (_, driver, refused) = Check(context, device);
+            if (refused is not null) return refused;
+            if (!SafeOrRoot(path)) return BadPath();
+            try { return Results.Ok(new AgentListing(driver!.List(path ?? "", recursive == true, hidden == true))); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
+        });
+
+        app.MapGet("/agent/fs/entry", (HttpContext context, string? device, string? path) =>
+        {
+            var (_, driver, refused) = Check(context, device);
+            if (refused is not null) return refused;
+            if (!SafeOrRoot(path)) return BadPath();
+            try { return Results.Ok(new AgentFound(driver!.Entry(path ?? ""))); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
+        });
+
+        app.MapGet("/agent/fs/space", (HttpContext context, string? device) =>
+        {
+            var (_, driver, refused) = Check(context, device);
+            return refused ?? Results.Ok(driver!.Space() is var (free, total) ? new AgentSpace(free, total) : null);
+        });
+
+        app.MapPost("/agent/fs/folder", (HttpContext context, string? device, [Microsoft.AspNetCore.Mvc.FromBody] string path) =>
+        {
+            var (_, driver, refused) = Check(context, device);
+            if (refused is not null) return refused;
+            if (!AgentFiles.SafePath(path)) return BadPath();
+            try { driver!.CreateFolder(path); return Results.Ok(true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
+        });
+
+        app.MapPost("/agent/fs/move", (HttpContext context, string? device, AgentMove request) =>
+        {
+            var (_, driver, refused) = Check(context, device);
+            if (refused is not null) return refused;
+            if (!AgentFiles.SafePath(request.From) || !AgentFiles.SafePath(request.To)) return BadPath();
+            try { driver!.Move(request.From, request.To); return Results.Ok(true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
+        });
+
+        app.MapPost("/agent/fs/delete", (HttpContext context, string? device, [Microsoft.AspNetCore.Mvc.FromBody] string path) =>
+        {
+            var (_, driver, refused) = Check(context, device);
+            if (refused is not null) return refused;
+            if (!AgentFiles.SafePath(path)) return BadPath();
+            try { driver!.Delete(path); return Results.Ok(true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
         });
 
         app.MapGet("/agent/fs/marker", (HttpContext context, string? device) =>

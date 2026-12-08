@@ -147,6 +147,12 @@ export interface NetworkShare {
 }
 
 /** La app en otros equipos de la red. */
+/** Lo que otro equipo copia (o acaba de copiar) a un disco de este. */
+export interface NetworkIncoming {
+  device: string; deviceName: string; file?: string | null; fileBytes: number; fileLength: number;
+  files: number; bytes: number; active: boolean; lastUtc: string;
+}
+
 export interface NetworkStatus {
   enabled: boolean;
   self?: { id: string; name: string; port: number; addresses: string[] } | null;
@@ -155,7 +161,7 @@ export interface NetworkStatus {
   /** Equipos con la app vistos en la red (o añadidos por IP) y aún sin emparejar. */
   found: { id: string; name: string; address: string; port: number; manual: boolean }[];
   /** Equipos emparejados: sus discos salen en Dispositivos. */
-  peers: { id: string; name: string; address: string; port: number; online: boolean; error?: string | null; devices: number; checkedUtc?: string | null }[];
+  peers: { id: string; name: string; address: string; port: number; online: boolean; error?: string | null; devices: number; checkedUtc?: string | null; incoming: NetworkIncoming[] }[];
 }
 
 export interface DeviceIndexView {

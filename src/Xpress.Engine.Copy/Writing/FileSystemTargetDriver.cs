@@ -8,7 +8,7 @@ namespace Xpress.Engine.Copy;
 /// carpeta de red). Es lo que usa <see cref="CopyEngine.AddTarget(string, TargetConfig?, DeviceIdentity?)"/>.
 /// Sabe hacer todo (<see cref="TargetDriverCapabilities.FileSystemDefaults"/>).
 /// </summary>
-public sealed class FileSystemTargetDriver : ITargetDriver
+public sealed partial class FileSystemTargetDriver : ITargetDriver, ITargetBrowser
 {
     /// <summary>
     /// Solo Windows fija el tamaño final al abrir. En macOS (y Linux), fijarlo en exFAT/FAT hace

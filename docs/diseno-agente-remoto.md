@@ -368,7 +368,14 @@ Adelantado para poder probar la copia entre dos equipos sin esperar a SMB:
 - La raíz local del destino es una ruta que nunca existe (`xpress-remote/<equipo>/<hash>`): solo es
   la clave. Si el otro equipo no responde, el disco «no está» y el destino pasa a desconectado.
 - El agente solo escribe en discos que enseña y nunca fuera de su raíz (rutas relativas sin `..`).
-- Test: `NetworkTests.Files_are_copied_byte_by_byte_to_a_disk_of_another_computer`.
+- Solo se enseñan (y solo se puede escribir en) los discos marcados «Visible» en su propio equipo.
+- El explorador entra en un disco de otro equipo: el engine usa `ITargetBrowser` del driver cuando
+  no es una carpeta de este equipo (mirar, buscar, carpeta nueva, renombrar, borrar), con los mismos
+  estados y contadores. Sin vigilancia: la interfaz relee la carpeta de vez en cuando.
+- El equipo que recibe ve en «Red» quién le copia, a qué disco, el fichero y lo recibido, y una nota
+  en el registro al empezar cada tanda.
+- Tests: `NetworkTests.Files_are_copied_byte_by_byte_to_a_disk_of_another_computer`,
+  `NetworkTests.A_disk_hidden_on_its_computer_never_reaches_the_other` y `BrowserDriverTests`.
 
 ## 7. Riesgos
 

@@ -10,6 +10,12 @@ internal sealed partial class ExplorerService
         EnsureConnected(target, texts);
         var dir = Resolve(target, folder, allowRoot: true, texts);
         var full = Path.Combine(dir, ValidName(name, texts));
+        if (BrowserOf(target) is { } browser)
+        {
+            if (browser.Entry(DriverPath(target, full)) is not null) throw texts.Error(m => new IOException(m), MessageCode.AlreadyExists, name.Trim());
+            browser.CreateFolder(DriverPath(target, full));
+            return Path.GetRelativePath(Path.GetFullPath(target.Root), full);
+        }
         if (Directory.Exists(full) || File.Exists(full)) throw texts.Error(m => new IOException(m), MessageCode.AlreadyExists, name.Trim());
         Directory.CreateDirectory(full);
         var created = Path.GetRelativePath(Path.GetFullPath(target.Root), full);
@@ -23,6 +29,7 @@ internal sealed partial class ExplorerService
         var full = Resolve(target, path, allowRoot: false, texts);
         var to = Path.Combine(Path.GetDirectoryName(full)!, ValidName(newName, texts));
         ThrowIfBusy(target, full);
+        if (BrowserOf(target) is { } browser) return RenameWith(browser, target, full, to, newName);
         var isFolder = Directory.Exists(full);
         if (!isFolder && !File.Exists(full)) throw texts.Error(m => new FileNotFoundException(m), ReasonCode.NoLongerExists);
         var onlyCase = Planner.PathComparer.Equals(full, to);
@@ -52,7 +59,78 @@ internal sealed partial class ExplorerService
         EnsureConnected(target, texts);
         var root = Path.GetFullPath(target.Root);
         var items = paths.Select(p => Resolve(target, p, allowRoot: false, texts)).Distinct(Planner.PathComparer).ToList();
+        if (BrowserOf(target) is { } browser)
+            return host.WhileDeleting(target, items, () => DeleteWith(browser, target, root, items, progress));
         return host.WhileDeleting(target, items, () => DeleteCore(target, root, items, progress));
+    }
+
+    private string RenameWith(ITargetBrowser browser, Target target, string full, string to, string newName)
+    {
+        if (browser.Entry(DriverPath(target, full)) is null) throw texts.Error(m => new FileNotFoundException(m), ReasonCode.NoLongerExists);
+        if (!Planner.PathComparer.Equals(full, to) && browser.Entry(DriverPath(target, to)) is not null)
+            throw texts.Error(m => new IOException(m), MessageCode.AlreadyExists, newName.Trim());
+        browser.Move(DriverPath(target, full), DriverPath(target, to));
+        var root = Path.GetFullPath(target.Root);
+        var (oldRel, newRel) = (Path.GetRelativePath(root, full), Path.GetRelativePath(root, to));
+        host.Renamed(target, oldRel, newRel);   // lo entregado sigue siendo lo entregado, con su ruta nueva
+        return newRel;
+    }
+
+    /// <summary>Como <see cref="DeleteCore"/>, pero con el driver: fichero a fichero, y luego cada carpeta.</summary>
+    private DeleteResult DeleteWith(ITargetBrowser browser, Target target, string root, List<string> items, IProgress<DeleteProgress>? progress)
+    {
+        var deleted = new List<(string Rel, long Length)>();
+        var failed = new List<(string Path, string Reason)>();
+        // Primero lo que hay (todo lo de dentro de cada carpeta, también lo oculto): así se sabe el total.
+        var found = items.Select(full => (Full: full, Entry: browser.Entry(DriverPath(target, full)))).ToList();
+        var filesOf = found.ToDictionary(f => f.Full,
+            f => f.Entry is { IsFolder: true } ? (browser.List(DriverPath(target, f.Full), recursive: true, hidden: true) ?? []).Where(e => !e.IsFolder).ToList() : [],
+            Planner.PathComparer);
+        var total = filesOf.Values.Sum(f => f.Count) + found.Count(f => f.Entry is not { IsFolder: true });
+        var done = 0;
+        long freed = 0;
+        progress?.Report(new DeleteProgress(0, total, 0));
+        void DeleteFile(TargetEntry file)
+        {
+            var rel = Path.GetRelativePath(root, FullOf(target, file.Path));
+            try
+            {
+                io.OnDelete(FullOf(target, file.Path));
+                browser.Delete(file.Path);
+                deleted.Add((rel, file.Length));
+                freed += file.Length;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                failed.Add((rel, texts.Reason(ReasonCode.DeleteFailed, e.Message).Text));
+            }
+            progress?.Report(new DeleteProgress(++done, total, freed));
+        }
+        foreach (var (full, entry) in found)
+        {
+            var rel = Path.GetRelativePath(root, full);
+            if (entry is null)
+            {
+                failed.Add((rel, texts.Reason(ReasonCode.NoLongerExists).Text));
+                progress?.Report(new DeleteProgress(++done, total, freed));
+            }
+            else if (!entry.IsFolder) DeleteFile(entry);
+            else
+            {
+                var before = failed.Count;
+                foreach (var file in filesOf[full]) DeleteFile(file);
+                if (failed.Count > before) continue;   // la carpeta se queda con lo que no se pudo borrar
+                try { browser.Delete(entry.Path); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    failed.Add((rel, texts.Reason(ReasonCode.DeleteFailed, e.Message).Text));
+                }
+            }
+        }
+
+        // Ya no está en el dispositivo: deja de contar, y una tirada nueva lo vuelve a copiar.
+        host.Deleted(target, deleted);
+        return new DeleteResult(deleted.Count, deleted.Sum(d => d.Length), failed);
     }
 
     private DeleteResult DeleteCore(Target target, string root, List<string> items, IProgress<DeleteProgress>? progress)

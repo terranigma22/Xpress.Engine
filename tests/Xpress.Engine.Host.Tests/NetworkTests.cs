@@ -122,6 +122,29 @@ public sealed class NetworkTests
                 var file = Assert.Single(copied, f => f.EndsWith(Path.DirectorySeparatorChar + name, StringComparison.Ordinal));
                 Assert.Equal(data, await File.ReadAllBytesAsync(file, Ct));
             }
+
+            // El equipo que recibe lo ve: quién le copia, a qué disco y cuánto.
+            var incoming = Assert.Single(Assert.Single((await a.Status()).Peers).Incoming);
+            Assert.Equal(("DATOS", files.Count), (incoming.DeviceName, incoming.Files));
+            Assert.Equal(files.Values.Sum(f => (long)f.Length), incoming.Bytes);
+
+            // El explorador entra en el disco del otro equipo: mirar, carpeta nueva, renombrar y borrar.
+            var folder = Path.GetFileName(source);
+            var root = await b.Http.GetFromJsonAsync<JsonElement>($"/api/targets/{targetId}/browse", Ct);
+            var entry = Assert.Single(root.GetProperty("entries").EnumerateArray());
+            Assert.Equal(folder, entry.GetProperty("name").GetString());
+            Assert.True(root.GetProperty("total").GetInt64() > 0);
+            var inside = await b.Http.GetFromJsonAsync<JsonElement>($"/api/targets/{targetId}/browse?path={folder}", Ct);
+            Assert.Contains(inside.GetProperty("entries").EnumerateArray(), e => e.GetProperty("name").GetString() == "uno.bin" && e.GetProperty("state").GetString() == "delivered");
+            var created = await b.Http.PostAsJsonAsync($"/api/targets/{targetId}/folder", new { path = folder, name = "Nueva" }, Ct);
+            Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+            Assert.True(Directory.Exists(Path.Combine(a.DeviceRoot, folder, "Nueva")));
+            var renamed = await b.Http.PostAsJsonAsync($"/api/targets/{targetId}/rename", new { path = Path.Combine(folder, "uno.bin"), name = "dos.bin" }, Ct);
+            Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+            Assert.True(File.Exists(Path.Combine(a.DeviceRoot, folder, "dos.bin")));
+            var deleted = await b.Http.PostAsJsonAsync($"/api/targets/{targetId}/delete", new { paths = new[] { folder } }, Ct);
+            Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+            Assert.False(Directory.Exists(Path.Combine(a.DeviceRoot, folder)));
         }
         finally
         {
