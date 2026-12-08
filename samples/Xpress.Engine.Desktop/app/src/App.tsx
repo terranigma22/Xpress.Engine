@@ -9,11 +9,12 @@ import { ModeButton } from './ModeButton';
 import { CloneButton } from './CloneButton';
 import { ViewButton } from './ViewButton';
 import { Tooltip } from './Tooltip';
-import { categoryOf, defaultSort, deviceName, isEmptyFilter, matches, moveInOrder, noFilter, orderKey, sortTargets, structureOf, type DeviceFilter, type DeviceSort, type ViewKind, type ViewProps } from './model';
+import { categoryOf, defaultSort, deviceName, isRemote, isEmptyFilter, matches, moveInOrder, noFilter, orderKey, sortTargets, structureOf, type DeviceFilter, type DeviceSort, type ViewKind, type ViewProps } from './model';
 import { CompactList } from './views/CompactList';
 import { ConfigView } from './views/ConfigView';
 import { DetailedList } from './views/DetailedList';
 import { LogView } from './views/LogView';
+import { NetworkView } from './views/NetworkView';
 import { SettingsView } from './views/SettingsView';
 import { KindMenuItems } from './KindMenu';
 import { ReaderButtons } from './ReaderButtons';
@@ -32,7 +33,7 @@ import { useMarquee } from './useMarquee';
 import { Marquee } from './Marquee';
 
 type Action = 'pause' | 'resume' | 'cancel' | 'priority' | 'priorityDown' | 'unpriority' | 'retry';
-type Page = 'targets' | 'today' | 'log' | 'settings' | 'config';
+type Page = 'targets' | 'today' | 'log' | 'settings' | 'network' | 'config';
 
 
 function usePoll<T>(load: () => Promise<T>, ms: number): [T | undefined, boolean] {
@@ -61,7 +62,7 @@ export default function App() {
   // Se abre en la página en que se dejó.
   const [page, setPage] = useState<Page>(() => {
     const saved = localStorage.getItem('page') as Page | null;
-    return saved && ['targets', 'today', 'log', 'settings', 'config'].includes(saved) ? saved : 'targets';
+    return saved && ['targets', 'today', 'log', 'settings', 'network', 'config'].includes(saved) ? saved : 'targets';
   });
   const [view, setView] = useState<ViewKind>(() => (localStorage.getItem('view') as ViewKind) || 'detailed');
   const [selection, setSelection] = useState<number[]>([]);
@@ -498,6 +499,7 @@ export default function App() {
           {newBad > 0 && <span className="badge">{newBad}</span>}
         </button>
         <button className={page === 'settings' ? 'on' : ''} data-tip="Dispositivos" data-tip-right="" aria-label="Dispositivos" onClick={() => goTo('settings')}><Icon name="devices" size={17} /></button>
+        <button className={page === 'network' ? 'on' : ''} data-tip="Red" data-tip-right="" aria-label="Red" onClick={() => goTo('network')}><Icon name="net" size={17} /></button>
         <button data-tip="Ayuda" data-tip-right="" aria-label="Ayuda" onClick={() => api.openDocs(docsPage).catch(fail)}><Icon name="book" size={17} /></button>
         <button className={page === 'config' ? 'on' : ''} data-tip="Configuración" data-tip-right="" aria-label="Configuración" onClick={() => goTo('config')}><Icon name="gear" size={17} /></button>
       </nav>
@@ -556,7 +558,8 @@ export default function App() {
         {page === 'today' && <TodayView />}
         {page === 'log' && <main className="list"><LogView feed={feed} sessions={sessions} onSessionsChange={loadSessions} fail={fail} /></main>}
         {page === 'config' && <main className="list"><ConfigView settings={settings} onSave={saveSettings} snapshot={snapshot} /></main>}
-        {page === 'settings' && <main className="list"><SettingsView devices={devices ?? []} fail={fail} /></main>}
+        {page === 'settings' && <main className="list"><SettingsView devices={(devices ?? []).filter(d => !isRemote(d))} fail={fail} /></main>}
+        {page === 'network' && <main className="list"><NetworkView devices={devices ?? []} fail={fail} /></main>}
 
         <footer className="actions">
           <div className="meters">

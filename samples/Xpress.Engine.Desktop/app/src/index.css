@@ -219,7 +219,10 @@ button.chip:hover{border-color:var(--accent)}
 .netlist li{display:flex;align-items:center;gap:8px;height:34px;border-bottom:1px solid var(--line);font-size:12px}
 .netlist .p{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:text}
 .netlist .dot{font-size:9px}
-.netpeers{margin-top:18px}
+.peerdisks{margin:14px 0}
+.peerdisks h3{font-size:12px;font-weight:600;margin:0 0 4px}
+.usage{width:90px;height:5px;border-radius:3px;background:var(--line);overflow:hidden;flex:none}
+.usage span{display:block;height:100%;background:var(--accent)}
 .paircode{font-size:13px}
 .paircode b{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:18px;letter-spacing:2px;color:var(--accent)}
 .devtable{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums;margin-top:6px}
