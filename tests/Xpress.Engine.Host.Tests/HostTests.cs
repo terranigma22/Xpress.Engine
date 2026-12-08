@@ -103,6 +103,28 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
     }
 
     [Fact]
+    public void A_reader_is_named_after_its_device_also_the_system_disk()
+    {
+        var catalog = host.Services.GetRequiredService<Services.DeviceCatalog>();
+        var root = Path.Combine(host.DataDir, "lector-externo");
+        Directory.CreateDirectory(root);
+        host.Devices.Add(new DeviceInfo("fake-lector", root, "FOTOS", DeviceKind.External, DeviceBus.Usb,
+            true, false, "APFS", 64L * 1024 * 1024 * 1024, 32L * 1024 * 1024 * 1024, null, DeviceIdentity.Empty));
+        catalog.Invalidate();
+
+        // Un disco externo: el nombre de su dispositivo, como en Destinos.
+        var external = catalog.DeviceOf(root);
+        Assert.NotNull(external);
+        Assert.Equal(external.Name, catalog.ReaderName(root));
+
+        // El disco del sistema: el nombre del dispositivo del sistema, nunca su raíz («/», «C:\»).
+        var system = catalog.Cached().Single(d => d.IsSystem);
+        var volume = OperatingSystem.IsWindows() ? Path.GetPathRoot(system.Root)! : "/";
+        Assert.Equal(system.Name, catalog.ReaderName(volume));
+        if (OperatingSystem.IsMacOS()) Assert.Equal(system.Name, catalog.ReaderName("/System/Volumes/Data"));
+    }
+
+    [Fact]
     public async Task A_device_that_appears_is_attached_as_a_target()
     {
         host.Devices.Add(new DeviceInfo("fake-memoria", host.DeviceRoot, "MEMORIA", DeviceKind.Memory, DeviceBus.Usb,

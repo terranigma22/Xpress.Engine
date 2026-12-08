@@ -44,7 +44,14 @@ internal sealed partial class SharedReader
 
             lane.Token.ThrowIfCancellationRequested();
             if (lane.Failure is { } failure) throw failure;
-            await lane.Writer!.CompleteAsync(lane.Token).ConfigureAwait(false);
+            // Asegurado en el disco y verificado sin esperar a nadie; el nombre final, en el orden de la cola.
+            await lane.Writer!.SealAsync(lane.Token).ConfigureAwait(false);
+            if (!lane.Previous.IsCompleted)
+            {
+                lane.Stage = "esperando para renombrar";
+                await lane.Previous.WaitAsync(lane.Token).ConfigureAwait(false);
+            }
+            await lane.Writer.CompleteAsync(lane.Token).ConfigureAwait(false);
             _engine.OnCompleted(t);
         }
         catch (Exception e)
@@ -73,15 +80,18 @@ internal sealed partial class SharedReader
         }
     }
 
-    /// <summary>Espera a que el destino termine su fichero anterior. Si se pausa mientras, suelta el carril.</summary>
+    /// <summary>
+    /// Espera su turno para escribir: que el destino termine el fichero anterior (o, con varios
+    /// pequeños a la vez, que haya hueco). Si se pausa mientras, suelta el carril.
+    /// </summary>
     private static async Task WaitTurnAsync(Lane lane)
     {
-        if (lane.Previous.IsCompleted) return;
+        if (lane.OpenAfter.IsCompleted) return;
         var target = lane.Transfer.Target;
         using var wake = CancellationTokenSource.CreateLinkedTokenSource(lane.Token, target.Gate.PausedToken);
         try
         {
-            await lane.Previous.WaitAsync(wake.Token).ConfigureAwait(false);
+            await lane.OpenAfter.WaitAsync(wake.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!lane.Token.IsCancellationRequested)
         {
@@ -131,8 +141,11 @@ internal sealed partial class SharedReader
 
         public volatile string Stage = "creado";
 
-        /// <summary>El fichero anterior de este destino: se escribe después de él.</summary>
+        /// <summary>El fichero anterior de este destino: se renombra después de él.</summary>
         public Task Previous { get; set; } = Task.CompletedTask;
+
+        /// <summary>A qué espera para empezar a escribir: el anterior, o con varios pequeños a la vez, el que hace hueco.</summary>
+        public Task OpenAfter { get; set; } = Task.CompletedTask;
 
         /// <summary>Se completa cuando este carril y los anteriores de su destino terminan, pase lo que pase (para encadenar el siguiente).</summary>
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

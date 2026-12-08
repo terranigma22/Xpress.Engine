@@ -58,9 +58,10 @@ internal sealed partial class SharedReader
             var lane = new Lane(t, ct, offline, _engine.Memory.LaneCapacityChunks(file, t.Target));
             lock (_engine.Sync)
             {
-                // Cada destino escribe sus ficheros de uno en uno y en orden: este espera al anterior.
-                lane.Previous = t.Target.Work.SharedTail;
-                t.Target.Work.SharedTail = lane.Done.Task;
+                // Cada destino escribe sus ficheros en orden: este se renombra después del anterior y, salvo
+                // varios pequeños a la vez (SmallFileWriters), empieza a escribir cuando el anterior termina.
+                (lane.Previous, lane.OpenAfter) = t.Target.Work.EnqueueWrite(
+                    lane.Done.Task, PartFiles.IsSmall(t), t.Target.Config.SmallFileWriters);
                 _lanes.Add(lane.Done.Task);
                 _active.Add(lane);
             }

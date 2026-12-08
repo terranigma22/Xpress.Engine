@@ -85,6 +85,14 @@ public interface ITargetPart
     ValueTask CompleteAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Opcional: todo lo de <see cref="CompleteAsync"/> menos renombrar (volcar, cerrar, verificar y
+    /// poner la fecha). Con varios ficheros pequeños a la vez (<see cref="TargetConfig.SmallFileWriters"/>),
+    /// el engine lo llama sin esperar a los anteriores y luego, en el orden de la cola,
+    /// <see cref="CompleteAsync"/>, que ya solo renombra. Por defecto no hace nada.
+    /// </summary>
+    ValueTask SealAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+    /// <summary>
     /// Cancelado o fallido: descarta el parcial. Devuelve si quedó borrado (si no, el engine lo
     /// borra cuando el dispositivo vuelva). Nunca lanza.
     /// </summary>
@@ -118,6 +126,7 @@ public sealed record TargetDriverCapabilities
         SetsDate = true,
         Unbuffered = true,
         FileSystem = true,
+        ManyOpenFiles = true,
     };
 
     /// <summary>
@@ -153,4 +162,10 @@ public sealed record TargetDriverCapabilities
     /// sin esto, no están disponibles para ese destino.
     /// </summary>
     public bool FileSystem { get; init; }
+
+    /// <summary>
+    /// Admite varios ficheros abiertos a la vez (para <see cref="TargetConfig.SmallFileWriters"/> &gt; 1).
+    /// Un driver como MTP, no.
+    /// </summary>
+    public bool ManyOpenFiles { get; init; }
 }

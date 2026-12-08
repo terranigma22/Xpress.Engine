@@ -97,18 +97,27 @@ public sealed record JournalTarget(
         Verify = Config.Verify,
         SessionMarker = Config.SessionMarker,
         AutoRequeueNoRoom = Config.AutoRequeueNoRoom,
+        SmallFileWriters = Config.Isolated ? 1 : Math.Clamp(Config.SmallFileWriters, 1, CopyEngine.MaxSmallFileWriters),
+        SmallFileLimit = Config.SmallFileLimit > 0 ? Config.SmallFileLimit : 1.MB(),
     };
 }
 
 /// <summary>La configuración de un destino, tal cual se guarda.</summary>
+/// <remarks>
+/// <c>SmallFileWriters</c>: ficheros pequeños a la vez (1 en diarios de antes). <c>SmallFileLimit</c>:
+/// hasta qué tamaño un fichero es pequeño (0 en diarios de antes: 1 MB).
+/// </remarks>
 public sealed record JournalConfig(bool Isolated, long? Chunk, long? MaxRam, WriteMode WriteMode, VerifyMode Verify, bool SessionMarker,
-    bool AutoRequeueNoRoom = true)
+    bool AutoRequeueNoRoom = true, int SmallFileWriters = 1, long SmallFileLimit = 0)
 {
     internal static JournalConfig Of(TargetConfig config) => config.Read switch
     {
-        IsolatedRead i => new(true, i.Chunk, i.MaxRam, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom),
-        SharedRead s => new(false, null, s.MaxRam, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom),
-        _ => new(false, null, null, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom),
+        IsolatedRead i => new(true, i.Chunk, i.MaxRam, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom,
+            1, config.SmallFileLimit),
+        SharedRead s => new(false, null, s.MaxRam, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom,
+            config.SmallFileWriters, config.SmallFileLimit),
+        _ => new(false, null, null, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom,
+            config.SmallFileWriters, config.SmallFileLimit),
     };
 }
 

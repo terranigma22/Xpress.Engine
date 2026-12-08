@@ -21,13 +21,13 @@ const filters: { key: WorkState | 'all'; label: string; icon: 'files' | 'clock' 
 interface Row { w: WorkItem; key: string }
 
 /**
- * La lista se relee cada segundo mientras se copia. Para que no se mueva bajo el ratón ni cambie lo
- * seleccionado, cada fichero tiene una clave fija (su ruta, que no cambia al pasar de «por copiar» a
- * «copiado») y conserva su sitio: lo nuevo va al final.
+ * La lista se relee cada segundo mientras se copia. El orden ya viene fijo del engine (el de encolado,
+ * salvo lo que mueves a mano), así que aquí solo se da a cada fila una clave fija (su ruta, que no
+ * cambia al pasar de «por copiar» a «copiado») para que no cambie lo seleccionado.
  */
-function keepOrder(prev: Row[] | undefined, next: WorkItem[]): Row[] {
+function keyed(next: WorkItem[]): Row[] {
   const seen = new Set<string>();
-  const rows = next.map(w => {
+  return next.map(w => {
     // La misma ruta dos veces (copiado y otra vez en cola): la segunda, aparte. La clave nunca se
     // repite: si hay dos filas iguales, se seleccionarían las dos a la vez.
     let key = seen.has(w.path) ? `${w.path}|${w.state}` : w.path;
@@ -36,12 +36,6 @@ function keepOrder(prev: Row[] | undefined, next: WorkItem[]): Row[] {
     seen.add(key);
     return { w, key };
   });
-  if (!prev) return rows;
-  const at = new Map(prev.map((r, i) => [r.key, i]));
-  return rows
-    .map((r, i) => ({ r, pos: at.get(r.key) ?? prev.length + i }))
-    .sort((a, b) => a.pos - b.pos)
-    .map(x => x.r);
 }
 
 /**
@@ -124,7 +118,7 @@ export function WorkList({ target, canDelete, onBack, fail }: {
     let alive = true;
     let timer: number | undefined;
     api.work(target.id)
-      .then(w => { if (alive) setItems(prev => keepOrder(prev, w)); })
+      .then(w => { if (alive) setItems(keyed(w)); })
       .catch(() => { /* la siguiente vez */ })
       .finally(() => { if (alive) timer = window.setTimeout(() => setTick(t => t + 1), 1000); });
     return () => { alive = false; clearTimeout(timer); };

@@ -132,7 +132,12 @@ public sealed partial class CopyEngine : IExplorerHost
 
     void IExplorerHost.Renamed(Target target, string oldRel, string newRel)
     {
-        lock (Sync) target.Work.Deliveries.RenamePrefix(oldRel, newRel, PathCase);
+        lock (Sync)
+        {
+            target.Work.Deliveries.RenamePrefix(oldRel, newRel, PathCase);
+            target.Work.Order.Move(oldRel, newRel);
+            target.Work.Order.RenamePrefix(oldRel, newRel, PathCase);
+        }
     }
 
     /// <summary>Hay trabajo vivo en esa ruta (o dentro, si es carpeta). Bajo <see cref="Sync"/>.</summary>

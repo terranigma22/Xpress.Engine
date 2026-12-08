@@ -19,6 +19,44 @@ function incomingText(i: NetworkIncoming) {
   return `Copiando a ${i.deviceName}${name ? `: ${name}${pct}` : ''} · ${total}`;
 }
 
+// La IP que el otro equipo tiene más a mano: la de casa o la oficina (192.168, 10, 172.16-31) antes que
+// las demás, y la que el sistema se pone solo cuando no hay red (169.254) al final.
+const ipRank = (ip: string) => ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1
+  : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : ip.startsWith('169.254.') ? 4 : 3;
+
+/** «Este equipo»: su nombre y sus IP a la vista, con Copiar, para escribirlas en el otro equipo. */
+function SelfRow({ self, fail }: { self: NonNullable<NetworkStatus['self']>; fail: (e: unknown) => void }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const addresses = [...self.addresses].sort((a, b) => ipRank(a) - ipRank(b));
+  const port = self.port !== 5200 ? `:${self.port}` : '';
+  const copy = (text: string) => navigator.clipboard.writeText(text)
+    .then(() => { setCopied(text); window.setTimeout(() => setCopied(c => (c === text ? null : c)), 1500); })
+    .catch(fail);
+  return (
+    <tr className="static self">
+      <td colSpan={2}>
+        <div className="devname">
+          <Icon name="computer" size={20} />
+          <div>
+            <b>Este equipo · {self.name}</b>
+            {addresses.length === 0
+              ? <small className="mute">Sin red: conecta este equipo a la wifi o al cable.</small>
+              : addresses.map((ip, i) => (
+                <div key={ip} className={`selfip${i > 0 ? ' more' : ''}`}>
+                  <span className="ip">{ip}{port}</span>
+                  <button className="chip" aria-label={`Copiar ${ip}${port}`} onClick={() => copy(`${ip}${port}`)}>
+                    <Icon name={copied === `${ip}${port}` ? 'check' : 'files'} size={12} />{copied === `${ip}${port}` ? 'Copiada' : 'Copiar'}
+                  </button>
+                </div>
+              ))}
+            {addresses.length > 0 && <small className="mute">Si el otro equipo no lo encuentra solo, escribe allí esta IP.</small>}
+          </div>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 /**
  * La app en otros equipos de la red, con el aspecto de «Dispositivos»: una fila por equipo y, debajo,
  * una tabla con los discos de cada emparejado y sus casillas. Se ven solos si están en la misma red
@@ -83,13 +121,13 @@ function NetworkPeers({ devices, fail }: { devices: Device[]; fail: (e: unknown)
       <p className="mute">
         Otros equipos con esta app en la misma red. Empareja una vez con el código que enseña el otro equipo: sus discos visibles
         salen aquí y en Destinos, y la copia va por la red. Lo que otro equipo copie a los discos de este se ve en su fila.
-        Este equipo es <b>{net.self?.name}</b>{net.self?.addresses.length ? <> ({net.self.addresses.join(', ')})</> : null}.
       </p>
 
       <table className="devtable">
         <colgroup><col /><col className="c-action" /></colgroup>
         <thead><tr><th>Equipo</th><th /></tr></thead>
         <tbody>
+          {net.self && <SelfRow self={net.self} fail={fail} />}
           {net.peers.map(p => (
             <tr key={p.id} className={`static${p.online ? '' : ' off'}`} title={`${p.address}:${p.port}`}>
               <td>

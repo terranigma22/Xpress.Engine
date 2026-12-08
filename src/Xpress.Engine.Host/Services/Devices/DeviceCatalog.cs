@@ -58,9 +58,30 @@ public sealed class DeviceCatalog(CopyEngine engine, Settings settings, DeviceSc
         && string.Equals(Path.TrimEndingDirectorySeparator(d.Root), Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase)
         ? d.Name : DisplayName(root);
 
-    /// <summary>El nombre de un lector: su dispositivo, o el disco del sistema.</summary>
-    public string ReaderName(string root) =>
-        DeviceOf(root) is { IsSystem: false } d ? d.Name : root is "/" or "" ? "Disco del sistema" : DisplayName(root);
+    /// <summary>
+    /// El nombre de un lector, el mismo que enseñan Destinos y Dispositivos: el de su dispositivo, también
+    /// el del sistema («Este Mac», «Este equipo»). Sin dispositivo conocido, «Disco del sistema» para una
+    /// raíz de volumen (/, C:\) y el de la carpeta para lo demás (carpetas de red).
+    /// </summary>
+    public string ReaderName(string root)
+    {
+        if (DeviceOf(root) is { } device) return device.Name;
+        // El dispositivo del sistema es la carpeta del usuario: su volumen (/, C:\) está por encima de ella.
+        if (Cached().FirstOrDefault(d => d.IsSystem) is { } system && HoldsSystem(root, system.Root)) return system.Name;
+        return IsVolumeRoot(root) ? "Disco del sistema" : DisplayName(root);
+    }
+
+    // ¿Ese volumen contiene la carpeta del usuario? En macOS, /Users está en el volumen de datos.
+    private static bool HoldsSystem(string volume, string home)
+    {
+        var v = Path.TrimEndingDirectorySeparator(volume);
+        if (v.Length == 0 || volume == "/" || (OperatingSystem.IsMacOS() && v == "/System/Volumes/Data")) return true;
+        return (Path.TrimEndingDirectorySeparator(home) + Path.DirectorySeparatorChar)
+            .StartsWith(v + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsVolumeRoot(string root) =>
+        root is "/" or "" || string.Equals(Path.GetPathRoot(root), root, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// El nombre de un destino. Desconectado ya no hay dispositivo del que sacarlo: se usa el último

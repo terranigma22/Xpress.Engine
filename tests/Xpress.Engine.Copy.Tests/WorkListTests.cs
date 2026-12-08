@@ -111,6 +111,70 @@ public sealed class WorkListTests
         Assertions.SameTree(show, Path.Combine(dst.Path, "Show"));
     }
 
+    [Fact]
+    public async Task The_work_list_keeps_the_enqueue_order_whatever_the_state()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        // Dos tiradas de dos carpetas: la lista es la de encolado, sin agrupar por estado ni por origen.
+        for (var i = 0; i < 4; i++) src.File($"B/b{i}.bin", 50_000, seed: i + 1);
+        for (var i = 0; i < 4; i++) src.File($"A/a{i}.bin", 50_000, seed: i + 11);
+        var io = new FakeEngineIo { BeforeWrite = (_, _) => Task.Delay(5, Ct) };
+        await using var engine = CopyEngine.Create(null, new EngineServices { Io = io });
+        var target = engine.AddTarget(dst.Path);
+        engine.Pause();
+        var options = new CopyOptions { Structure = Structure.KeepFolder };
+        var first = engine.Copy([Path.Combine(src.Path, "B")], [target], options);
+        await WaitUntilAsync(() => target.GetWork().Count == 4, "la primera tirada en cola");
+        var second = engine.Copy([Path.Combine(src.Path, "A")], [target], options);
+        await WaitUntilAsync(() => target.GetWork().Count == 8, "las dos tiradas en cola");
+
+        List<string> Order() => [.. target.GetWork().Select(w => w.Path)];
+        var expected = Order();
+        Assert.Equal([.. Enumerable.Range(0, 4).Select(i => Path.Combine("B", $"b{i}.bin")),
+            .. Enumerable.Range(0, 4).Select(i => Path.Combine("A", $"a{i}.bin"))], expected);
+
+        // A mitad de la copia (unos copiados, uno copiándose, otros en cola) el orden no se mueve.
+        engine.Resume();
+        var all = Task.WhenAll(first.Completion, second.Completion);
+        var mixed = 0;
+        while (!all.IsCompleted)
+        {
+            var work = target.GetWork();
+            Assert.Equal(expected, work.Select(w => w.Path));
+            if (work.Select(w => w.State).Distinct().Count() > 1) mixed++;
+            await Task.Delay(2, Ct);
+        }
+        await all.WaitAsync(Timeout, Ct);
+        Assert.True(mixed > 0, "la lista se leyó con estados mezclados");
+        Assert.Equal(expected, Order());
+        Assert.All(target.GetWork(), w => Assert.Equal(WorkState.Done, w.State));
+    }
+
+    [Fact]
+    public async Task A_file_moved_by_hand_keeps_its_new_place_after_it_is_copied()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = Show(src, 5);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(dst.Path);
+        engine.Pause();
+        var job = engine.Copy([show], [target], new CopyOptions { Structure = Structure.KeepFolder });
+        await WaitUntilAsync(() => target.GetWork().Count(w => w.State == WorkState.Queued) == 5, "cinco en cola");
+
+        var moved = target.GetWork().Single(w => w.Path.EndsWith("e3.bin", StringComparison.Ordinal));
+        Assert.True(target.CopyFirst(moved.Id));
+        string[] expected = ["e3.bin", "e0.bin", "e1.bin", "e2.bin", "e4.bin"];
+        Assert.Equal(expected, target.GetWork().Select(w => Path.GetFileName(w.Path)));
+
+        engine.Resume();
+        Assert.Equal(new JobResult(5, 0, 0, 0), await job.Completion.WaitAsync(Timeout, Ct));
+        // Copiado, sigue donde lo puso el usuario, en cada lectura.
+        for (var i = 0; i < 3; i++)
+            Assert.Equal(expected, target.GetWork().Select(w => Path.GetFileName(w.Path)));
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition, string what)
     {
         var limit = DateTime.UtcNow + Timeout;

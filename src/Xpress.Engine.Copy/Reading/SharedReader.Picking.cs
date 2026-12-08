@@ -80,6 +80,9 @@ internal sealed partial class SharedReader
         var group = new List<Transfer>();
         var anyReady = false;
         var anyRoom = false;
+        // Lo mejor que podría sacar cualquier fichero: con eso se corta en cuanto uno lo alcanza, sin
+        // recorrer el resto. Las entradas van por llegada, así que las de detrás solo empatan o pierden.
+        var ceiling = standard ? Ceiling() : null;
         foreach (var entry in Pending.Entries)
         {
             var (ready, room) = Collect(entry, group, out var allReady);
@@ -90,6 +93,8 @@ internal sealed partial class SharedReader
             if (standard)
             {
                 if (best is null || key.IsBetterThan(bestKey)) (best, bestKey) = (entry, key);
+                if (ceiling is { } c && ReferenceEquals(best, entry) && key.Arrival == entry.MinId
+                    && key.AllReady && key.Priority >= c.Priority && key.Targets >= c.Targets) break;
             }
             else
             {
@@ -119,6 +124,28 @@ internal sealed partial class SharedReader
             _engine.MarkRunning(t);
         }
         return batch;
+    }
+
+    /// <summary>
+    /// Lo más alto que puede tener un fichero de esta cola ahora: la prioridad mayor de sus destinos y
+    /// cuántas transferencias puede juntar (una por destino listo, o la del fichero que más tiene si
+    /// alguno va dos veces al mismo destino). Null si hay pedidos primero: ahí se mira todo. Un fichero
+    /// que llega a esto con su llegada más antigua gana a todos los de detrás (llegaron después).
+    /// Bajo Sync; cuesta lo que el número de destinos.
+    /// </summary>
+    private (int Priority, int Targets)? Ceiling()
+    {
+        if (Pending.HasFirsts) return null;
+        var priority = int.MinValue;
+        var targets = 0;
+        foreach (var target in Pending.Targets)
+        {
+            priority = Math.Max(priority, target.Priority);
+            // Un destino sin sitio ni con el margen no entra en ningún grupo.
+            if (target.CanWork && !_readingFor.Contains(target)
+                && target.Work.SharedQueued < _engine.Memory.SharedRamWithExtraOf(target)) targets++;
+        }
+        return (priority, Pending.HasRepeats ? Math.Max(targets, Pending.MaxPerFile) : targets);
     }
 
     /// <summary>

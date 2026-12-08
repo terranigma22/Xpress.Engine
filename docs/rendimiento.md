@@ -112,3 +112,52 @@ Medido aparte (10 000 ficheros pequeños con `.xpart`, `fsync` y renombrado):
 **Cifras en la app** (10 020 ficheros, 262 MB, 3 destinos en el mismo disco): de 36 s a 8 s.
 `HistoryTests.The_history_does_not_slow_down_copying_many_small_files` lo vigila: con el código
 anterior, 4,7 s con historial frente a 0,6 s sin él.
+
+## Ficheros pequeños: varios a la vez sin perder la seguridad
+
+**Problema** (prueba real en Windows): 10 900 ficheros pequeños tardaban 19:03 con la app y 7:29 con
+la suite. Unos 105 ms por fichero, casi todo esperando al disco: cada fichero se asegura en el disco
+antes de renombrarse, y el destino los escribía de uno en uno, así que las esperas se sumaban.
+
+**Qué se cambió** (se mantiene `.xpart`, volcado al disco y renombrado de cada fichero)
+- `TargetConfig.SmallFileWriters`: varios pequeños a la vez por destino. Lo que se solapa es la
+  escritura y la espera de asegurar (`ITargetPart.SealAsync`); el renombrado va en el orden de la
+  cola (cada fichero espera al anterior). Por defecto 1; la app pone 4 en discos compartidos que
+  no son FAT/exFAT. Los aislados, siempre 1.
+- Los pequeños (`SmallFileLimit`, 1 MB) se escriben con caché aunque el destino vaya sin ella: sin
+  abrir alineado, rellenar a 4 KB y reabrir para recortar.
+- Menos operaciones por fichero: las carpetas creadas se recuerdan; el tamaño y la fecha se toman y
+  se ponen con el fichero aún abierto.
+
+**Medido en la Mac** (TUI `--bench --small 10900`, SSD interno, un destino):
+
+| Caso | Antes | Después |
+|---|---|---|
+| Con caché | 4,5 s | 4,2 s (1 a la vez) · 4,0 s (`--writers 4`) |
+| Sin caché (`--unbuffered`) | 5,1 s | 4,2 s (1 a la vez) · 4,1 s (`--writers 4`) |
+
+El SSD de la Mac asegura cada fichero casi gratis (`fsync`), así que aquí la ganancia es pequeña.
+La que importa, la de discos lentos al asegurar, se mide en Windows con la misma prueba:
+`xpress-copy-tui <origen> <destino> --bench --small 10900 [--unbuffered] [--writers 4]`.
+
+## Cientos de miles en cola: elegir el siguiente fichero sin recorrerla
+
+**Problema:** `SharedReader.PickNextFile` recorría toda la cola en cada fichero, con el candado
+cogido: la copia crecía con el cuadrado. `ListScaleTests` con 10 000 × 3 destinos copiaba en 23 s y
+con 30 000 × 3 en 208 s. Además `WorkCount`, que la foto de la app pide por cada destino, armaba una
+lista y un conjunto con todo lo vivo en cada llamada.
+
+**Qué se cambió**
+- La cola (`TransferQueue`) va ordenada por la llegada más antigua de cada fichero y sabe si hay
+  pedidos primero, qué destinos tienen algo y cuántas transferencias junta como mucho un fichero.
+- Al elegir se corta en cuanto un fichero alcanza lo más alto posible (nada pedido primero, la
+  prioridad mayor, todos sus destinos listos y su llegada más antigua): los de detrás llegaron
+  después y no pueden ganarle. El orden de copia es el mismo (`PickOrderTests`).
+- `WorkCount` cuenta sin armar nada.
+
+**Medido** (`XPRESS_SCALE_FILES=N`, `ListScaleTests`, Mac):
+
+| Ficheros × 3 destinos | Antes | Después |
+|---|---|---|
+| 30 000 | 208 s | 24,6 s |
+| 100 000 | — | 88 s |

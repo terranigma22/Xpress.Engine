@@ -114,6 +114,9 @@ public sealed partial class CopyEngine
             throw Texts.Error(m => new ArgumentException(m), MessageCode.UnbufferedChunkAlignment, chunk, Internal.Unbuffered.Alignment);
     }
 
+    /// <summary>Tope de <see cref="TargetConfig.SmallFileWriters"/>.</summary>
+    public const int MaxSmallFileWriters = 16;
+
     private void Validate(TargetConfig config, TargetDriverCapabilities capabilities)
     {
         // Lo que el engine siempre necesita del driver: escribir a trozos en un parcial y renombrarlo.
@@ -122,6 +125,15 @@ public sealed partial class CopyEngine
         if (!capabilities.Renames)
             throw Texts.Error(m => new ArgumentException(m), MessageCode.DriverCannotRename);
         ValidateWriteMode(config, capabilities);
+        if (config.SmallFileWriters is < 1 or > MaxSmallFileWriters)
+            throw Texts.Error(m => new ArgumentException(m), MessageCode.SmallFileWritersOutOfRange);
+        // Un aislado copia siempre en orden, de uno en uno: nunca se le cambia en silencio.
+        if (config.Read is IsolatedRead && config.SmallFileWriters != 1)
+            throw Texts.Error(m => new ArgumentException(m), MessageCode.IsolatedSmallFileWriters);
+        if (config.SmallFileWriters > 1 && !capabilities.ManyOpenFiles)
+            throw Texts.Error(m => new ArgumentException(m), MessageCode.DriverOneFileAtATime);
+        if (config.SmallFileLimit <= 0)
+            throw Texts.Error(m => new ArgumentException(m), MessageCode.SmallFileLimitOutOfRange);
         switch (config.Read)
         {
             case SharedRead { MaxRam: <= 0 }:

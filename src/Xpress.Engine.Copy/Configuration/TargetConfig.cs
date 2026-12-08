@@ -110,4 +110,17 @@ public sealed record TargetConfig
     /// solo con <see cref="Target.RequeueNoRoom"/>.
     /// </summary>
     public bool AutoRequeueNoRoom { get; init; } = true;
+
+    /// <summary>
+    /// Cuántos ficheros pequeños (hasta <see cref="SmallFileLimit"/>) escribe a la vez este destino. Cada
+    /// uno sigue yendo a su <c>.xpart</c>, se asegura en el disco y se renombra, y los nombres finales
+    /// aparecen en el orden de la cola: lo que se solapa es la espera del disco, no el orden. Por
+    /// defecto 1, uno tras otro. El orden de creación importa en las memorias (FAT, exFAT): ahí lo
+    /// decide el cliente. Solo vale para la lectura compartida: un destino aislado copia siempre de uno
+    /// en uno, y pedirle más da error al añadirlo.
+    /// </summary>
+    public int SmallFileWriters { get; init; } = 1;
+
+    /// <summary>Hasta qué tamaño un fichero es pequeño, para <see cref="SmallFileWriters"/> y para escribirse con caché. Por defecto 1 MB.</summary>
+    public long SmallFileLimit { get; init; } = 1.MB();
 }

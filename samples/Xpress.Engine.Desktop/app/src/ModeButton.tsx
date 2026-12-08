@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { DropMode } from './api';
 import { Icon, type IconName } from './icons';
 
-const modes: { mode: DropMode; icon: IconName; label: string; hint: string }[] = [
+/** Los modos de una tirada, con su explicación: los del botón y los de la ventanita del botón derecho. */
+export const modes: { mode: DropMode; icon: IconName; label: string; hint: string }[] = [
   { mode: 'copy', icon: 'modeCopy', label: 'Copiar', hint: 'Copia lo tirado; no borra nada' },
   { mode: 'move', icon: 'modeMove', label: 'Mover', hint: 'Copia lo tirado y manda el origen a la papelera cuando todos los destinos lo tienen' },
   { mode: 'differences', icon: 'modeDiff', label: 'Eliminar diferencias', hint: 'Borra del destino lo que no está en lo tirado, sin copiar' },

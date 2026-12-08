@@ -21,12 +21,32 @@ internal sealed class TransferQueue : IReadOnlyCollection<Transfer>
         /// <summary>En el orden en que llegaron.</summary>
         public List<Transfer> Transfers { get; } = [];
 
-        internal LinkedListNode<SourceEntry>? Node;
+        /// <summary>La llegada más antigua de sus transferencias (su sitio en <see cref="Entries"/>).</summary>
+        public long MinId { get; set; } = long.MaxValue;
+
+        /// <summary>Desempate fijo entre dos entradas con la misma llegada.</summary>
+        public long Seq { get; init; }
+    }
+
+    // Las entradas por su llegada más antigua: un reintento vuelve a su sitio, no al final.
+    private sealed class ByArrival : IComparer<SourceEntry>
+    {
+        public static readonly ByArrival Instance = new();
+        public int Compare(SourceEntry? x, SourceEntry? y) =>
+            x!.MinId != y!.MinId ? x.MinId.CompareTo(y.MinId) : x.Seq.CompareTo(y.Seq);
     }
 
     private readonly LinkedList<Transfer> _order = new();
     private readonly Dictionary<Transfer, LinkedListNode<Transfer>> _nodes = new(ReferenceEqualityComparer.Instance);
-    private readonly LinkedList<SourceEntry> _entries = new();
+    private readonly SortedSet<SourceEntry> _entries = new(ByArrival.Instance);
+    private long _seq;
+    // Para saber cuándo ningún fichero de más atrás puede ganar al elegir (SharedReader.PickNextFile):
+    // las pedidas primero, cuántas transferencias tiene cada destino, las que van a un destino que ya
+    // tenía otra del mismo fichero y cuántas entradas hay de cada tamaño.
+    private readonly HashSet<Transfer> _firsts = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Target, int> _perTarget = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Transfer> _repeats = new(ReferenceEqualityComparer.Instance);
+    private readonly SortedDictionary<int, int> _sizes = new();
     private readonly Dictionary<string, SourceEntry> _bySource = new(StringComparer.Ordinal);
     private readonly Dictionary<Transfer, SourceEntry> _entryOf = new(ReferenceEqualityComparer.Instance);
 
@@ -42,8 +62,32 @@ internal sealed class TransferQueue : IReadOnlyCollection<Transfer>
     /// <summary>La primera en llegar (o la pedida primero, en un aislado). La cola no puede estar vacía.</summary>
     public Transfer First => _order.First!.Value;
 
-    /// <summary>Los ficheros de origen, en el orden en que llegó el primero de cada uno.</summary>
+    /// <summary>Los ficheros de origen, por la llegada más antigua de cada uno.</summary>
     public IEnumerable<SourceEntry> Entries => _entries;
+
+    /// <summary>Hay alguna pedida primero.</summary>
+    public bool HasFirsts => _firsts.Count > 0;
+
+    /// <summary>Los destinos con algo en esta cola.</summary>
+    public IEnumerable<Target> Targets => _perTarget.Keys;
+
+    /// <summary>Algún fichero va dos veces al mismo destino (a dos carpetas).</summary>
+    public bool HasRepeats => _repeats.Count > 0;
+
+    /// <summary>Las transferencias del fichero que más tiene.</summary>
+    public int MaxPerFile => _sizes.Count == 0 ? 0 : _sizes.Keys.Last();
+
+    /// <summary>Se pidió primero una que está en esta cola (si no está, no hace nada).</summary>
+    public void MarkFirst(Transfer t)
+    {
+        if (_nodes.ContainsKey(t)) _firsts.Add(t);
+    }
+
+    private void Resize(int from, int to)
+    {
+        if (from > 0 && _sizes.TryGetValue(from, out var n)) { if (n <= 1) _sizes.Remove(from); else _sizes[from] = n - 1; }
+        if (to > 0) _sizes[to] = _sizes.GetValueOrDefault(to) + 1;
+    }
 
     public void Add(Transfer t)
     {
@@ -52,13 +96,23 @@ internal sealed class TransferQueue : IReadOnlyCollection<Transfer>
         var path = t.File.FullPath;
         if (!_bySource.TryGetValue(path, out var entry))
         {
-            entry = new SourceEntry(path, t.File.Length);
-            entry.Node = _entries.AddLast(entry);
+            entry = new SourceEntry(path, t.File.Length) { Seq = ++_seq, MinId = t.Id };
+            _entries.Add(entry);
             _bySource[path] = entry;
             Bytes += entry.Length;
         }
+        else if (t.Id < entry.MinId)
+        {
+            _entries.Remove(entry);
+            entry.MinId = t.Id;
+            _entries.Add(entry);
+        }
+        if (entry.Transfers.Exists(x => ReferenceEquals(x.Target, t.Target))) _repeats.Add(t);
         entry.Transfers.Add(t);
+        Resize(entry.Transfers.Count - 1, entry.Transfers.Count);
         _entryOf[t] = entry;
+        if (t.First) _firsts.Add(t);
+        _perTarget[t.Target] = _perTarget.GetValueOrDefault(t.Target) + 1;
     }
 
     public bool Remove(Transfer t)
@@ -67,12 +121,22 @@ internal sealed class TransferQueue : IReadOnlyCollection<Transfer>
         _order.Remove(node);
         var entry = _entryOf[t];
         _entryOf.Remove(t);
+        _firsts.Remove(t);
+        _repeats.Remove(t);   // si queda otra al mismo destino, se cuenta de más: solo elige más despacio
+        if (_perTarget[t.Target] <= 1) _perTarget.Remove(t.Target); else _perTarget[t.Target]--;
         entry.Transfers.Remove(t);
+        Resize(entry.Transfers.Count + 1, entry.Transfers.Count);
         if (entry.Transfers.Count == 0)
         {
-            _entries.Remove(entry.Node!);
+            _entries.Remove(entry);
             _bySource.Remove(entry.Path);
             Bytes -= entry.Length;
+        }
+        else if (t.Id == entry.MinId)
+        {
+            _entries.Remove(entry);
+            entry.MinId = entry.Transfers.Min(x => x.Id);
+            _entries.Add(entry);
         }
         return true;
     }

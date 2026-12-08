@@ -6,6 +6,7 @@ import { FilterSelect } from './FilterSelect';
 import { SortSelect } from './SortSelect';
 import { StructureButtons } from './StructureButtons';
 import { ModeButton } from './ModeButton';
+import { DropChoice, type DropAsk } from './DropChoice';
 import { CloneButton } from './CloneButton';
 import { ViewButton } from './ViewButton';
 import { Tooltip } from './Tooltip';
@@ -88,13 +89,16 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [settings, setSettings] = useState<AppSettings>();
-  // «Ficheros» forzado en la próxima tirada (el clic derecho del Copier). También vale tener Alt pulsada.
+  // «Ficheros» forzado en la próxima tirada. También vale tener Alt pulsada al soltar.
   const [onlyNext, setOnlyNext] = useState(false);
   const [mode, setMode] = useState<DropMode>('copy');
   const [cloneOpen, setCloneOpen] = useState(false);
   const modeRef = useRef<DropMode>('copy');
   // Quitar tirando (⌘ en Mac, Ctrl en Windows, al soltar): lo que se quitaría, para confirmar.
   const [removeAsk, setRemoveAsk] = useState<{ paths: string[]; ids?: number[]; only: boolean; folder?: string; explorer?: boolean; plans: RemovePreview[] } | null>(null);
+  // Lo soltado con el botón derecho, esperando a que se elija qué hacer.
+  const [dropAsk, setDropAsk] = useState<DropAsk | null>(null);
+  const closeDropAsk = useCallback(() => setDropAsk(null), []);
   const [syncAsk, setSyncAsk] = useState<{ paths: string[]; ids?: number[]; only: boolean; mode: CopyMode; plans: SyncPreview[] } | null>(null);
   const onlyNextRef = useRef(false);
   const altRef = useRef(false);
@@ -105,8 +109,8 @@ export default function App() {
   const [ask, setAsk] = useState<{ ids: number[] } | null>(null);
   const [recovery, setRecovery] = useState<SessionView>();
   // Explorador interno abierto (sustituye a la lista): el destino y la carpeta. Se recuerda.
-  // Con la raíz: tras reiniciar, el mismo número puede ser otro dispositivo.
-  const [explore, setExplore] = useState<{ id: number; root: string; path: string } | null>(() => {
+  // Con la raíz: tras reiniciar, el mismo número puede ser otro dispositivo. `peer`: el equipo de ese disco.
+  const [explore, setExplore] = useState<{ id: number; root: string; path: string; peer?: string } | null>(() => {
     try { return JSON.parse(localStorage.getItem('explore') ?? 'null'); } catch { return null; }
   });
   const exploreRef = useRef(explore);
@@ -269,7 +273,14 @@ export default function App() {
   };
   const chosen = targets.filter(t => selection.includes(t.id));
   // Si ese destino ya no está (cancelado, o tras reiniciar), se ve la lista.
-  const explored = explore && !onPeer ? targets.find(t => t.id === explore.id && t.root === explore.root) : undefined;
+  const exploredTile = explore && (onPeer ? explore.peer === peer : !explore.peer)
+    ? targets.find(t => t.id === explore.id && t.root === explore.root) : undefined;
+  // En otro equipo, su disco se explora por el destino de este equipo que escribe en él: lo que se ve,
+  // se crea, renombra o borra va por la red, y lo que se suelta dentro se copia allí.
+  const exploredLocal = onPeer && exploredTile ? snapshot?.targets.find(t => t.id === local.get(exploredTile.id)?.id) : undefined;
+  const explored = onPeer && !exploredLocal ? undefined : exploredTile;
+  const explorerTarget = explored && exploredLocal
+    ? { ...explored, id: exploredLocal.id, root: exploredLocal.root, isConnected: exploredLocal.isConnected } : explored;
   const explorePath = useCallback((path: string) => setExplore(e => (e ? { ...e, path } : e)), []);
   const closeExplorer = useCallback(() => setExplore(null), []);
 
@@ -351,9 +362,11 @@ export default function App() {
   };
 
   // Al soltar en la página de otro equipo: los destinos de este equipo que escriben en sus discos.
-  const peerDrop = useRef<{ name: string; ids: (ids?: number[]) => number[] | null } | null>(null);
+  // `explorer`: con el explorador de uno de sus discos abierto, el destino de este equipo que escribe en él.
+  const peerDrop = useRef<{ name: string; explorer?: number; ids: (ids?: number[]) => number[] | null } | null>(null);
   peerDrop.current = !onPeer ? null : {
     name: peerName,
+    explorer: exploredLocal?.id,
     ids: ids => {
       const wantedIds = ids ?? targets.map(t => t.id);
       const mapped = wantedIds.map(id => local.get(id)?.id);
@@ -419,6 +432,63 @@ export default function App() {
         setDrag(d => (d && !!d.remove !== removing ? { ...d, remove: removing } : d));
       });
     };
+    // Hace una tirada: `at`, lo que había bajo el cursor al soltar; `m` y `only`, cómo (la próxima
+    // tirada, o lo elegido en la ventanita del botón derecho). Los dos valen para una sola tirada.
+    const drop = (paths: string[], keys: Keys, at: { over?: number; folder?: string }, m: DropMode, only: boolean) => {
+      const done = () => {
+        if (modeRef.current !== 'copy') setMode('copy');
+        if (onlyNextRef.current) setOnlyNext(false);
+      };
+      // En la página de otro equipo: este equipo copia por la red a sus discos (solo copiar, de momento).
+      const remote = peerDrop.current;
+      if (remote) {
+        if (removeKey(keys) || m !== 'copy') { fail(new Error(`En ${remote.name}, de momento solo se copia.`)); done(); return; }
+        const into = exploreRef.current;
+        if (into && remote.explorer != null) {
+          api.copy(paths, [remote.explorer], only, 'copy', (at.folder ?? into.path) || undefined, true).catch(fail);
+          done();
+          return;
+        }
+        const ids = remote.ids(dropTargets(at.over, selectionRef.current));
+        if (!ids) { fail(new Error(`Ese disco de ${remote.name} no está disponible desde este equipo.`)); return; }
+        api.copy(paths, ids, only).catch(fail);
+        done();
+        return;
+      }
+      const into = exploreRef.current;
+      const inExplorer = !!into && targetsRef.current.some(t => t.id === into.id && t.root === into.root);
+      // ⌘/Ctrl al soltar: quitar del dispositivo lo que se tira (solo lo que es el mismo fichero), siempre confirmado.
+      if (removeKey(keys)) {
+        const ids = inExplorer ? [into!.id] : dropTargets(at.over, selectionRef.current);
+        const folder = inExplorer ? (at.folder ?? into!.path) || undefined : undefined;
+        api.removePreview(paths, ids, only, folder, inExplorer ? true : undefined)
+          .then(plans => setRemoveAsk({ paths, ids, only, folder, explorer: inExplorer ? true : undefined, plans }))
+          .catch(fail);
+        done();
+        return;
+      }
+      // En el explorador: a ese destino, dentro de la carpeta de la lista que estaba debajo o, si no, de la abierta.
+      if (inExplorer) {
+        const folder = at.folder ?? into!.path;
+        const move = m === 'move' ? 'recycle' as const : undefined;
+        api.copy(paths, [into!.id], only, m === 'move' ? 'copy' : m, folder || undefined, true, move).catch(fail);
+        done();
+        return;
+      }
+      const ids = dropTargets(at.over, selectionRef.current);
+      if (!ids && !targetsRef.current.some(t => t.isConnected)) { fail(new Error('No hay destinos conectados.')); return; }
+      if (m === 'copy') api.copy(paths, ids, only).catch(fail);
+      // Mover: el origen va a la papelera cuando todos los destinos lo tienen completo.
+      else if (m === 'move') api.copy(paths, ids, only, 'copy', undefined, undefined, 'recycle').catch(fail);
+      else {
+        // Los modos que borran se confirman con lo que se hará; si no hay nada que borrar, van directos.
+        api.copyPreview(paths, ids, only, m).then(plans => {
+          if (plans.some(x => x.deleteCount > 0 || x.refused)) setSyncAsk({ paths, ids, only, mode: m, plans });
+          else return api.copy(paths, ids, only, m);
+        }).catch(fail);
+      }
+      done();
+    };
     import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
       const off = await getCurrentWebview().onDragDropEvent(async event => {
         const p = event.payload;
@@ -438,67 +508,20 @@ export default function App() {
           setDrag(null);
           removing = false;
           const keys = await modifiersNow();
-          // En la página de otro equipo: este equipo copia por la red a sus discos (solo copiar, de momento).
-          const remote = peerDrop.current;
-          if (remote) {
-            rightDrag = false;
-            if (removeKey(keys) || modeRef.current !== 'copy') {
-              fail(new Error(`En ${remote.name}, de momento solo se copia.`));
-              if (modeRef.current !== 'copy') setMode('copy');
-              return;
-            }
-            const ids = remote.ids(dropTargets(itemAt(p.position.x, p.position.y), selectionRef.current));
-            if (!ids) { fail(new Error(`Ese disco de ${remote.name} no está disponible desde este equipo.`)); return; }
-            api.copy(p.paths, ids, onlyNextRef.current || keys.alt || altRef.current || keys.right).catch(fail);
-            if (onlyNextRef.current) setOnlyNext(false);
-            return;
-          }
-          // Arrastrar con el botón derecho fuerza «Ficheros» en esta tirada (el clic derecho del Copier), como Alt.
-          const alt = keys.alt || altRef.current || keys.right || rightDrag;
+          const right = keys.right || rightDrag;
           rightDrag = false;
-          // ⌘/Ctrl al soltar: quitar del dispositivo lo que se tira (solo lo que es el mismo fichero), siempre confirmado.
-          if (removeKey(keys)) {
-            const into = exploreRef.current;
-            const inExplorer = into && targetsRef.current.some(t => t.id === into.id && t.root === into.root);
-            const ids = inExplorer ? [into.id] : dropTargets(itemAt(p.position.x, p.position.y), selectionRef.current);
-            const folder = inExplorer ? (folderAt(p.position.x, p.position.y) ?? into.path) || undefined : undefined;
-            const only = onlyNextRef.current || alt;
-            api.removePreview(p.paths, ids, only, folder, inExplorer ? true : undefined)
-              .then(plans => setRemoveAsk({ paths: p.paths, ids, only, folder, explorer: inExplorer ? true : undefined, plans }))
-              .catch(fail);
-            if (onlyNextRef.current) setOnlyNext(false);
-            if (modeRef.current !== 'copy') setMode('copy');   // el modo vale para una sola tirada, también esta
+          // Lo que hay bajo el cursor se mira ya: la ventanita de después lo taparía.
+          const at = { over: itemAt(p.position.x, p.position.y), folder: exploreRef.current ? folderAt(p.position.x, p.position.y) : undefined };
+          // Con el botón derecho (sin la tecla de quitar), se elige qué hacer con esta tirada antes de hacerlo.
+          if (right && !removeKey(keys)) {
+            setDropAsk({
+              x: p.position.x / ratio, y: p.position.y / ratio, count: p.paths.length,
+              peer: peerDrop.current?.name, mode: modeRef.current, only: onlyNextRef.current,
+              run: (mode, only) => drop(p.paths, keys, at, mode, only),
+            });
             return;
           }
-          // En el explorador: a ese destino, dentro de la carpeta de la lista que está debajo o, si no, de la abierta.
-          const into = exploreRef.current;
-          if (into && targetsRef.current.some(t => t.id === into.id && t.root === into.root)) {
-            const m = modeRef.current;
-            const folder = folderAt(p.position.x, p.position.y) ?? into.path;
-            const move = m === 'move' ? 'recycle' as const : undefined;
-            api.copy(p.paths, [into.id], onlyNextRef.current || alt, m === 'move' ? 'copy' : m, folder || undefined, true, move).catch(fail);
-            if (m !== 'copy') setMode('copy');
-            if (onlyNextRef.current) setOnlyNext(false);
-            return;
-          }
-          const ids = dropTargets(itemAt(p.position.x, p.position.y), selectionRef.current);
-          if (!ids && !targetsRef.current.some(t => t.isConnected)) { fail(new Error('No hay destinos conectados.')); return; }
-          const only = onlyNextRef.current || alt;
-          const m = modeRef.current;
-          if (m === 'copy') api.copy(p.paths, ids, only).catch(fail);
-          else if (m === 'move') {
-            // Mover: el origen va a la papelera cuando todos los destinos lo tienen completo.
-            api.copy(p.paths, ids, only, 'copy', undefined, undefined, 'recycle').catch(fail);
-            setMode('copy');   // vale para una sola tirada
-          } else {
-            // Los modos que borran se confirman con lo que se hará; si no hay nada que borrar, van directos.
-            api.copyPreview(p.paths, ids, only, m).then(plans => {
-              if (plans.some(x => x.deleteCount > 0 || x.refused)) setSyncAsk({ paths: p.paths, ids, only, mode: m, plans });
-              else return api.copy(p.paths, ids, only, m);
-            }).catch(fail);
-            setMode('copy');   // como en el Copier: vale para una sola tirada
-          }
-          if (onlyNextRef.current) setOnlyNext(false);   // vale para una sola tirada
+          drop(p.paths, keys, at, modeRef.current, onlyNextRef.current || keys.alt || altRef.current);
         }
       });
       if (cancelled) off(); else unlisten = off;
@@ -556,9 +579,9 @@ export default function App() {
     },
     onSelect: select,
     onExplore: id => {
-      if (onPeer) { fail(new Error(`Explorar los discos de ${peerName} llega en el siguiente paso.`)); return; }
+      if (onPeer && !local.has(id)) { fail(new Error(`Ese disco de ${peerName} no está disponible desde este equipo.`)); return; }
       const t = targets.find(x => x.id === id);
-      if (t) { setMenu(null); setExplore({ id, root: t.root, path: '' }); }
+      if (t) { setMenu(null); setExplore({ id, root: t.root, path: '', peer: onPeer ? peer! : undefined }); }
     },
     onReveal: id => (onPeer ? fail(new Error(`Un disco de ${peerName} no se abre en este equipo.`)) : api.reveal(id).catch(fail)),
     onMenu: (id, e) => {
@@ -600,8 +623,8 @@ export default function App() {
         {drag?.remove && <div className="removehint"><Icon name="trash" size={13} />Soltar para quitar del dispositivo lo que es el mismo fichero</div>}
         <div className="rslot">{recovery && <RecoveryBar recovery={recovery} onDone={afterRecovery} fail={fail} />}</div>
         {page === 'targets' && explore && explored && (
-          <ExplorerView target={explored} path={explore.path} onPath={explorePath} onBack={closeExplorer} fail={fail} dropping={!!drag} dropFolder={drag?.folder}
-            canDelete={devices?.find(d => d.targetId === explored.id)?.canDelete ?? true}
+          <ExplorerView target={explorerTarget!} path={explore.path} onPath={explorePath} onBack={closeExplorer} fail={fail} dropping={!!drag} dropFolder={drag?.folder}
+            canDelete={devices?.find(d => d.targetId === explorerTarget!.id)?.canDelete ?? true}
             device={<DetailedList {...viewProps} targets={[explored]} dropIds={undefined} onExplore={closeExplorer} />} />
         )}
         {page === 'targets' && !(explore && explored) && <>
@@ -745,6 +768,7 @@ export default function App() {
         );
       })()}
 
+      {dropAsk && <DropChoice ask={dropAsk} onClose={closeDropAsk} />}
       {syncAsk && (() => {
         const verb = { copy: 'Copiar', differences: 'Eliminar diferencias', mirror: 'Espejo', sync: 'Sincronizar' }[syncAsk.mode];
         const lines = syncAsk.plans.map(x => x.refused
