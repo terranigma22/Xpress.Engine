@@ -47,7 +47,7 @@ internal sealed partial class DeviceIndex
                     _folders.Remove(key);
                 continue;
             }
-            if (e.Name.EndsWith(FileWriter.PartialExtension, StringComparison.OrdinalIgnoreCase)) continue;
+            if (e.Name.EndsWith(PartFiles.Extension, StringComparison.OrdinalIgnoreCase)) continue;
             // Renombrado en la misma carpeta: aparece otro con el mismo tamaño.
             var renamed = appeared.FindIndex(a => a.Length == e.Length);
             if (renamed >= 0) { appeared.RemoveAt(renamed); continue; }
@@ -60,7 +60,7 @@ internal sealed partial class DeviceIndex
         foreach (var e in appeared)
         {
             var path = Path.Combine(rel, e.Name);
-            if (e.Name.EndsWith(FileWriter.PartialExtension, StringComparison.OrdinalIgnoreCase) || Expected(path) || IsOwn(path)) continue;
+            if (e.Name.EndsWith(PartFiles.Extension, StringComparison.OrdinalIgnoreCase) || Expected(path) || IsOwn(path)) continue;
             _arriving[path] = (e.Length, now0);
         }
         if (foldersGone == 0)
@@ -146,7 +146,7 @@ internal sealed partial class DeviceIndex
         {
             var path = Path.Combine(rel, e.Name);
             if (e.IsFolder) FilesUnder(path, into, depth + 1);
-            else if (!e.Name.EndsWith(FileWriter.PartialExtension, StringComparison.OrdinalIgnoreCase)) into.Add((path, e.Length));
+            else if (!e.Name.EndsWith(PartFiles.Extension, StringComparison.OrdinalIgnoreCase)) into.Add((path, e.Length));
         }
     }
 

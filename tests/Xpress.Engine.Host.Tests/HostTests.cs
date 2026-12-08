@@ -171,7 +171,7 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
         }, TestContext.Current.CancellationToken)));
         await feed.FlushAsync();
         var file = feed.FileOf(DateOnly.FromDateTime(DateTime.Now))!;
-        string[] Lines() { using var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)); return r.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries); }
+        string[] Lines() { using var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)); return r.ReadToEnd().Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries); }   // \r\n en Windows
 
         var lines = Lines();
         Assert.Equal(4000, lines.Length);
@@ -200,19 +200,104 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
         }
         var target = engine.AddTarget(root);
 
-        var outcomes = await Task.WhenAll(
-            deletes.DeleteAsync(target, ["uno"]),
-            deletes.DeleteAsync(target, ["dos"]),
-            deletes.DeleteAsync(target, ["tres"]));
-
-        Assert.All(outcomes, o => Assert.Null(o.Error));
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
-        while (Directory.EnumerateDirectories(root).Any() || deletes.StatusOf(target.Id) is not null)
+        // En Windows la carpeta temporal está dentro de la del usuario, que es «Este equipo», y ahí
+        // borrar está desactivado por defecto. Lo que se prueba es la cola: se permite y se deja igual.
+        var catalog = host.Services.GetRequiredService<Services.DeviceCatalog>();
+        var settings = host.Services.GetRequiredService<Services.Settings>();
+        var device = catalog.DeviceOf(root);
+        if (device is { CanDelete: false }) SetCanDelete(true);
+        try
         {
-            Assert.True(DateTime.UtcNow < deadline, "Los borrados en cola no terminaron.");
+            var outcomes = await Task.WhenAll(
+                deletes.DeleteAsync(target, ["uno"]),
+                deletes.DeleteAsync(target, ["dos"]),
+                deletes.DeleteAsync(target, ["tres"]));
+
+            Assert.All(outcomes, o => Assert.Null(o.Error));
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+            while (Directory.EnumerateDirectories(root).Any() || deletes.StatusOf(target.Id) is not null)
+            {
+                Assert.True(DateTime.UtcNow < deadline, "Los borrados en cola no terminaron.");
+                await Task.Delay(50, Ct);
+            }
+            Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+        }
+        finally
+        {
+            if (device is { CanDelete: false }) SetCanDelete(false);
+        }
+
+        void SetCanDelete(bool allowed)
+        {
+            settings.SetCanDelete([(device!.Id, device.IsSystem)], allowed);
+            catalog.Invalidate();
+        }
+    }
+
+    /// <summary>Una carpeta con capacidad de mentira: el libre es la capacidad menos lo que hay dentro.</summary>
+    private sealed class SmallDriver(string root, long capacity) : ITargetDriver
+    {
+        private readonly FileSystemTargetDriver _inner = new(root);
+        public long Capacity { get; set; } = capacity;
+        public string Root => _inner.Root;
+        public TargetDriverCapabilities Capabilities => _inner.Capabilities;
+        public bool RootExists() => _inner.RootExists();
+        public bool Responds() => _inner.Responds();
+        public long? FreeSpace() => Capacity - Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+        public IReadOnlyList<TargetFileStat?> Stat(IReadOnlyList<string> paths) => _inner.Stat(paths);
+        public ITargetPart OpenPart(TargetPartRequest request, Action<string>? abandoned = null) => _inner.OpenPart(request, abandoned);
+        public bool DeletePart(string path) => _inner.DeletePart(path);
+        public Guid? ReadMarker() => _inner.ReadMarker();
+        public void WriteMarker(Guid sessionId) => _inner.WriteMarker(sessionId);
+        public void DeleteMarker() => _inner.DeleteMarker();
+    }
+
+    [Fact]
+    public async Task No_room_is_listed_counted_requeued_and_cleared_through_the_api()
+    {
+        var engine = host.Services.GetRequiredService<CopyEngine>();
+        var source = Path.Combine(host.DataDir, "origen-nocaben", "Show");
+        Directory.CreateDirectory(source);
+        File.WriteAllBytes(Path.Combine(source, "1 a.bin"), new byte[100_000]);
+        File.WriteAllBytes(Path.Combine(source, "2 b.bin"), new byte[500_000]);
+        File.WriteAllBytes(Path.Combine(source, "3 c.bin"), new byte[200_000]);
+        var root = Path.Combine(host.DataDir, "destino-nocaben");
+        Directory.CreateDirectory(root);
+        var driver = new SmallDriver(root, 450_000);
+        var target = engine.AddTarget(driver, new TargetConfig { AutoRequeueNoRoom = false });
+        await engine.Copy([source], [target]).Completion.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        var work = await host.Http.GetFromJsonAsync<JsonElement>($"/api/targets/{target.Id}/work", Ct);
+        var noRoom = work.EnumerateArray().Where(w => w.GetProperty("state").GetString() == "noroom").ToList();
+        Assert.Equal(2, noRoom.Count);
+        var snapshot = await host.Http.GetFromJsonAsync<JsonElement>("/api/snapshot", Ct);
+        var mine = snapshot.GetProperty("targets").EnumerateArray().Single(t => t.GetProperty("id").GetInt32() == target.Id);
+        Assert.Equal(2, mine.GetProperty("filesNoRoom").GetInt32());
+        Assert.Equal(700_000, mine.GetProperty("bytesNoRoom").GetInt64());
+
+        // Quitar uno (C) y re-encolar el resto (B) con sitio: B se copia.
+        var c = noRoom.Single(w => w.GetProperty("path").GetString()!.EndsWith("3 c.bin", StringComparison.Ordinal)).GetProperty("id").GetInt64();
+        (await host.Http.PostAsJsonAsync($"/api/targets/{target.Id}/work/remove", new { ids = new[] { c } }, Ct)).EnsureSuccessStatusCode();
+        driver.Capacity = 10_000_000;
+        var requeue = await host.Http.PostAsJsonAsync($"/api/targets/{target.Id}/work/requeue", new { ids = Array.Empty<long>() }, Ct);
+        var answer = await requeue.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(1, answer.GetProperty("requeued").GetInt32());
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+        while (!File.Exists(Path.Combine(root, "Show", "2 b.bin")))
+        {
+            Assert.True(DateTime.UtcNow < deadline, "B no se copió al re-encolarlo.");
             await Task.Delay(50, Ct);
         }
-        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+        Assert.Empty(target.GetNoRoom());
+
+        // Vaciar: con algo en la lista, sale todo.
+        driver.Capacity = 1;
+        await engine.Copy([source], [target], new CopyOptions { SkipIdentical = false }).Completion.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.NotEmpty(target.GetNoRoom());
+        var cleared = await (await host.Http.PostAsync($"/api/targets/{target.Id}/work/clear-noroom", null, Ct))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(3, cleared.GetProperty("cleared").GetInt32());
+        Assert.Empty(target.GetNoRoom());
     }
 
     [Fact]

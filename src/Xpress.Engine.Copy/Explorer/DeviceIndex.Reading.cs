@@ -45,7 +45,7 @@ internal sealed partial class DeviceIndex
         lock (_sync)
         {
             if (!_folders.TryGetValue(rel, out var f)) return (null, null);
-            return (f.Entries.Count(e => !e.Name.EndsWith(FileWriter.PartialExtension, StringComparison.OrdinalIgnoreCase)), SizeOf(rel, memo, 0));
+            return (f.Entries.Count(e => !e.Name.EndsWith(PartFiles.Extension, StringComparison.OrdinalIgnoreCase)), SizeOf(rel, memo, 0));
         }
     }
 

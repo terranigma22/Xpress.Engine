@@ -21,13 +21,13 @@ public sealed record JournalSession(DateTime SavedUtc, IReadOnlyList<JournalTarg
         Converters = { new JsonStringEnumConverter() },
     };
 
-    /// <summary>Ficheros sin copiar (pendientes y con errores) de todos los destinos.</summary>
+    /// <summary>Ficheros sin copiar (pendientes, con errores y que no cabían) de todos los destinos.</summary>
     [JsonIgnore]
-    public int Files => Targets.Sum(t => t.Pending.Count + t.Failed.Count);
+    public int Files => Targets.Sum(t => t.Pending.Count + t.Failed.Count + (t.NoRoom?.Count ?? 0));
 
     /// <summary>Bytes sin copiar de todos los destinos.</summary>
     [JsonIgnore]
-    public long Bytes => Targets.Sum(t => t.Pending.Sum(f => f.Length) + t.Failed.Sum(f => f.Length));
+    public long Bytes => Targets.Sum(t => t.Pending.Sum(f => f.Length) + t.Failed.Sum(f => f.Length) + (t.NoRoom?.Sum(f => f.Length) ?? 0));
 
     /// <summary>Lee un diario. Null si no existe o está dañado (nunca lanza por eso).</summary>
     public static JournalSession? Read(string path)
@@ -77,6 +77,7 @@ public sealed record JournalSession(DateTime SavedUtc, IReadOnlyList<JournalTarg
 /// <param name="Pending">Lo que falta por copiar.</param>
 /// <param name="Failed">Lo que falló por un error definitivo («Copiar ficheros con errores» lo vuelve a intentar).</param>
 /// <param name="Labels">Los datos libres del cliente (<see cref="Target.Labels"/>).</param>
+/// <param name="NoRoom">La lista «No caben», en orden (null en diarios de antes).</param>
 public sealed record JournalTarget(
     Guid SessionId,
     string Root,
@@ -86,7 +87,8 @@ public sealed record JournalTarget(
     IReadOnlyList<DeliveredFile> Delivered,
     IReadOnlyList<JournalFile> Pending,
     IReadOnlyList<JournalFile> Failed,
-    IReadOnlyDictionary<string, string>? Labels = null)
+    IReadOnlyDictionary<string, string>? Labels = null,
+    IReadOnlyList<JournalFile>? NoRoom = null)
 {
     internal TargetConfig ToConfig() => new()
     {
@@ -94,17 +96,19 @@ public sealed record JournalTarget(
         WriteMode = Config.WriteMode,
         Verify = Config.Verify,
         SessionMarker = Config.SessionMarker,
+        AutoRequeueNoRoom = Config.AutoRequeueNoRoom,
     };
 }
 
 /// <summary>La configuración de un destino, tal cual se guarda.</summary>
-public sealed record JournalConfig(bool Isolated, long? Chunk, long? MaxRam, WriteMode WriteMode, VerifyMode Verify, bool SessionMarker)
+public sealed record JournalConfig(bool Isolated, long? Chunk, long? MaxRam, WriteMode WriteMode, VerifyMode Verify, bool SessionMarker,
+    bool AutoRequeueNoRoom = true)
 {
     internal static JournalConfig Of(TargetConfig config) => config.Read switch
     {
-        IsolatedRead i => new(true, i.Chunk, i.MaxRam, config.WriteMode, config.Verify, config.SessionMarker),
-        SharedRead s => new(false, null, s.MaxRam, config.WriteMode, config.Verify, config.SessionMarker),
-        _ => new(false, null, null, config.WriteMode, config.Verify, config.SessionMarker),
+        IsolatedRead i => new(true, i.Chunk, i.MaxRam, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom),
+        SharedRead s => new(false, null, s.MaxRam, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom),
+        _ => new(false, null, null, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom),
     };
 }
 

@@ -10,15 +10,15 @@ public sealed class Target
 {
     private readonly CopyEngine _engine;
     private int _priority;
-    private volatile string _root;
+    private volatile ITargetDriver _driver;
     private volatile bool _connected = true;
 
-    internal Target(CopyEngine engine, int id, string root, TargetConfig config, DeviceIdentity identity, Guid? sessionId = null)
+    internal Target(CopyEngine engine, int id, ITargetDriver driver, TargetConfig config, DeviceIdentity identity, Guid? sessionId = null)
     {
         SessionId = sessionId ?? Guid.NewGuid();
         _engine = engine;
         Id = id;
-        _root = root;
+        _driver = driver;
         Config = config;
         _writeMode = config.WriteMode;
         IndexDepth = config.IndexDepth;
@@ -32,7 +32,13 @@ public sealed class Target
     public int Id { get; }
 
     /// <summary>Dónde se escribe. Puede cambiar si el dispositivo vuelve con otra ruta.</summary>
-    public string Root => _root;
+    public string Root => _driver.Root;
+
+    /// <summary>
+    /// Cómo se habla con el dispositivo: <see cref="FileSystemTargetDriver"/> para una carpeta, o el que
+    /// dio el cliente. Cambia si el dispositivo vuelve con otra ruta o con otro driver.
+    /// </summary>
+    public ITargetDriver Driver => _driver;
 
     public TargetConfig Config { get; }
 
@@ -53,7 +59,7 @@ public sealed class Target
     public void SetWriteMode(WriteMode mode)
     {
         if (mode == _writeMode) return;
-        _engine.ValidateWriteMode(Config with { WriteMode = mode });
+        _engine.ValidateWriteMode(Config with { WriteMode = mode }, Driver.Capabilities);
         _writeMode = mode;
     }
 
@@ -223,7 +229,7 @@ public sealed class Target
 
     /// <summary>Su velocidad: la actualiza el bucle de telemetría.</summary>
     internal TargetSpeed Speed { get; }
-    internal void SetRoot(string root) => _root = root;
+    internal void SetDriver(ITargetDriver driver) => _driver = driver;
 
 
     /// <summary>Su trabajo tal como lo lleva el núcleo (bajo <see cref="CopyEngine.Sync"/>).</summary>
@@ -242,7 +248,7 @@ public sealed class Target
 
     /// <summary>
     /// La lista de trabajo de este destino: lo que copia, lo que espera (en el orden en que se copiará),
-    /// lo fallido, lo cancelado (lo último) y lo entregado en la sesión.
+    /// lo fallido, lo que no cabe («No caben», <see cref="GetNoRoom"/>) y lo entregado en la sesión.
     /// </summary>
     public IReadOnlyList<WorkItem> GetWork() => _engine.GetWork(this);
 
@@ -255,10 +261,28 @@ public sealed class Target
     /// <summary>
     /// Quita ficheros de la lista de trabajo. Lo que espera o se copia se cancela y no queda como
     /// cancelado; lo fallido ya no se reintenta (ni al reconectar ni con <see cref="RetryFailed"/>);
-    /// lo cancelado se olvida. Lo entregado no se quita así: se borra del dispositivo con <see cref="Delete"/>.
-    /// Los contadores de la sesión no cambian. Devuelve cuántos quitó.
+    /// lo cancelado se olvida; lo que no cabe sale de «No caben». Lo entregado no se quita así: se borra
+    /// del dispositivo con <see cref="Delete"/>. Los contadores de la sesión no cambian. Devuelve cuántos quitó.
     /// </summary>
     public int RemoveFromWork(IEnumerable<long> transferIds) => _engine.RemoveFromWork(this, transferIds);
+
+    /// <summary>
+    /// «No caben»: lo que no cupo en el espacio libre de este destino al encolarlo, en el orden en que
+    /// llegó. No son fallos ni cuentan en sus contadores. Cada tirada corta en orden: desde el primer
+    /// fichero que no cabe, ese y lo que lo sigue va aquí (una serie no se salta capítulos).
+    /// </summary>
+    public IReadOnlyList<NoRoomItem> GetNoRoom() => _engine.GetNoRoom(this);
+
+    /// <summary>
+    /// «Encolar otra vez»: saca de «No caben» esos ficheros (todos si <paramref name="ids"/> es null) y
+    /// los vuelve a planificar hacia este destino, con sus mismas rutas y en orden. Lo que siga sin caber
+    /// vuelve a la lista. Se copia siempre (si venían de mover, su origen ya se quedó donde estaba). No
+    /// bloquea. Devuelve el trabajo con lo re-encolado, o null si no había nada.
+    /// </summary>
+    public CopyJob? RequeueNoRoom(IEnumerable<long>? ids = null) => _engine.RequeueNoRoom(this, ids);
+
+    /// <summary>Vacía «No caben». Devuelve cuántos había.</summary>
+    public int ClearNoRoom() => _engine.ClearNoRoom(this);
 
     /// <summary>
     /// Copia primero un fichero que espera. Aislado: pasa al principio de su cola. Compartido: su lector

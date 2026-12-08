@@ -80,11 +80,12 @@ public sealed class CopyJob
         if (Open > 0 || _pendingPlans > 0 || Removing > 0 || _completion.Task.IsCompleted) return;
         var result = new JobResult(
             Transfers.Count(t => t.State == TransferState.Completed),
-            Transfers.Count(t => t.State == TransferState.Skipped),
+            Transfers.Count(t => t.State == TransferState.Skipped && t.SkipCode != ReasonCode.NoRoom),
             Transfers.Count(t => t.State == TransferState.Failed) + PlanFailures,
             Transfers.Count(t => t.State == TransferState.Cancelled),
             SourcesRemoved,
-            MoveSources.Count - SourcesRemoved);
+            MoveSources.Count - SourcesRemoved,
+            Transfers.Count(t => t.SkipCode == ReasonCode.NoRoom));
         hub.Publish(new JobFinished(Id, result));
         _completion.TrySetResult(result);
     }

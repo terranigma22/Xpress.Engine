@@ -83,7 +83,7 @@ public sealed class FolderWatch : IDisposable
         if (string.IsNullOrEmpty(name)) return false;
         name = Path.GetFileName(name);
         return !name.StartsWith('.')
-            && !name.EndsWith(Internal.FileWriter.PartialExtension, StringComparison.OrdinalIgnoreCase)
+            && !name.EndsWith(Internal.PartFiles.Extension, StringComparison.OrdinalIgnoreCase)
             && !string.Equals(name, Internal.SessionMarker.FileName, StringComparison.OrdinalIgnoreCase);
     }
 

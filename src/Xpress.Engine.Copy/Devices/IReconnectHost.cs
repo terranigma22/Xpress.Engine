@@ -16,7 +16,7 @@ internal interface IReconnectHost
     void MarkDisconnected(Target target);
 
     /// <summary>Reengancha una sesión desconectada en una ruta. Bajo el candado.</summary>
-    void Reattach(Target target, string newRoot, string how);
+    void Reattach(Target target, ITargetDriver driver, string how);
 
     /// <summary>Tras reenganchar: limpieza y despertar a quien tenga su trabajo. Sin el candado.</summary>
     void AfterReattach(Target target);

@@ -252,7 +252,7 @@ Reglas:
 
 La regla de siempre: **un destino desconectado nunca gasta reintentos ni pierde su sesión.**
 
-- Hay desconexión si el socket se cae, si faltan 3 `PING` seguidos (por defecto cada 2 s), si el
+- Hay desconexión si el socket se cae, si faltan 3 `PING` seguidos (por defecto cada 2 s; 5 por wifi, ver sección 5), si el
   agente avisa de que el dispositivo se quitó o si responde `TargetUnavailable`.
 - El driver lo comunica al engine con el mismo `ReasonCode.TargetUnavailable` que usa hoy
   `FileWriter`. El destino pasa a **Desconectado**, con su cola, su % y su media intactos. Los demás
@@ -299,7 +299,27 @@ Como todas las apps son iguales, los mensajes van en los dos sentidos: cada app 
 - El «Hoy» de este PC no cambia: lo copiado a un destino remoto se apunta aquí como cualquier otro
   destino, con el nombre del equipo.
 
-## 5. Fases
+## 5. Wifi
+
+Por wifi, las apps se comunican igual que por cable si los dos PC están en la **misma red IP**: todo
+va por TCP y TLS, que no distinguen el medio. Lo que cambia es lo que puede fallar.
+
+| Caso | Qué pasa | Qué hace la app |
+|---|---|---|
+| **Aislamiento de clientes** (redes de invitados, hoteles, algunos routers) | Los equipos no se ven entre sí: ni mDNS ni conexión directa. | Si el alta a mano no conecta y el equipo está en la misma subred, dice «Esta red no deja que los equipos se vean entre sí (aislamiento de clientes). Usa otra red o desactívalo en el router». Nunca lo da como «equipo apagado». |
+| **mDNS filtrado** (mesh, wifi de empresa) | No aparece en «Equipos en la red», aunque se pueda conectar. | Alta a mano por `IP:puerto`. Si al router le da por cambiar la IP, el equipo se reconoce igual por su certificado: la app prueba la última IP conocida, luego mDNS, y si no, pide la nueva IP sin volver a emparejar. |
+| **Cortes cortos** (roaming entre puntos de acceso, microcortes) | El socket se cae o faltan `PING`. | Es desconexión: no gasta reintentos y la sesión sigue. El plazo de `PING` tiene un valor más tolerante para wifi (por defecto 3 fallos × 2 s por cable, 5 × 2 s por wifi; la app sabe por qué interfaz sale). El agente mantiene el arriendo 60 s, así que un corte de pocos segundos solo cuesta recopiar el fichero que se cortó. |
+| **Velocidad baja o variable** | Un destino por wifi va mucho más lento que uno por cable. | Con los créditos, se porta como un disco lento: con `SlowTargetPolicy.Wait` acumula hasta su tope de RAM y no frena a los demás mientras quede RAM. La UI enseña «por wifi» junto al destino. Antes de recomendar nada, se mide con `--bench` (wifi 5 y wifi 6, cerca y lejos del router). |
+| **Un equipo por cable y otro por wifi** | Misma red IP: funciona. | Nada especial. El límite es el tramo de wifi. |
+| **Sin router: punto de acceso de un portátil** | Los dos equipos quedan en la misma red IP. | Debería funcionar como cualquier red. Se prueba en macOS (Compartir Internet) y Windows (Zona con cobertura inalámbrica móvil), que a veces aíslan a los clientes. |
+| **Sin router: Wi-Fi Direct** | No hay red IP común sin configurarla en el sistema. | **No se cubre.** Si se quiere, sería otra fase con código de cada sistema. |
+| **Teléfonos y tabletas por wifi** | No tienen la app ni el servidor. | **No se cubre.** Sería otro proyecto: una app móvil que haga de agente, o un driver de otro tipo. |
+
+Seguridad por wifi: nada cambia. Una red wifi compartida es justo donde el TLS con certificado fijado y
+el código atado al canal importan más. El agente solo escucha en redes marcadas como privadas por
+el sistema, nunca en una pública.
+
+## 6. Fases
 
 Ninguna fase se empieza sin aprobarla. R3 y siguientes dependen de que se aprueben los drivers, que
 CLAUDE.md deja para más adelante.
@@ -313,7 +333,7 @@ CLAUDE.md deja para más adelante.
 | **R4** | Explorador remoto (listar, renombrar, borrar), mover con destino remoto, `Verify.Hash` | Sí | Tests de cada operación y del mover con un destino remoto desconectado |
 | **R5** | El PC remoto como **origen** (`ISourceReader` remoto, un lector por volumen remoto con clave `agent:<id>/<volumen>`), QUIC si las medidas lo justifican, `Resume.Checkpoint` remoto | Sí | Por definir al llegar |
 
-## 6. Riesgos
+## 7. Riesgos
 
 ### Firewall y red
 
@@ -324,8 +344,8 @@ CLAUDE.md deja para más adelante.
 - **Linux:** `ufw` o `firewalld` no se tocan solos; la app explica el comando.
 - **mDNS no cruza subredes** y muchas redes de empresa o de invitados lo bloquean: siempre hay alta a
   mano por `IP:puerto`.
-- **Wi-Fi:** cortes cortos son desconexiones (sin gastar reintentos), no fallos. Se medirá si el plazo
-  de `PING` necesita ser mayor en Wi-Fi.
+- **Wifi:** aislamiento de clientes, mDNS filtrado, cortes cortos y velocidad variable; ver
+  sección 5.
 
 ### Versiones
 

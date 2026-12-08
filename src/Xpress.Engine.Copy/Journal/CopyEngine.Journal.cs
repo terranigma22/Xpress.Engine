@@ -17,9 +17,10 @@ public sealed partial class CopyEngine
                 var open = _state.Transfers.Values.Where(t => t.Target == target).Concat(target.Work.Failed.Where(f => f.Transient))
                     .OrderBy(t => t.Id).Select(FileOf).ToList();
                 var failed = target.Work.Failed.Where(f => !f.Transient).OrderBy(t => t.Id).Select(FileOf).ToList();
-                if (open.Count + failed.Count == 0) continue;
+                var noRoom = target.Work.NoRoom.All.Select(e => new JournalFile(e.File.FullPath, e.File.Length, e.File.LastWriteUtc, e.Relative)).ToList();
+                if (open.Count + failed.Count + noRoom.Count == 0) continue;
                 targets.Add(new JournalTarget(target.SessionId, target.Root, target.Identity.Values, JournalConfig.Of(target.Config),
-                    target.Marker.Failed, [.. target.Work.Deliveries.All], open, failed, target.Labels));
+                    target.Marker.Failed, [.. target.Work.Deliveries.All], open, failed, target.Labels, noRoom.Count == 0 ? null : noRoom));
             }
             if (targets.Count == 0) return null;
             var moves = _moves.Open.Select(MoveOf).ToList();
@@ -53,34 +54,37 @@ public sealed partial class CopyEngine
 
         // Dónde está ahora cada dispositivo: su marca lo dice. Puede que el cliente ya lo registrara
         // al arrancar como destino nuevo (vacío), en su ruta de antes o en otra.
-        List<string> roots;
-        lock (Sync) roots = [.. session.Targets.Select(e => NormalizeRoot(e.Root)), .. _state.Targets.Where(IsEmptyConnected).Select(t => t.Root)];
-        var markers = roots.Distinct(Planner.PathComparer)
-            .Select(r => (Root: r, Marker: Directory.Exists(r) ? SessionMarker.Read(r) : null))
+        // Cada raíz con su driver: el de un destino ya registrado, o el de serie para las del diario.
+        List<ITargetDriver> drivers;
+        lock (Sync) drivers = [.. _state.Targets.Where(IsEmptyConnected).Select(t => t.Driver),
+            .. session.Targets.Select(e => new FileSystemTargetDriver(NormalizeRoot(e.Root)))];
+        var markers = drivers.DistinctBy(d => d.Root, Planner.PathComparer)
+            .Select(d => (Driver: d, Marker: d.RootExists() ? d.ReadMarker() : null))
             .Where(m => m.Marker is not null).ToList();
         // Sin marca (terminó justo antes del apagón y la quitó): en su ruta, sin marca de otra sesión
         // y con sus ficheros ya completos.
         foreach (var entry in session.Targets)
         {
             var root = NormalizeRoot(entry.Root);
-            if (markers.Any(m => m.Marker == entry.SessionId) || !Directory.Exists(root) || SessionMarker.Read(root) is not null) continue;
-            var evidence = entry.Delivered.Any(d => IsComplete(new SourceFile(d.SourcePath, d.Length, d.SourceLastWriteUtc, "", null), Path.Combine(root, d.RelativePath)))
-                || entry.Pending.Any(f => IsComplete(new SourceFile(f.Source, f.Length, f.LastWriteUtc, "", null), Path.Combine(root, f.Destination)));
-            if (evidence) markers.Add((root, entry.SessionId));
+            if (markers.Any(m => m.Marker == entry.SessionId)) continue;
+            var driver = drivers.First(d => Planner.PathComparer.Equals(d.Root, root));
+            if (!driver.RootExists() || driver.ReadMarker() is not null) continue;
+            var evidence = Complete(driver, entry.Delivered.Select(d => (new SourceFile(d.SourcePath, d.Length, d.SourceLastWriteUtc, "", null), d.RelativePath))).Count > 0
+                || Complete(driver, entry.Pending.Select(f => (new SourceFile(f.Source, f.Length, f.LastWriteUtc, "", null), f.Destination))).Count > 0;
+            if (evidence) markers.Add((driver, entry.SessionId));
         }
 
         // Lo que ya está completo en el dispositivo (se terminó justo antes del apagón, sin tiempo de
         // anotarlo) no se vuelve a copiar. Se mira antes de encolar: un lector lo cogería al instante.
-        Dictionary<Guid, string> present;
-        lock (Sync) present = _state.Targets.Where(t => t.IsConnected).ToDictionary(t => t.SessionId, t => t.Root);
+        Dictionary<Guid, ITargetDriver> present;
+        lock (Sync) present = _state.Targets.Where(t => t.IsConnected).ToDictionary(t => t.SessionId, t => t.Driver);
         var complete = new HashSet<(Guid, string)>();
         foreach (var entry in session.Targets)
         {
-            var root = present.GetValueOrDefault(entry.SessionId) ?? markers.FirstOrDefault(m => m.Marker == entry.SessionId).Root;
-            if (root is null) continue;
-            foreach (var f in entry.Pending)
-                if (IsComplete(new SourceFile(f.Source, f.Length, f.LastWriteUtc, "", null), Path.Combine(root, f.Destination)))
-                    complete.Add((entry.SessionId, f.Destination));
+            var driver = present.GetValueOrDefault(entry.SessionId) ?? markers.FirstOrDefault(m => m.Marker == entry.SessionId).Driver;
+            if (driver is null) continue;
+            foreach (var destination in Complete(driver, entry.Pending.Select(f => (new SourceFile(f.Source, f.Length, f.LastWriteUtc, "", null), f.Destination))))
+                complete.Add((entry.SessionId, destination));
         }
 
         CopyJob job;
@@ -96,20 +100,20 @@ public sealed partial class CopyEngine
                 if (target is null)
                 {
                     var config = entry.ToConfig();
-                    Validate(config);
                     // Con su marca a la vista, está conectado; el destino vacío que se registró ahí sobra.
-                    var found = markers.FirstOrDefault(m => m.Marker == entry.SessionId).Root;
+                    var found = markers.FirstOrDefault(m => m.Marker == entry.SessionId).Driver;
+                    var driver = found ?? new FileSystemTargetDriver(root);
+                    Validate(config, driver.Capabilities);
                     if (found is not null)
                     {
-                        root = found;
-                        var empty = _state.Targets.FirstOrDefault(t => Planner.PathComparer.Equals(t.Root, found) && IsEmptyConnected(t));
+                        var empty = _state.Targets.FirstOrDefault(t => Planner.PathComparer.Equals(t.Root, found.Root) && IsEmptyConnected(t));
                         if (empty is not null)
                         {
                             _state.Targets.Remove(empty);
                             empty.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene
                         }
                     }
-                    target = new Target(this, _state.NextTargetId(), root, config, identity, entry.SessionId)
+                    target = new Target(this, _state.NextTargetId(), driver, config, identity, entry.SessionId)
                     {
                         Labels = entry.Labels ?? new Dictionary<string, string>(),
                     };
@@ -151,11 +155,17 @@ public sealed partial class CopyEngine
                     target.Work.Failed.Add(t);
                     _state.Use(t);   // se puede reintentar: aún leerá su origen
                 }
+                foreach (var f in entry.NoRoom ?? [])
+                {
+                    var source = Path.GetFullPath(f.Source);
+                    target.Work.NoRoom.Add(new NoRoomEntry(_state.NextTransferId(),
+                        new SourceFile(source, f.Length, f.LastWriteUtc, VolumeFor(source), null), f.Destination));
+                }
             }
             RestoreMoves(session, job, VolumeFor);
             _journal.MarkDirty();
             job.TryFinish(_hub);
-            foreach (var target in job.Targets.Where(t => !t.Work.HasOpenWork)) _markers.ReleaseLater(target);
+            foreach (var target in job.Targets.Where(t => !t.Work.HasOpenWork)) TargetIdle(target);
         }
         Kick();
         return job;
@@ -218,7 +228,8 @@ public sealed partial class CopyEngine
             restored = [.. _state.Transfers.Values.Where(t => t.Target == target && t.Restored)];
             foreach (var t in restored) t.Restored = false;   // se mira una sola vez
         }
-        var done = restored.Where(t => IsComplete(t.File, t.DestinationPath)).ToList();
+        var driver = target.Driver;
+        var done = CompleteAt(driver, [.. restored.Select(t => (t.File, PartFiles.RelativePath(t)))]).Select(i => restored[i]).ToList();
         if (done.Count == 0) return;
 
         bool idle;
@@ -233,5 +244,34 @@ public sealed partial class CopyEngine
             idle = !target.Work.HasOpenWork;
         }
         if (idle) _markers.ReleaseIfIdle(target);
+    }
+
+    /// <summary>
+    /// De los ficheros dados (origen y ruta en el destino), los que el dispositivo ya tiene completos:
+    /// con su nombre final, su tamaño y su fecha. Se pregunta al driver en lote, fuera del candado.
+    /// Si el dispositivo no responde, ninguno. Nunca lanza.
+    /// </summary>
+    private static List<string> Complete(ITargetDriver driver, IEnumerable<(SourceFile File, string Relative)> files)
+    {
+        var list = files.ToList();
+        return [.. CompleteAt(driver, list).Select(i => list[i].Relative)];
+    }
+
+    /// <summary>Como <see cref="Complete"/>, pero devuelve las posiciones en <paramref name="list"/>.</summary>
+    private static List<int> CompleteAt(ITargetDriver driver, List<(SourceFile File, string Relative)> list)
+    {
+        if (list.Count == 0) return [];
+        try
+        {
+            var stats = driver.Stat([.. list.Select(f => PartFiles.Normalize(f.Relative))]);
+            var result = new List<int>();
+            for (var i = 0; i < list.Count; i++)
+                if (stats[i] is { } stat && Planner.IsIdentical(list[i].File, stat, TimeSpan.FromSeconds(2))) result.Add(i);
+            return result;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return [];
+        }
     }
 }

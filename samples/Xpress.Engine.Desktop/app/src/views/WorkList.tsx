@@ -8,12 +8,13 @@ import { FilterMenu } from '../FilterMenu';
 import { Marquee } from '../Marquee';
 import { useMarquee } from '../useMarquee';
 
-const filters: { key: WorkState | 'all'; label: string; icon: 'files' | 'clock' | 'copying' | 'check' | 'alert' }[] = [
+const filters: { key: WorkState | 'all'; label: string; icon: 'files' | 'clock' | 'copying' | 'check' | 'alert' | 'hdd' }[] = [
   { key: 'all', label: 'Todo', icon: 'files' },
   { key: 'queued', label: 'Por copiar', icon: 'clock' },
   { key: 'copying', label: 'Copiando', icon: 'copying' },
   { key: 'done', label: 'Copiado', icon: 'check' },
   { key: 'failed', label: 'Con error', icon: 'alert' },
+  { key: 'noroom', label: 'No caben', icon: 'hdd' },
 ];
 
 /** Una fila de la lista con su clave fija. */
@@ -61,13 +62,15 @@ function StateCell({ w }: { w: WorkItem }) {
       : <span className="estate mute">Por copiar</span>;
     case 'done': return <span className="estate ok"><Icon name="check" size={13} />Copiado</span>;
     case 'failed': return <span className="estate bad" data-tip={w.reason ?? undefined}><Icon name="alert" size={13} />Error</span>;
+    case 'noroom': return <span className="estate warn" data-tip={w.reason ?? 'No cabe en el espacio libre del dispositivo'}><Icon name="hdd" size={13} />No cabe</span>;
     default: return <span className="estate mute"><Icon name="x" size={13} />Cancelado</span>;
   }
 }
 
 /**
  * La lista de trabajo del destino, en el explorador: lo que copia, lo que espera (en el orden en que se
- * copiará), lo fallido, lo cancelado y lo entregado. Se cancela un fichero o se pide copiarlo primero.
+ * copiará), lo fallido, lo que no cabe, lo cancelado y lo entregado. Se cancela un fichero o se pide
+ * copiarlo primero; lo que no cabe se encola otra vez, se quita o se vacía.
  */
 export function WorkList({ target, canDelete, onBack, fail }: {
   target: TargetView;
@@ -141,6 +144,10 @@ export function WorkList({ target, canDelete, onBack, fail }: {
   const chosen = useMemo(() => shown.filter(x => selected.has(x.key)).map(x => x.w), [shown, selected]);
   const canFirst = chosen.filter(w => w.state === 'queued' && w.id > 0);
   const canCancel = chosen.filter(w => (w.state === 'queued' || w.state === 'copying') && w.id > 0);
+  // «No caben»: lo elegido de ahí, o toda la lista si no se elige nada de ella.
+  const canRequeue = chosen.filter(w => w.state === 'noroom');
+  const noRoom = counts.noroom ?? 0;
+  const [askClear, setAskClear] = useState(false);
   // Eliminar: lo que falta, lo fallido y lo cancelado sale de la lista (lo que espera no se copia);
   // lo ya copiado se borra del dispositivo, si deja borrar.
   const toRemove = chosen.filter(w => w.state !== 'done' && w.id > 0);
@@ -223,6 +230,15 @@ export function WorkList({ target, canDelete, onBack, fail }: {
       })
       .catch(fail);
   };
+  const requeue = () => {
+    setMenu(null);
+    api.requeueNoRoom(target.id, canRequeue.length ? canRequeue.map(w => w.id) : undefined)
+      .then(() => { setSelection([]); setTick(t => t + 1); }).catch(fail);
+  };
+  const clear = () => {
+    setAskClear(false);
+    api.clearNoRoom(target.id).then(() => { setSelection([]); setTick(t => t + 1); }).catch(fail);
+  };
   const cancel = () => {
     setAskCancel(false);
     api.cancelWork(target.id, canCancel.map(w => w.id)).then(() => { setSelection([]); setTick(t => t + 1); }).catch(fail);
@@ -234,10 +250,17 @@ export function WorkList({ target, canDelete, onBack, fail }: {
       <FilterMenu label="Mostrar" value={filter} onChange={f => { setFilter(f); setSelection([]); }}
         options={filters.map(f => ({ ...f, count: counts[f.key] ?? 0, tone: f.key === 'failed' && counts.failed ? 'bad' as const : f.key === 'done' ? 'ok' as const : undefined }))} />
       <span className="grow" />
+      {noRoom > 0 && <>
+        <button className="ib" aria-label="Encolar otra vez" disabled={!canRequeue.length && !noRoom} onClick={requeue}
+          data-tip={canRequeue.length ? `Encolar otra vez lo seleccionado de «No caben» (${canRequeue.length})` : `Encolar otra vez «No caben» (${noRoom}): entra en orden lo que ya cabe`}>
+          <Icon name="retry" size={15} /></button>
+        <button className="ib danger" aria-label="Vaciar «No caben»" data-tip="Vaciar «No caben»: no se copiarán" onClick={() => setAskClear(true)}>
+          <Icon name="hdd" size={15} /></button>
+      </>}
       <button className="ib" data-tip="Copiar primero lo seleccionado" aria-label="Copiar primero" disabled={!canFirst.length} onClick={first}><Icon name="up" size={15} /></button>
       <button className="ib danger" data-tip="Cancelar lo seleccionado que falta por copiar" aria-label="Cancelar" disabled={!canCancel.length} onClick={() => setAskCancel(true)}><Icon name="x" size={15} /></button>
       <button className="ib danger" aria-label="Eliminar" disabled={!toEliminate} onClick={() => setAskDelete(true)}
-        data-tip={`Eliminar lo seleccionado:\nlo que falta por copiar, con error o cancelado sale de la lista${canDelete ? '\ny lo ya copiado se borra del dispositivo' : '\n(lo ya copiado no: este dispositivo no deja borrar)'}`}>
+        data-tip={`Eliminar lo seleccionado:\nlo que falta por copiar, con error, que no cabe o cancelado sale de la lista${canDelete ? '\ny lo ya copiado se borra del dispositivo' : '\n(lo ya copiado no: este dispositivo no deja borrar)'}`}>
         <Icon name="trash" size={15} /></button>
     </header>
 
@@ -281,6 +304,7 @@ export function WorkList({ target, canDelete, onBack, fail }: {
     {menu && (
       <div className="menu" style={{ left: menu.x, top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
         <button role="menuitem" disabled={!canFirst.length} onClick={first}><Icon name="up" size={13} />Copiar primero{canFirst.length > 1 ? ` (${canFirst.length})` : ''}</button>
+        {canRequeue.length > 0 && <button role="menuitem" onClick={requeue}><Icon name="retry" size={13} />Encolar otra vez{canRequeue.length > 1 ? ` (${canRequeue.length})` : ''}</button>}
         <hr />
         <button role="menuitem" className="danger" disabled={!canCancel.length} onClick={() => { setMenu(null); setAskCancel(true); }}>
           <Icon name="x" size={13} />Cancelar{canCancel.length > 1 ? ` (${canCancel.length})` : ''}</button>
@@ -292,6 +316,11 @@ export function WorkList({ target, canDelete, onBack, fail }: {
       <Confirm text={`Se cancela${canCancel.length === 1 ? '' : 'n'} ${canCancel.length} fichero${canCancel.length === 1 ? '' : 's'} de ${deviceName(target)}`}
         detail="No se copiarán a este dispositivo. Lo ya copiado se queda."
         yes="Cancelar" onYes={cancel} onNo={() => setAskCancel(false)} />
+    )}
+    {askClear && (
+      <Confirm text={`Se vacía «No caben» de ${deviceName(target)}`}
+        detail={`${noRoom} fichero${noRoom === 1 ? '' : 's'} sale${noRoom === 1 ? '' : 'n'} de la lista y no se copia${noRoom === 1 ? '' : 'n'}.`}
+        yes="Vaciar" onYes={clear} onNo={() => setAskClear(false)} />
     )}
     {askDelete && (
       <Confirm text={`Se elimina${toEliminate === 1 ? '' : 'n'} ${toEliminate} fichero${toEliminate === 1 ? '' : 's'} de ${deviceName(target)}`}

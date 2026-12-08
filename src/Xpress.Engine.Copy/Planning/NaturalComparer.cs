@@ -25,6 +25,13 @@ internal sealed class NaturalComparer : IComparer<string>
                 if (c != 0) return c;
                 continue;
             }
+            // Atajo: iguales, o letras ASCII iguales sin mayúsculas (lo normal en rutas largas con el
+            // mismo principio). Solo lo distinto pasa por la comparación cultural, que es lenta.
+            if (x[i] == y[j] || (char.IsAscii(x[i]) && char.IsAscii(y[j]) && char.ToLowerInvariant(x[i]) == char.ToLowerInvariant(y[j])))
+            {
+                i++; j++;
+                continue;
+            }
             var d = string.Compare(x, i, y, j, 1, StringComparison.CurrentCultureIgnoreCase);
             if (d != 0) return d;
             i++; j++;

@@ -17,6 +17,7 @@
   <data name="Reason_MovedInPlace" xml:space="preserve"><value>Moved into place on the target.</value></data>
   <data name="Reason_AlreadyThere" xml:space="preserve"><value>Already on the target.</value></data>
   <data name="Reason_NotEnoughSpace" xml:space="preserve"><value>Not enough space on the target.</value></data>
+  <data name="Reason_NoRoom" xml:space="preserve"><value>Does not fit in the free space of the target.</value></data>
   <data name="Reason_DiskFull" xml:space="preserve"><value>No space left on the target.</value></data>
   <data name="Reason_FileTooLarge" xml:space="preserve"><value>The file is too large for the target's file system.</value></data>
   <data name="Reason_PathTooLong" xml:space="preserve"><value>The path is too long for the target.</value></data>
@@ -109,4 +110,8 @@
   <data name="MoveOnlyCopy" xml:space="preserve"><value>Moving only works with the Copy mode.</value></data>
   <data name="MoveNeedsRecycleBin" xml:space="preserve"><value>Moving to the recycle bin needs EngineServices.RecycleBin.</value></data>
   <data name="CloneNoMove" xml:space="preserve"><value>Cloning only copies: it cannot move.</value></data>
+  <data name="DriverNoChunks" xml:space="preserve"><value>This device cannot be written in chunks: it cannot be a target.</value></data>
+  <data name="DriverCannotRename" xml:space="preserve"><value>This device does not allow renaming files: it cannot be copied to safely.</value></data>
+  <data name="DriverNoUnbuffered" xml:space="preserve"><value>WriteMode.Unbuffered: this device cannot be written without the system cache.</value></data>
+  <data name="DriverNoFileSystem" xml:space="preserve"><value>{0} is not a folder on this computer: browsing, moving, removing and the modes that delete are not available there.</value></data>
 </root>

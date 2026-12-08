@@ -35,7 +35,7 @@ otra carpeta: es lo que usan los tests del Host y las pruebas con un servidor ap
 | Cómo se lee el origen | `Reading/SharedReader*.cs` (compartido), `Reading/IsolatedWorker.cs` (aislado), `Reading/ReaderRegistry.cs`; sus colas, agrupadas por fichero de origen, en `Reading/TransferQueue.cs` |
 | Rendimiento con miles de ficheros | `docs/rendimiento.md`, `ListScaleTests` |
 | Cómo se reparte y se devuelve la RAM | `docs/memoria.md`, `Memory/MemoryManager.cs`, `Memory/RamBudget.cs`, `Memory/BlockPool.cs` |
-| Cómo se escribe sin dejar basura | `Writing/FileWriter.cs` |
+| Cómo se escribe sin dejar basura | `Abstractions/ITargetDriver.cs` (el contrato), `Writing/FileSystemTargetDriver.cs` (el de serie), `Writing/PartFiles.cs` (cómo lo pide el engine) |
 | Desconexión, reconexión y marca de sesión | `Devices/ReconnectMonitor.cs`, `Devices/SessionMarkerService.cs`, `Devices/CopyEngine.Devices.cs` |
 | La lista de trabajo y «Clonar lista» | `Jobs/CopyEngine.WorkList.cs` |
 | Mover: cuándo se quita un origen | `Jobs/MoveLedger.cs` (decide), `Jobs/CopyEngine.Move.cs` (comprueba y quita), `EngineState.SourceUsers` (quién puede leer aún cada origen) |
@@ -57,7 +57,7 @@ al mover un fichero.
 | Carpeta | Qué hay |
 |---|---|
 | raíz | `CopyEngine.cs`: la fachada (creación, `Copy`, `Clone`, pausa, cierre) |
-| `Abstractions/` | Interfaces enchufables (`IClock`, `IVolumeResolver`, `IDeviceProbe`, `IFileFilter`, `IHistorySink`, `IJournalStore`, `IPriorityStrategy`, `ICopyEngine`), `EngineServices` y costuras internas (`IEngineIo`, `EngineTimings`) |
+| `Abstractions/` | Interfaces enchufables (`IClock`, `IVolumeResolver`, `IDeviceProbe`, `IFileFilter`, `IHistorySink`, `IJournalStore`, `IPriorityStrategy`, `ICopyEngine`, `ITargetDriver`), `EngineServices` y costuras internas (`IEngineIo`, `EngineTimings`) |
 | `Configuration/` | Opciones públicas: `EngineOptions`, `TargetConfig`, `CopyOptions`, presets de memoria |
 | `Core/` | `EngineState` (estado y candado del núcleo), `Transfer`, `PauseGate`, colas y ciclo de vida |
 | `Delivery/` | `TargetDeliveries`: lo que hay en cada dispositivo |
@@ -73,9 +73,9 @@ al mover un fichero.
 | `Planning/` | Planificar, sincronizar, quitar tirando, estructura |
 | `Reading/` | Lectores compartido y aislado, registro de lectores, volúmenes |
 | `Resources/` | `Strings.resx` (inglés, neutro) y `Strings.es.resx`; `Texts`, que los sirve por código en el idioma de `CopyEngine.Culture` (cambiable en caliente: una sola instancia por engine, pasada por constructor) y crea las excepciones con su código en `Exception.Data`; `ReasonIOException`, un error de E/S con su `ReasonCode`. Ningún texto se escribe en el código: lo comprueba `LocalizationTests` |
-| `Targets/` | `Target`, `TargetWork`, identidad del dispositivo |
+| `Targets/` | `Target`, `TargetWork`, identidad del dispositivo, «No caben» (`NoRoomList`, `CopyEngine.NoRoom.cs`) |
 | `Telemetry/` | `TelemetryService`, velocidad, foto |
-| `Writing/` | `FileWriter`, escritura sin caché, volcado |
+| `Writing/` | `FileSystemTargetDriver` (el driver de carpetas: `.xpart`, volcado, renombrado), escritura sin caché, `PartFiles` |
 
 `CopyEngine` es una clase parcial: cada área tiene su trozo (`<Área>/CopyEngine.<Área>.cs`) con
 la parte de la fachada que le toca. La lógica con estado propio vive en servicios aparte, que
@@ -138,8 +138,8 @@ Reglas:
 2. **Leer.** Un lector compartido por volumen de origen lee cada fichero una vez y reparte los
    bloques a todos los destinos compartidos. Un destino aislado tiene su propio lector para no
    frenar al resto.
-3. **Escribir.** `FileWriter` escribe en un `.xpart`, lo vuelca y solo entonces lo renombra a su
-   nombre final. Un corte deja el `.xpart`, nunca un fichero a medias con el nombre bueno.
+3. **Escribir.** El driver del destino (`Target.Driver`; el de serie, `FileSystemTargetDriver`) escribe
+   en un `.xpart`, lo vuelca y solo entonces lo renombra a su nombre final. Un corte deja el `.xpart`, nunca un fichero a medias con el nombre bueno.
 4. **Entregar.** Al terminar, `OnCompleted` cuenta el fichero y llama a
    `TargetDeliveries.Record`: apunta la ruta, de dónde vino, su tamaño y su fecha. Después publica
    el evento y anota la línea del historial.
@@ -178,7 +178,7 @@ En `TargetDeliveries`:
 - `Sample`: unos pocos ficheros ya completados, como prueba para reconocer el dispositivo cuando
   vuelve con otra ruta.
 
-En `TargetWork`, fuera de las entregas: `FilesFailed`, `FilesSkipped`, `FilesDeleted`, `FilesMoved`,
+En `TargetWork`, fuera de las entregas: «No caben» (`NoRoom`, lo que no cupo al encolar), `FilesFailed`, `FilesSkipped`, `FilesDeleted`, `FilesMoved`,
 recopias (`FilesRecopied`, `RepeatsOpen`); la velocidad está en `TargetSpeed`. No son «lo que hay en el dispositivo»; son
 historia de la sesión.
 

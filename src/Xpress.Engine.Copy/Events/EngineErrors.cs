@@ -28,4 +28,11 @@ public static class EngineErrors
         ArgumentNullException.ThrowIfNull(error);
         return Texts.ArgsOf(error);
     }
+
+    /// <summary>
+    /// Un error de copia con su motivo, para un driver de destino (<see cref="ITargetDriver"/>): el
+    /// engine lo trata y lo traduce igual que los suyos (por ejemplo, <see cref="ReasonCode.WrongSize"/>
+    /// o <see cref="ReasonCode.TargetUnavailable"/>).
+    /// </summary>
+    public static IOException Reason(ReasonCode code, params object?[] args) => new ReasonIOException(code, args);
 }

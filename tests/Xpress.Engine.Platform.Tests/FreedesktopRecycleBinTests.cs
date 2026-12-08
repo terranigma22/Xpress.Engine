@@ -28,7 +28,9 @@ public sealed class FreedesktopRecycleBinTests : IDisposable
         Assert.Equal("hola", File.ReadAllText(Path.Combine(Trash, "files", "mi fichero.txt")));
         var info = File.ReadAllText(Path.Combine(Trash, "info", "mi fichero.txt.trashinfo"));
         Assert.StartsWith("[Trash Info]\n", info);
-        Assert.Contains("Path=" + Path.GetFullPath(file).Replace(" ", "%20"), info);
+        // Como URL: todo escapado menos lo no reservado y «/» (en Windows también «:» y «\»).
+        var escaped = string.Join('/', Path.GetFullPath(file).Split('/').Select(Uri.EscapeDataString));
+        Assert.Contains("Path=" + escaped, info);
         Assert.Contains("DeletionDate=", info);
     }
 

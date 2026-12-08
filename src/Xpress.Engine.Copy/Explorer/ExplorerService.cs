@@ -29,7 +29,8 @@ internal sealed partial class ExplorerService(
     /// </summary>
     public DeviceIndex? IndexFor(Target target)
     {
-        if (!options.ExplorerCache) return null;
+        // De momento, el índice solo sabe recorrer carpetas de este equipo.
+        if (!options.ExplorerCache || !target.Driver.Capabilities.FileSystem) return null;
         DeviceIndex? old = null;
         DeviceIndex? result;
         lock (_sync)

@@ -42,6 +42,9 @@ public sealed partial class CopyEngine
             // no sale: cancelar lo saca de la lista (los contadores de la sesión sí lo cuentan).
             foreach (var t in FailedShown(target, live))
                 items.Add(new WorkItem(t.Id, RelativeOf(t), t.File.Length, WorkState.Failed, Reason: t.FailReason));
+            var noRoom = Texts.Reason(ReasonCode.NoRoom).Text;
+            foreach (var e in target.Work.NoRoom.All)
+                items.Add(new WorkItem(e.Id, e.Relative, e.File.Length, WorkState.NoRoom, Reason: noRoom));
             foreach (var d in target.Work.Deliveries.All.OrderBy(d => d.LastCopiedUtc))
                 items.Add(new WorkItem(0, d.RelativePath, d.Length, WorkState.Done));
             return items;
@@ -57,6 +60,7 @@ public sealed partial class CopyEngine
                 .Select(t => t.DestinationPath).ToList();
             return live.Count
                 + FailedShown(target, new HashSet<string>(live, Planner.PathComparer)).Count()
+                + target.Work.NoRoom.Count
                 + target.Work.Deliveries.Count;
         }
     }
@@ -89,6 +93,11 @@ public sealed partial class CopyEngine
                     live.Add(id);
                     // Un fallo que esperaba reintento también está en la lista de fallidos.
                     target.Work.Failed.Remove(t);
+                    removed++;
+                }
+                else if (target.Work.NoRoom.Remove(id) is not null)
+                {
+                    _journal.MarkDirty();
                     removed++;
                 }
                 else if (target.Work.Failed.FirstOrDefault(f => f.Id == id) is { } failed)

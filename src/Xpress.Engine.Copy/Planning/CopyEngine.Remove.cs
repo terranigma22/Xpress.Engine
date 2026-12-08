@@ -25,6 +25,8 @@ public sealed partial class CopyEngine
 
     private RemovalPlan PlanRemovalFor(Target target, List<SourceFile> files, CopyOptions options)
     {
+        if (!target.Driver.Capabilities.FileSystem)
+            return new RemovalPlan(target.Id, target.Root, [], [], 0, [], Texts.Format(MessageCode.DriverNoFileSystem, target.Root)) { RefusedCode = MessageCode.DriverNoFileSystem };
         if (!target.IsConnected || !target.RootExists)
             return new RemovalPlan(target.Id, target.Root, [], [], 0, [], Texts.Get(MessageCode.DeviceNotConnected)) { RefusedCode = MessageCode.DeviceNotConnected };
         var structure = StructureFor(options, target);

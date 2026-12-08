@@ -16,7 +16,7 @@ internal sealed class SessionMarkerService(Lock coreSync, BackgroundWork backgro
             if (target.Marker.OnDisk) return;
             try
             {
-                SessionMarker.Write(target.Root, target.SessionId);
+                target.Driver.WriteMarker(target.SessionId);
                 target.Marker.OnDisk = true;
                 target.Marker.Failed = false;
             }
@@ -45,7 +45,7 @@ internal sealed class SessionMarkerService(Lock coreSync, BackgroundWork backgro
             if (open || !target.Marker.OnDisk || !target.IsConnected) return;
             try
             {
-                SessionMarker.Delete(target.Root);
+                target.Driver.DeleteMarker();
                 target.Marker.OnDisk = false;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)

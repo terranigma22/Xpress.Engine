@@ -54,43 +54,46 @@ public sealed partial class CopyEngine
     }
 
     /// <summary>Un parcial no se pudo borrar (el dispositivo no estaba): se borra al volver. Bajo <see cref="Sync"/> o fuera.</summary>
-    internal void NoteLeftover(Transfer t, FileWriter writer, bool deleted)
+    internal void NoteLeftover(Transfer t, ITargetPart part, bool deleted)
     {
-        if (!deleted) NoteLeftover(t, writer.PartialPath);
+        if (!deleted) NoteLeftover(t, part.Path);
     }
 
-    /// <summary>Un parcial que quedó en el dispositivo (dañado, retenido o sin borrar): se intenta borrar al volver y al terminar.</summary>
+    /// <summary>
+    /// Un parcial que quedó en el dispositivo (dañado, retenido o sin borrar), con su ruta relativa a la
+    /// raíz: se intenta borrar al volver y al terminar.
+    /// </summary>
     internal void NoteLeftover(Transfer t, string partial)
     {
-        lock (Sync) t.Target.Work.Leftovers.Add(Path.GetRelativePath(t.Target.Root, partial));
+        lock (Sync) t.Target.Work.Leftovers.Add(PartFiles.Normalize(partial));
     }
 
     /// <summary>Borra los parciales que quedaron en el dispositivo y que ya nadie está escribiendo. Nunca lanza.</summary>
     private void CleanLeftovers(Target target)
     {
         List<string> paths;
+        ITargetDriver driver;
         lock (Sync)
         {
             if (!target.IsConnected) return;
             var writing = _state.Transfers.Values.Where(t => t.Target == target && t.State == TransferState.Running)
-                .Select(t => t.DestinationPath + FileWriter.PartialExtension).ToHashSet(Planner.PathComparer);
-            paths = [.. target.Work.Leftovers.Select(r => Path.Combine(target.Root, r)).Where(p => !writing.Contains(p))];
+                .Select(t => PartFiles.RelativePath(t) + PartFiles.Extension).ToHashSet(Planner.PathComparer);
+            paths = [.. target.Work.Leftovers.Where(p => !writing.Contains(p))];
             target.Work.Leftovers.Clear();
+            driver = target.Driver;
         }
-        foreach (var path in paths)
-        {
-            try { File.Delete(path); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* se queda: nunca parece completo */ }
-        }
+        // Lo que no se pudo borrar se queda: nunca parece completo.
+        foreach (var path in paths) driver.DeletePart(path);
     }
 
     /// <summary>
     /// Reengancha una sesión desconectada en una ruta (la misma u otra): reubica las rutas de destino
     /// de todo lo pendiente y la marca como conectada. Bajo <see cref="Sync"/>.
     /// </summary>
-    private void Reattach(Target target, string newRoot, string how)
+    private void Reattach(Target target, ITargetDriver driver, string how)
     {
         var oldRoot = target.Root;
+        var newRoot = driver.Root;
         if (!Planner.PathComparer.Equals(oldRoot, newRoot))
         {
             foreach (var t in _state.Transfers.Values.Where(x => x.Target == target).ToList())
@@ -104,9 +107,10 @@ public sealed partial class CopyEngine
                 }
                 t.DestinationPath = moved;
             }
-            target.SetRoot(newRoot);
             _journal.MarkDirty();
         }
+        // El dispositivo puede volver con otro driver (otra conexión): se escribe por el nuevo.
+        target.SetDriver(driver);
         // Reconocido por su marca, la tiene; si no, se reescribirá antes del próximo fichero.
         target.Marker.OnDisk = how == "marca";
         target.Offline = new CancellationTokenSource();   // la vieja no se libera: puede estar cancelándose
@@ -120,13 +124,18 @@ public sealed partial class CopyEngine
     {
         CleanLeftovers(target);
         SkipRestoredDone(target);
+        RoomMayHaveFreed(target);   // vuelve: puede que con más sitio (se liberó estando fuera)
         Kick();
     }
 
     internal void ReconnectManually(Target target, string? newRoot)
     {
-        var full = newRoot is null ? target.Root : NormalizeRoot(newRoot);
-        if (!Directory.Exists(full)) throw Texts.Error(m => new DirectoryNotFoundException(m), MessageCode.FolderNotFound, full);
+        // Otra ruta solo tiene sentido en una carpeta: otro driver vuelve con AddTarget y su marca.
+        if (newRoot is not null && !target.Driver.Capabilities.FileSystem)
+            throw Texts.Error(m => new NotSupportedException(m), MessageCode.DriverNoFileSystem, target.Root);
+        var driver = newRoot is null ? target.Driver : new FileSystemTargetDriver(NormalizeRoot(newRoot));
+        var full = driver.Root;
+        if (!driver.RootExists()) throw Texts.Error(m => new DirectoryNotFoundException(m), MessageCode.FolderNotFound, full);
         lock (Sync)
         {
             if (target.IsConnected) return;
@@ -139,7 +148,7 @@ public sealed partial class CopyEngine
                 _state.Targets.Remove(other);
                 other.IsolatedBudget?.Pool.Clear();   // ese destino ya no existe: su RAM no se retiene
             }
-            Reattach(target, full, "manual");
+            Reattach(target, driver, "manual");
         }
         AfterReattach(target);
     }
@@ -156,7 +165,7 @@ public sealed partial class CopyEngine
     void ITelemetryHost.MarkDisconnected(Target target) => MarkDisconnected(target);
     IReadOnlyCollection<Target> IReconnectHost.RegisteredTargets => _state.Targets;
     void IReconnectHost.MarkDisconnected(Target target) => MarkDisconnected(target);
-    void IReconnectHost.Reattach(Target target, string newRoot, string how) => Reattach(target, newRoot, how);
+    void IReconnectHost.Reattach(Target target, ITargetDriver driver, string how) => Reattach(target, driver, how);
     void IReconnectHost.AfterReattach(Target target) => AfterReattach(target);
     void IReconnectHost.WatchDevices(ISet<Target> alive) => _explorer.WatchDevices(alive);
 }
