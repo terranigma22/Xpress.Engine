@@ -16,14 +16,21 @@ internal sealed class RemoteTargetDriver : ITargetDriver, ITargetBrowser
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
     private readonly Peer _peer;
     private readonly string _device;
+    private readonly HttpClient _probe;
     private readonly HttpClient _quick;
     private readonly HttpClient _data;
+    private readonly Func<bool> _offline;
 
-    public RemoteTargetDriver(Peer peer, string device, string root)
+    /// <param name="offline">El equipo se sabe que no responde (lo dice la lista de discos): no se le pregunta.</param>
+    public RemoteTargetDriver(Peer peer, string device, string root, Func<bool>? offline = null)
     {
         _peer = peer;
         _device = device;
         Root = root;
+        _offline = offline ?? (() => false);
+        // Por debajo del plazo de las sondas del engine (2 s): un equipo apagado, o un cortafuegos que
+        // no contesta, tiene que dar «no está» y no «tarda», o el destino nunca pasa a desconectado.
+        _probe = PeerHttp.Create(peer.CertificateHash, TimeSpan.FromMilliseconds(1500), token: peer.Token);
         _quick = PeerHttp.Create(peer.CertificateHash, TimeSpan.FromSeconds(4), token: peer.Token);
         // Un trozo de varios MB por wifi, o un disco lento al otro lado: más margen.
         _data = PeerHttp.Create(peer.CertificateHash, TimeSpan.FromMinutes(2), token: peer.Token);
@@ -49,7 +56,8 @@ internal sealed class RemoteTargetDriver : ITargetDriver, ITargetBrowser
 
     private AgentDeviceState? State()
     {
-        try { return Send<AgentDeviceState>(_quick, HttpMethod.Get, "state"); }
+        if (_offline()) return null;
+        try { return Send<AgentDeviceState>(_probe, HttpMethod.Get, "state"); }
         catch (Exception e) when (e is IOException or HttpRequestException or TaskCanceledException or JsonException)
         {
             return null;   // no responde: para el engine, el disco no está
@@ -79,7 +87,8 @@ internal sealed class RemoteTargetDriver : ITargetDriver, ITargetBrowser
 
     public Guid? ReadMarker()
     {
-        try { return Send<Guid?>(_quick, HttpMethod.Get, "marker"); }
+        if (_offline()) return null;
+        try { return Send<Guid?>(_probe, HttpMethod.Get, "marker"); }
         catch (Exception e) when (e is IOException or HttpRequestException or TaskCanceledException or JsonException)
         {
             return null;

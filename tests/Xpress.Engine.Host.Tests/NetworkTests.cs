@@ -76,6 +76,36 @@ public sealed class NetworkTests
     }
 
     [Fact]
+    public async Task A_disk_of_a_computer_that_goes_away_is_disconnected_and_keeps_its_name()
+    {
+        var a = await Node.Start("PC-A", "DATOS");
+        await using var b = await Node.Start("MAC-B", "FOTOS");
+        try
+        {
+            await b.Pair(a);
+            await b.WaitForTarget(t => t.GetProperty("name").GetString() == "DATOS · PC-A" && t.GetProperty("isConnected").GetBoolean());
+        }
+        finally
+        {
+            await a.DisposeAsync();   // se cierra la app del otro equipo
+        }
+        // Como un disco desenchufado: desconectado (sin gastar reintentos) y, sin trabajo, fuera de Destinos.
+        var engine = b.Services.GetRequiredService<CopyEngine>();
+        var target = engine.Targets.Single(t => t.Root.Contains("xpress-remote", StringComparison.Ordinal));
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+        while (target.IsConnected)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "El disco del otro equipo sigue como conectado.");
+            await Task.Delay(100, Ct);
+        }
+        var snapshot = await b.Http.GetFromJsonAsync<JsonElement>("/api/snapshot", Ct);
+        Assert.DoesNotContain(snapshot.GetProperty("targets").EnumerateArray(), t => t.GetProperty("root").GetString()!.Contains("xpress-remote", StringComparison.Ordinal));
+        // Con su nombre, no con la clave interna.
+        var catalog = b.Services.GetRequiredService<Xpress.Engine.Host.Services.DeviceCatalog>();
+        Assert.Equal("DATOS · PC-A", catalog.TargetName(engine.GetSnapshot().Targets.Single(t => t.Id == target.Id)));
+    }
+
+    [Fact]
     public async Task Files_are_copied_byte_by_byte_to_a_disk_of_another_computer()
     {
         await using var a = await Node.Start("PC-A", "DATOS");
@@ -343,6 +373,19 @@ public sealed class NetworkTests
         public async Task<NetworkStatus> Status() => (await Http.GetFromJsonAsync<NetworkStatus>("/api/network", Ct))!;
 
         public async Task<List<JsonElement>> Devices() => (await Http.GetFromJsonAsync<List<JsonElement>>("/api/devices", Ct))!;
+
+        public async Task<JsonElement> WaitForTarget(Func<JsonElement, bool> match)
+        {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            while (true)
+            {
+                var snapshot = await Http.GetFromJsonAsync<JsonElement>("/api/snapshot", Ct);
+                foreach (var t in snapshot.GetProperty("targets").EnumerateArray())
+                    if (t.GetProperty("root").GetString()!.Contains("xpress-remote", StringComparison.Ordinal) && match(t)) return t;
+                Assert.True(DateTime.UtcNow < deadline, "El destino del otro equipo no llegó al estado esperado.");
+                await Task.Delay(100, Ct);
+            }
+        }
 
         public async Task<JsonElement> WaitForDevice(string name)
         {

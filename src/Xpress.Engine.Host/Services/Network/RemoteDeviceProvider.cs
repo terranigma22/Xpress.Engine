@@ -21,6 +21,7 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
 {
     private readonly Lock _sync = new();
     private readonly Dictionary<Guid, Probe> _probes = [];
+    private readonly Dictionary<string, string> _labels = new(StringComparer.OrdinalIgnoreCase);
     private static readonly string Base = Path.Combine(Path.GetTempPath(), "xpress-remote");
 
     /// <summary>La raíz local (que nunca existe) de un disco de otro equipo: estable entre sesiones.</summary>
@@ -32,7 +33,15 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
 
     /// <summary>El driver para copiar a ese disco de otro equipo, o null si no está.</summary>
     public ITargetDriver? DriverFor(string root) =>
-        Find(root) is var (peer, device) && store.Find(peer) is { } p ? new RemoteTargetDriver(p, device, root) : null;
+        Find(root) is var (peer, device) && store.Find(peer) is { } p
+            ? new RemoteTargetDriver(p, device, root, offline: () => StateOf(peer) is { Online: false })
+            : null;
+
+    /// <summary>El último nombre que tuvo ese disco de otro equipo («Datos (D:) · ALEX-PC»), aunque ya no esté.</summary>
+    public string? LabelOf(string root)
+    {
+        lock (_sync) return _labels.GetValueOrDefault(root);
+    }
 
     private (Guid Peer, string Device)? Find(string root)
     {
@@ -97,6 +106,7 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
         lock (_sync)
         {
             probe.Devices = devices;
+            foreach (var d in devices) _labels[d.Root] = d.Label ?? d.Root;
             probe.Error = error;
             probe.CheckedUtc = DateTime.UtcNow;
             probe.NextUtc = probe.CheckedUtc.Value + options.RefreshInterval;
