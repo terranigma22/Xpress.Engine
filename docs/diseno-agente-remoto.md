@@ -377,6 +377,11 @@ Adelantado para poder probar la copia entre dos equipos sin esperar a SMB:
 - Tests: `NetworkTests.Files_are_copied_byte_by_byte_to_a_disk_of_another_computer`,
   `NetworkTests.A_disk_hidden_on_its_computer_never_reaches_the_other` y `BrowserDriverTests`.
 
+### Siguiente: control remoto
+
+Cada app hace lo suyo y las demás le mandan acciones: ver, controlar, copias delegadas y copias a otro
+equipo hechas por el equipo de los destinos. Diseño en `diseno-control-remoto.md` (fases C1–C5).
+
 ## 7. Riesgos
 
 ### Firewall y red
