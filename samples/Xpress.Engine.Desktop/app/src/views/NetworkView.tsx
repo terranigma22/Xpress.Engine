@@ -3,7 +3,7 @@ import { api, formatBytes, type Device, type NetworkStatus } from '../api';
 import { Icon } from '../icons';
 import { isRemote, kindIcon } from '../model';
 
-const peerOf = (d: Device) => d.root.slice('agent://'.length).split('/')[0];
+const peerOf = (d: Device) => d.id.slice('agent:'.length).split('|')[0];
 
 /** La página «Red»: este equipo, los que hay en la red, emparejar y los discos de cada emparejado. */
 export function NetworkView({ devices, fail }: { devices: Device[]; fail: (e: unknown) => void }) {
@@ -119,6 +119,10 @@ function NetworkPeers({ devices, fail }: { devices: Device[]; fail: (e: unknown)
                     <span className="mute">{d.format}</span>
                     <span className="usage" aria-hidden="true"><span style={{ width: `${Math.round(used * 100)}%` }} /></span>
                     <span className="mute">{formatBytes(d.freeBytes)} libres de {formatBytes(d.totalBytes)}</span>
+                    <label className="mute" data-tip="Visible: sale en Destinos y recibe copias, como un disco enchufado aquí.">
+                      <input type="checkbox" className="bigchk" checked={d.visible} aria-label={`${d.name} como destino`}
+                        onChange={() => api.setDevicesVisible([d.id], !d.visible).catch(fail)} /> Destino
+                    </label>
                   </li>
                 );
               })}

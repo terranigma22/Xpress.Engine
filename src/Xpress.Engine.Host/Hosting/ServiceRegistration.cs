@@ -67,6 +67,9 @@ public sealed class XpressEngineHostOptions
     /// </summary>
     public Services.Network.XpressNetworkOptions? Network { get; set; }
 
+    /// <summary>Los discos de otros equipos (con <see cref="Network"/>): para engancharlos con su driver.</summary>
+    internal Services.Network.RemoteDeviceProvider? Remote { get; set; }
+
     internal Func<Device, bool>? AttachRule { get; private set; }
     internal Func<Device, TargetConfig, TargetConfig>? TargetConfigurator { get; private set; }
 
@@ -122,7 +125,9 @@ public static class ServiceRegistration
             services.AddSingleton(_ => new Services.Network.PeerStore(network.DataDir));
             services.AddSingleton(_ => new Services.Network.PairingCode(network.CodeLifetime));
             services.AddSingleton<Services.Network.PeerDiscovery>();
-            services.AddSingleton<Services.Network.RemoteDeviceProvider>();
+            services.AddSingleton(sp => options.Remote = new Services.Network.RemoteDeviceProvider(
+                sp.GetRequiredService<Services.Network.PeerStore>(), network));
+            services.AddSingleton<Services.Network.AgentFiles>();
             services.AddSingleton<Services.Network.NetworkService>();
         }
         services.AddSingleton(sp => new DeviceScanner(options.DevicesWith(

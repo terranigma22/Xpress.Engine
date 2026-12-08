@@ -263,5 +263,5 @@ export function moveInOrder(all: readonly string[], moving: readonly string[], t
   return [...rest.slice(0, at), ...block, ...rest.slice(at)];
 }
 
-/** Un disco de otro equipo de la red: su raíz es agent://<id del equipo>/… (solo se ve, no es destino). */
-export const isRemote = (d: { root: string }) => d.root.startsWith('agent://');
+/** Un disco de otro equipo de la red: su id es agent:<id del equipo>|<id allí>. */
+export const isRemote = (d: { id: string }) => d.id.startsWith('agent:');

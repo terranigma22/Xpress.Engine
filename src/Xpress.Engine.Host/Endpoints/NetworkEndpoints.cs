@@ -93,7 +93,7 @@ public static class NetworkEndpoints
             if (network.Authenticate(context) is null) return Results.Unauthorized();
             // Los de este equipo, nunca los que ve de otros (no se encadenan).
             return Results.Ok(devices.Cached()
-                .Where(d => !d.Root.StartsWith("agent://", StringComparison.Ordinal))
+                .Where(d => !d.Id.StartsWith("agent:", StringComparison.Ordinal))
                 .Select(d => new RemoteDevice(d.Id, d.Name, d.Kind, d.TotalBytes, d.FreeBytes, d.Format, d.Model)));
         });
 
@@ -104,7 +104,121 @@ public static class NetworkEndpoints
             devices.Invalidate();
             return Results.Ok();
         });
+
+        MapAgentFiles(app, network, app.ServiceProvider.GetRequiredService<AgentFiles>());
         return app;
+    }
+
+    /// <summary>
+    /// Copiar desde otro equipo a un disco de este: lo que el engine de allí le pide a su driver,
+    /// hecho aquí con el driver de carpetas. Solo para equipos emparejados y discos que se enseñan.
+    /// </summary>
+    private static void MapAgentFiles(IEndpointRouteBuilder app, NetworkService network, AgentFiles files)
+    {
+        // Equipo emparejado y disco que este equipo enseña; si no, la respuesta que toca.
+        (Peer? Peer, FileSystemTargetDriver? Driver, IResult? Refused) Check(HttpContext context, string? device)
+        {
+            if (network.Authenticate(context) is not { } peer) return (null, null, Results.Unauthorized());
+            if (files.Driver(device) is not { } driver) return (peer, null, Results.NotFound(new { error = "Ese disco ya no está en este equipo." }));
+            return (peer, driver, null);
+        }
+        static IResult Failed(Exception e) => Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status409Conflict);
+        static IResult BadPath() => Results.BadRequest(new { error = "Ruta no válida." });
+
+        app.MapGet("/agent/fs/state", (HttpContext context, string? device) =>
+        {
+            if (network.Authenticate(context) is null) return Results.Unauthorized();
+            var driver = files.Driver(device);
+            return Results.Ok(driver is null
+                ? new AgentDeviceState(false, false, null)
+                : new AgentDeviceState(driver.RootExists(), driver.Responds(), driver.FreeSpace()));
+        });
+
+        app.MapPost("/agent/fs/stat", (HttpContext context, string? device, string[] paths) =>
+        {
+            var (_, driver, refused) = Check(context, device);
+            if (refused is not null) return refused;
+            if (!paths.All(AgentFiles.SafePath)) return BadPath();
+            try { return Results.Ok(driver!.Stat(paths)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
+        });
+
+        app.MapPost("/agent/fs/parts", (HttpContext context, string? device, AgentPartRequest request) =>
+        {
+            var (peer, driver, refused) = Check(context, device);
+            if (refused is not null) return refused;
+            if (!AgentFiles.SafePath(request.Path)) return BadPath();
+            try { return Results.Ok(files.Open(peer!.Id, driver!, request)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
+        });
+
+        app.MapPut("/agent/fs/write", async (HttpContext context, string? device, Guid part, long offset) =>
+        {
+            if (network.Authenticate(context) is not { } peer) return Results.Unauthorized();
+            if (files.Part(peer.Id, part) is not { } open) return Results.NotFound(new { error = "Ese fichero ya no se está escribiendo." });
+            // Un trozo entero en memoria (el engine los manda de unos MB): sin el límite de 30 MB de Kestrel.
+            if (context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+                limit.MaxRequestBodySize = null;
+            using var buffer = new MemoryStream();
+            await context.Request.Body.CopyToAsync(buffer, context.RequestAborted);
+            try
+            {
+                await open.WriteAsync(buffer.GetBuffer().AsMemory(0, (int)buffer.Length), offset, context.RequestAborted);
+                return Results.Ok(true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
+        });
+
+        app.MapPost("/agent/fs/complete", async (HttpContext context, string? device, Guid part) =>
+        {
+            if (network.Authenticate(context) is not { } peer) return Results.Unauthorized();
+            if (files.Close(peer.Id, part) is not { } open) return Results.NotFound(new { error = "Ese fichero ya no se está escribiendo." });
+            try
+            {
+                await open.CompleteAsync(context.RequestAborted);
+                return Results.Ok(true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                await open.AbortAsync();
+                return Failed(e);
+            }
+        });
+
+        app.MapPost("/agent/fs/abort", async (HttpContext context, string? device, Guid part) =>
+        {
+            if (network.Authenticate(context) is not { } peer) return Results.Unauthorized();
+            return Results.Ok(files.Close(peer.Id, part) is not { } open || await open.AbortAsync());
+        });
+
+        app.MapPost("/agent/fs/delete-part", (HttpContext context, string? device, [Microsoft.AspNetCore.Mvc.FromBody] string path) =>
+        {
+            var (_, driver, refused) = Check(context, device);
+            if (refused is not null) return refused;
+            return AgentFiles.SafePath(path) ? Results.Ok(driver!.DeletePart(path)) : BadPath();
+        });
+
+        app.MapGet("/agent/fs/marker", (HttpContext context, string? device) =>
+        {
+            var (_, driver, refused) = Check(context, device);
+            return refused ?? Results.Ok(driver!.ReadMarker());
+        });
+
+        app.MapPut("/agent/fs/marker", (HttpContext context, string? device, [Microsoft.AspNetCore.Mvc.FromBody] Guid session) =>
+        {
+            var (_, driver, refused) = Check(context, device);
+            if (refused is not null) return refused;
+            try { driver!.WriteMarker(session); return Results.Ok(true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
+        });
+
+        app.MapDelete("/agent/fs/marker", (HttpContext context, string? device) =>
+        {
+            var (_, driver, refused) = Check(context, device);
+            if (refused is not null) return refused;
+            try { driver!.DeleteMarker(); return Results.Ok(true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Failed(e); }
+        });
     }
 
     private static string Unreachable(string? address, Exception e) => e is TaskCanceledException

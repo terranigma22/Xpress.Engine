@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -45,6 +46,60 @@ public sealed class NetworkTests
         await a.WaitForDevice("FOTOS · MAC-B");
         var names = (await a.Devices()).Select(d => d.GetProperty("name").GetString()).ToList();
         Assert.DoesNotContain(names, n => n!.Contains("PC-A", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Files_are_copied_byte_by_byte_to_a_disk_of_another_computer()
+    {
+        await using var a = await Node.Start("PC-A", "DATOS");
+        await using var b = await Node.Start("MAC-B", "FOTOS");
+        await b.Pair(a);
+
+        // Visible desde el principio: se engancha solo como destino.
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        int? targetId = null;
+        while (targetId is null && DateTime.UtcNow < deadline)
+        {
+            var remote = (await b.Devices()).FirstOrDefault(d => d.GetProperty("name").GetString() == "DATOS · PC-A");
+            if (remote.ValueKind != JsonValueKind.Undefined && remote.TryGetProperty("targetId", out var id)) targetId = id.GetInt32();
+            else await Task.Delay(50, Ct);
+        }
+        Assert.NotNull(targetId);
+
+        var source = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "xnet-src", Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            var files = new Dictionary<string, byte[]>
+            {
+                ["uno.bin"] = [42],
+                [Path.Combine("sub", "medio.bin")] = RandomNumberGenerator.GetBytes(3 << 20),
+                [Path.Combine("sub", "otra", "grande.bin")] = RandomNumberGenerator.GetBytes(9 << 20),   // más de un trozo
+            };
+            foreach (var (name, data) in files)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(source, name))!);
+                await File.WriteAllBytesAsync(Path.Combine(source, name), data, Ct);
+            }
+
+            var engine = b.Services.GetRequiredService<CopyEngine>();
+            var target = engine.Targets.Single(t => t.Id == targetId.Value);
+            var job = engine.Copy(new[] { source }, new[] { target });
+            var result = await job.Completion.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+            Assert.Equal(files.Count, result.Completed);
+
+            var copied = Directory.GetFiles(a.DeviceRoot, "*", SearchOption.AllDirectories)
+                .Where(f => Path.GetFileName(f) != ".xpress-session").ToList();
+            Assert.DoesNotContain(copied, f => f.EndsWith(".xpart", StringComparison.Ordinal));
+            foreach (var (name, data) in files)
+            {
+                var file = Assert.Single(copied, f => f.EndsWith(Path.DirectorySeparatorChar + name, StringComparison.Ordinal));
+                Assert.Equal(data, await File.ReadAllBytesAsync(file, Ct));
+            }
+        }
+        finally
+        {
+            Directory.Delete(source, recursive: true);
+        }
     }
 
     [Fact]
@@ -175,6 +230,7 @@ public sealed class NetworkTests
 
         public HttpClient Http { get; }
         public int AgentPort { get; }
+        public string DeviceRoot { get; private init; } = "";
         public IServiceProvider Services => _app.Services;
 
         public static async Task<Node> Start(string name, string device, TimeSpan? codeLifetime = null)
@@ -214,7 +270,10 @@ public sealed class NetworkTests
             app.StopEngineOnShutdown();
             await app.StartAsync();
             var https = app.Urls.First(u => u.StartsWith("https://", StringComparison.Ordinal));
-            return new Node(dir, app, new Uri(https.Replace("[::]", "localhost", StringComparison.Ordinal).Replace("0.0.0.0", "localhost", StringComparison.Ordinal)).Port);
+            return new Node(dir, app, new Uri(https.Replace("[::]", "localhost", StringComparison.Ordinal).Replace("0.0.0.0", "localhost", StringComparison.Ordinal)).Port)
+            {
+                DeviceRoot = root,
+            };
         }
 
         public async Task<string> Code()

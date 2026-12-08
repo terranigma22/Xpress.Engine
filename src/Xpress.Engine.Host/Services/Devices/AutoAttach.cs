@@ -40,13 +40,22 @@ public sealed class AutoAttach
             WriteMode = settings.WriteModeFor(device.Kind),
             IndexDepth = settings.IndexDepthFor(device.Id, device.Kind),
         };
+        // Un disco de otro equipo se escribe allí, con su caché: aquí no hay «sin búfer».
+        var remote = options?.Remote?.DriverFor(device.Root);
+        if (remote is not null) config = config with { WriteMode = WriteMode.Buffered };
         // El desarrollador puede ajustarla (lectura, escritura, RAM) antes de engancharlo.
         if (options?.TargetConfigurator is { } configure) config = configure(device, config);
-        var target = engine.AddTarget(device.Root, config, device.Identity);
+        var target = remote is not null
+            ? engine.AddTarget(remote, config, device.Identity)
+            : engine.AddTarget(device.Root, config, device.Identity);
         // Nombre y tipo van con cada fichero al historial del día.
         target.Labels = new Dictionary<string, string> { ["name"] = device.Name, ["kind"] = device.Kind };
         return target;
     }
+
+    /// <summary>¿Se puede activar ya? Una carpeta que existe, o un disco de otro equipo que responde.</summary>
+    public static bool Available(Device device, XpressEngineHostOptions? options) =>
+        options?.Remote?.Owns(device.Root) == true || (DevicePaths.IsFolder(device.Root) && Directory.Exists(device.Root));
 
     /// <summary>
     /// Los visibles se activan solos; el del equipo empieza oculto (suele ser el origen).
@@ -59,7 +68,8 @@ public sealed class AutoAttach
 
         // Un teléfono por MTP sale en la lista, pero aún no tiene driver para ser destino.
         public bool ShouldAttach(Device device) =>
-            device.Visible && DevicePaths.IsFolder(device.Root) && (options.AttachRule?.Invoke(device) ?? true);
+            device.Visible && (DevicePaths.IsFolder(device.Root) || options.Remote?.Owns(device.Root) == true)
+            && (options.AttachRule?.Invoke(device) ?? true);
 
         public Target Attach(Device device) => Activate(engine, settings, device, options);
     }

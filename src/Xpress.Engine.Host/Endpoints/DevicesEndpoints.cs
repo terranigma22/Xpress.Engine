@@ -46,7 +46,7 @@ public static class DevicesEndpoints
             settings.SetVisible(chosen.Select(d => (d.Id, d.IsSystem)), request.Visible);
             devices.Invalidate();
             if (request.Visible)
-                foreach (var d in chosen.Where(d => d.TargetId is null && Directory.Exists(d.Root)))
+                foreach (var d in chosen.Where(d => d.TargetId is null && AutoAttach.Available(d, options)))
                 {
                     try { AutoAttach.Activate(engine, settings, d with { Visible = true }, options); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { feed.Note($"{d.Name}: no se puede usar como destino ({e.Message})", "bad"); }

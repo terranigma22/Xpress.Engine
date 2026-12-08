@@ -354,6 +354,22 @@ Diferencias con lo diseñado, a revisar:
 - **Tokens en `network/peers.json`** de la carpeta de datos, no en DPAPI, Keychain o libsecret (pendiente).
 - Copiar por SMB a un disco remoto con recurso registrado: pendiente (R2/R3).
 
+### R3-lite: copiar a un disco de otro equipo (8-12-2026)
+
+Adelantado para poder probar la copia entre dos equipos sin esperar a SMB:
+
+- Los discos de un equipo emparejado salen **visibles desde el principio** y se enganchan solos
+  como destino, igual que un disco local. En la página «Red» cada disco tiene su casilla «Destino».
+- El destino usa `RemoteTargetDriver` (un `ITargetDriver`): cada operación del engine es una
+  llamada TLS a `/agent/fs/*` del otro equipo, que escribe con `FileSystemTargetDriver` en su
+  disco. Vale todo lo de un disco local: `.xpart`, renombrar al final y marca de sesión.
+- Escritura siempre en búfer (sin `Unbuffered`), en trozos y sin escribir en desplazamiento;
+  sin `FileSystem`, así que mover y espejo no van a discos de otro equipo todavía.
+- La raíz local del destino es una ruta que nunca existe (`xpress-remote/<equipo>/<hash>`): solo es
+  la clave. Si el otro equipo no responde, el disco «no está» y el destino pasa a desconectado.
+- El agente solo escribe en discos que enseña y nunca fuera de su raíz (rutas relativas sin `..`).
+- Test: `NetworkTests.Files_are_copied_byte_by_byte_to_a_disk_of_another_computer`.
+
 ## 7. Riesgos
 
 ### Firewall y red

@@ -11,14 +11,37 @@ public sealed record RemoteDevice(string Id, string Name, string Kind, long Tota
 public sealed record PeerState(bool Online, string? Error, int Devices, DateTime? CheckedUtc);
 
 /// <summary>
-/// Los discos de los equipos emparejados, como dispositivos de esta app (solo para verlos: la raíz
-/// <c>agent://…</c> no es una carpeta y no se engancha como destino). Cada equipo se pregunta en
-/// segundo plano: la lista nunca espera a uno que no responde, como <see cref="NetworkShareProvider"/>.
+/// Los discos de los equipos emparejados, como dispositivos de esta app: salen visibles y se
+/// enganchan como destino con <see cref="DriverFor"/> (la copia va por TLS a la app de ese equipo).
+/// Su raíz es una ruta de este equipo que nunca existe (<see cref="RootOf"/>): solo es la clave.
+/// Cada equipo se pregunta en segundo plano: la lista nunca espera a uno que no responde, como
+/// <see cref="NetworkShareProvider"/>.
 /// </summary>
 public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions options) : IDeviceProvider
 {
     private readonly Lock _sync = new();
     private readonly Dictionary<Guid, Probe> _probes = [];
+    private static readonly string Base = Path.Combine(Path.GetTempPath(), "xpress-remote");
+
+    /// <summary>La raíz local (que nunca existe) de un disco de otro equipo: estable entre sesiones.</summary>
+    public static string RootOf(Guid peer, string device) =>
+        Path.Combine(Base, peer.ToString("N"), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(device)))[..16]);
+
+    /// <summary>¿Es la raíz de un disco de otro equipo que está ahora en la lista?</summary>
+    public bool Owns(string root) => Find(root) is not null;
+
+    /// <summary>El driver para copiar a ese disco de otro equipo, o null si no está.</summary>
+    public ITargetDriver? DriverFor(string root) =>
+        Find(root) is var (peer, device) && store.Find(peer) is { } p ? new RemoteTargetDriver(p, device, root) : null;
+
+    private (Guid Peer, string Device)? Find(string root)
+    {
+        lock (_sync)
+            foreach (var (peer, probe) in _probes)
+                foreach (var d in probe.Devices)
+                    if (string.Equals(d.Root, root, StringComparison.OrdinalIgnoreCase)) return (peer, d.Identity.Values["device"]);
+        return null;
+    }
 
     public IReadOnlyList<DeviceInfo> List()
     {
@@ -83,7 +106,7 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
 
     internal static DeviceInfo ToDevice(Peer peer, RemoteDevice d) => new(
         Id: $"agent:{peer.Id:N}|{d.Id}",
-        Root: $"agent://{peer.Id:N}/{Uri.EscapeDataString(d.Id)}/",
+        Root: RootOf(peer.Id, d.Id),
         Label: $"{d.Name} · {peer.Name}",
         Kind: d.Kind switch
         {

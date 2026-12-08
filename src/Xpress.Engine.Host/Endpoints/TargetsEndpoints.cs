@@ -22,7 +22,7 @@ public static class TargetsEndpoints
         app.MapPost("/api/targets", (AddTargetRequest request) =>
         {
             var device = devices.Scan().FirstOrDefault(d => d.Root == request.Root);
-            if (device is null || !Directory.Exists(device.Root))
+            if (device is null || !AutoAttach.Available(device, options))
                 return Results.BadRequest(new { error = "Ese dispositivo no está disponible." });
             var target = AutoAttach.Activate(engine, settings, device, options);
             return Results.Ok(new { id = target.Id });
