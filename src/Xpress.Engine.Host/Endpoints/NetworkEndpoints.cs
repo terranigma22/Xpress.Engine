@@ -106,6 +106,7 @@ public static class NetworkEndpoints
         });
 
         MapAgentFiles(app, network, app.ServiceProvider.GetRequiredService<AgentFiles>());
+        app.MapPeerScreenEndpoints(network);
         return app;
     }
 

@@ -294,6 +294,88 @@ public sealed class NetworkTests
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"La lista tardó {watch.Elapsed}");
     }
 
+    [Fact]
+    public async Task From_one_computer_you_see_and_pause_the_destinations_of_the_other()
+    {
+        await using var a = await Node.Start("PC-A", "DATOS");
+        await using var b = await Node.Start("MAC-B", "FOTOS");
+        await b.Pair(a);
+        var peer = (await b.Status()).Peers.Single().Id;
+        // Emparejar es mutuo: A también tiene el disco de B; ese no sale en su pantalla vista desde B.
+        await a.WaitForTarget(t => t.GetProperty("name").GetString() == "FOTOS · MAC-B");
+
+        var screen = await b.Http.GetFromJsonAsync<JsonElement>($"/api/peers/{peer}/snapshot", Ct);
+        var targets = screen.GetProperty("targets").EnumerateArray().ToList();
+        var datos = Assert.Single(targets);
+        Assert.Equal("DATOS", datos.GetProperty("name").GetString());
+
+        var id = datos.GetProperty("id").GetInt32();
+        var pause = await b.Http.PostAsync($"/api/peers/{peer}/targets/{id}/pause", null, Ct);
+        Assert.Equal(HttpStatusCode.OK, pause.StatusCode);
+        Assert.True(a.Services.GetRequiredService<CopyEngine>().Targets.Single(t => t.Id == id).IsPaused);
+        var notes = await a.Http.GetFromJsonAsync<List<JsonElement>>("/api/events", Ct);
+        Assert.Contains(notes!, n => n.GetProperty("text").GetString() == "MAC-B pausó DATOS");
+
+        var resume = await b.Http.PostAsync($"/api/peers/{peer}/targets/{id}/resume", null, Ct);
+        Assert.Equal(HttpStatusCode.OK, resume.StatusCode);
+        Assert.False(a.Services.GetRequiredService<CopyEngine>().Targets.Single(t => t.Id == id).IsPaused);
+
+        // Ni abrir en el Finder del otro, ni tocar el disco de B que A tiene: eso se maneja en B.
+        var open = await b.Http.PostAsync($"/api/peers/{peer}/targets/{id}/open", null, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, open.StatusCode);
+        var remote = a.Services.GetRequiredService<CopyEngine>().Targets.Single(t => t.Root.Contains("xpress-remote", StringComparison.Ordinal));
+        var foreign = await b.Http.PostAsync($"/api/peers/{peer}/targets/{remote.Id}/pause", null, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        Assert.False(remote.IsPaused);
+    }
+
+    [Fact]
+    public async Task The_screen_of_another_computer_needs_pairing_and_the_right_port()
+    {
+        await using var a = await Node.Start("PC-A", "DATOS");
+        using var tls = new HttpClient(new SocketsHttpHandler
+        {
+            SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => true },
+        });
+
+        var stranger = await tls.GetAsync($"https://127.0.0.1:{a.AgentPort}/agent/v1/snapshot", Ct);
+        var strangerPause = await tls.PostAsync($"https://127.0.0.1:{a.AgentPort}/agent/v1/pause", null, Ct);
+        var relayOverTls = await tls.GetAsync($"https://127.0.0.1:{a.AgentPort}/api/peers/{Guid.NewGuid()}/snapshot", Ct);
+        var agentOverLocal = await a.Http.GetAsync("/agent/v1/snapshot", Ct);
+        var unknown = await a.Http.GetAsync($"/api/peers/{Guid.NewGuid()}/snapshot", Ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, stranger.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, strangerPause.StatusCode);
+        Assert.False(a.Services.GetRequiredService<CopyEngine>().IsPaused);
+        Assert.Equal(HttpStatusCode.NotFound, relayOverTls.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, agentOverLocal.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_screen_of_a_computer_that_is_off_answers_at_once()
+    {
+        var a = await Node.Start("PC-A", "DATOS");
+        await using var b = await Node.Start("MAC-B", "FOTOS");
+        Guid peer;
+        try
+        {
+            await b.Pair(a);
+            peer = (await b.Status()).Peers.Single().Id;
+        }
+        finally
+        {
+            await a.DisposeAsync();
+        }
+
+        var watch = Stopwatch.StartNew();
+        var screen = await b.Http.GetAsync($"/api/peers/{peer}/snapshot", Ct);
+
+        Assert.Equal(HttpStatusCode.BadGateway, screen.StatusCode);
+        Assert.Contains("PC-A", (await screen.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("error").GetString(), StringComparison.Ordinal);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"Tardó {watch.Elapsed}");
+    }
+
     /// <summary>Una app con red, en puertos libres.</summary>
     private sealed class Node : IAsyncDisposable
     {

@@ -3,11 +3,15 @@ namespace Xpress.Engine.Host.Services;
 /// <summary>La foto del estado para pintar la interfaz (<c>/api/snapshot</c>).</summary>
 public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, DeviceCatalog devices, DeleteService deletes, ServerInfo info)
 {
-    public object Build()
+    /// <param name="remote">
+    /// Con los destinos que son discos de otro equipo. Sin ellos es la foto que se le enseña a otro
+    /// equipo: solo lo que maneja esta app (cada disco sale en la pantalla de su equipo).
+    /// </param>
+    public object Build(bool remote = true)
     {
         var snapshot = engine.GetSnapshot();
         var memory = ProcessMemory.Read();
-        var targets = Targets(snapshot);
+        var targets = Targets(snapshot, remote);
         return new
         {
             targets,
@@ -39,7 +43,7 @@ public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, Device
         };
     }
 
-    private List<TargetView> Targets(EngineSnapshot snapshot)
+    private List<TargetView> Targets(EngineSnapshot snapshot, bool remote)
     {
         // Los ocultos no salen, salvo con trabajo en curso (como el Copier con los que leen).
         var hidden = engine.Targets.Where(t => !devices.IsVisible(t)).Select(t => t.Id).ToHashSet();
@@ -48,6 +52,7 @@ public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, Device
             // Desconectado y sin nada pendiente: ya no hace nada, sale de la lista. El engine guarda su
             // sesión: si vuelve, reaparece con sus contadores.
             .Where(t => t.IsConnected || TargetStates.HasWork(t))
+            .Where(t => remote || !Network.RemoteDeviceProvider.IsRemoteRoot(t.Root))
             .Select(Target)
             .ToList();
     }

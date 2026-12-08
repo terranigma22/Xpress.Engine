@@ -51,6 +51,7 @@ button:disabled{opacity:.4;cursor:default}
 .rail button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
 .rail button.on{background:var(--accent-soft);color:var(--accent)}
 .rail .badge{position:absolute;top:1px;right:0;min-width:14px;height:14px;border-radius:7px;background:var(--bad);color:#fff;font-size:9px;font-weight:700;line-height:14px;padding:0 3px}
+.rail button.peer.away{opacity:.45}
 .rail .offline{width:8px;height:8px;border-radius:50%;background:var(--bad);margin-bottom:6px}
 .main{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;min-width:0;min-height:0}
 .main > .rslot + .list{grid-row:2 / 4}

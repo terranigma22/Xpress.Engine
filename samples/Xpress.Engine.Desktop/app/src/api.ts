@@ -412,6 +412,18 @@ export interface DayDevice {
   items: { path: string; size: number; at: string; repeat: boolean; failed: boolean; deleted: boolean; reason?: string }[];
 }
 
+/**
+ * Otro equipo emparejado, manejado desde aquí: lo mismo que la pantalla de Destinos, pedido a su
+ * app a través de la nuestra (que reenvía por TLS). Lo que no está aquí no se puede hacer allí.
+ */
+export const peerApi = (peer: string) => ({
+  snapshot: () => call<Snapshot>(`/peers/${peer}/snapshot`),
+  pause: () => call<void>(`/peers/${peer}/pause`, { method: 'POST' }),
+  resume: () => call<void>(`/peers/${peer}/resume`, { method: 'POST' }),
+  targetAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'priority' | 'unpriority' | 'retry', delta?: number) =>
+    call<void>(`/peers/${peer}/targets/${id}/${action}`, { method: 'POST', body: JSON.stringify({ delta: delta ?? 1 }) }),
+});
+
 export const api = {
   /** Abre la documentación en el navegador del sistema, en la página indicada (la servida por el propio servidor, sin conexión). */
   openDocs: (page = 'index') => call<{ url: string }>(`/docs/open?page=${encodeURIComponent(page)}`, { method: 'POST' }),

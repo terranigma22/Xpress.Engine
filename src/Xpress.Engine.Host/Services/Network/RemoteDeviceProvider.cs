@@ -28,6 +28,10 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
     public static string RootOf(Guid peer, string device) =>
         Path.Combine(Base, peer.ToString("N"), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(device)))[..16]);
 
+    /// <summary>¿Es la raíz de un disco de otro equipo (esté o no ahora en la lista)?</summary>
+    public static bool IsRemoteRoot(string root) =>
+        root.StartsWith(Base + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>¿Es la raíz de un disco de otro equipo que está ahora en la lista?</summary>
     public bool Owns(string root) => Find(root) is not null;
 

@@ -129,6 +129,7 @@ public static class ServiceRegistration
                 sp.GetRequiredService<Services.Network.PeerStore>(), network));
             services.AddSingleton<Services.Network.AgentFiles>();
             services.AddSingleton<Services.Network.NetworkService>();
+            services.AddSingleton<Services.Network.PeerRelay>();
         }
         services.AddSingleton(sp => new DeviceScanner(options.DevicesWith(
             sp.GetRequiredService<NetworkShareProvider>(), sp.GetService<Services.Network.RemoteDeviceProvider>())));
