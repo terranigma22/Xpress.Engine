@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, formatBytes, peerApi, type AppSettings, type CopyMode, type DropMode, type Device, type FeedItem, type RemovePreview, type SessionView, type Snapshot, type SyncPreview, type TargetView } from './api';
+import { api, formatBytes, peerApi, type AppSettings, type CopyMode, type DropMode, type Device, type FeedItem, type MoveRemoval, type RemovePreview, type SessionView, type Snapshot, type SyncPreview, type TargetView } from './api';
 import { Icon } from './icons';
 import { Confirm } from './Confirm';
 import { FilterSelect } from './FilterSelect';
@@ -380,6 +380,9 @@ export default function App() {
   const targetsRef = useRef(targets);
   const selectionRef = useRef(selection);
   useEffect(() => { visibleRef.current = visible; targetsRef.current = targets; selectionRef.current = selection; });
+  // Cómo quita el origen «Mover» (Configuración › General); la tirada lo lee al soltar.
+  const moveRemovalRef = useRef<MoveRemoval>('recycle');
+  moveRemovalRef.current = settings?.moveRemoval ?? 'recycle';
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -472,7 +475,7 @@ export default function App() {
       // En el explorador: a ese destino, dentro de la carpeta de la lista que estaba debajo o, si no, de la abierta.
       if (inExplorer) {
         const folder = at.folder ?? into!.path;
-        const move = m === 'move' ? 'recycle' as const : undefined;
+        const move = m === 'move' ? moveRemovalRef.current : undefined;
         api.copy(paths, [into!.id], only, m === 'move' ? 'copy' : m, folder || undefined, true, move).catch(fail);
         done();
         return;
@@ -480,8 +483,8 @@ export default function App() {
       const ids = dropTargets(at.over, selectionRef.current);
       if (!ids && !targetsRef.current.some(t => t.isConnected)) { fail(new Error('No hay destinos conectados.')); return; }
       if (m === 'copy') api.copy(paths, ids, only).catch(fail);
-      // Mover: el origen va a la papelera cuando todos los destinos lo tienen completo.
-      else if (m === 'move') api.copy(paths, ids, only, 'copy', undefined, undefined, 'recycle').catch(fail);
+      // Mover: el origen se quita (papelera o borrado, según Configuración) cuando todos los destinos lo tienen completo.
+      else if (m === 'move') api.copy(paths, ids, only, 'copy', undefined, undefined, moveRemovalRef.current).catch(fail);
       else {
         // Los modos que borran se confirman con lo que se hará; si no hay nada que borrar, van directos.
         api.copyPreview(paths, ids, only, m).then(plans => {

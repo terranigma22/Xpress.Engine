@@ -46,6 +46,8 @@ export interface AppSettings {
   explorerStructureDisk: boolean;
   explorerStructureMemory: boolean;
   explorerStructureCell: boolean;
+  /** Al mover: el origen va a la papelera (`recycle`, por defecto) o se borra sin más (`delete`). */
+  moveRemoval: MoveRemoval;
 }
 
 /** Nivel de memoria que define el engine. */

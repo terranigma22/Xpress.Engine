@@ -17,6 +17,9 @@ public sealed partial class Settings
     /// <summary>Cómo reparte la memoria el lector compartido: acotada (Copier) o con adelantamiento.</summary>
     public static readonly string[] MemoryModes = ["bounded", "throughput"];
 
+    /// <summary>Qué se hace con el origen al mover: a la papelera o borrado directo.</summary>
+    public static readonly string[] MoveRemovals = ["recycle", "delete"];
+
     private readonly Lock _sync = new();
 
     // Por defecto, como el Copier: discos con Estructura, memorias con Carpetas, celulares con Carpeta personalizada.
@@ -38,6 +41,9 @@ public sealed partial class Settings
     public bool UnbufferedNetwork { get; set; } = true;
     public bool UnbufferedExternal { get; set; }
     public bool UnbufferedMemory { get; set; }
+
+    // Al mover, el origen va a la papelera por defecto: se puede recuperar. «delete» lo borra sin más.
+    public string MoveRemoval { get; set; } = "recycle";
 
     // XPRESS_ENGINE_SETTINGS permite usar otro fichero (pruebas con un servidor aparte).
     private static string FilePath => Environment.GetEnvironmentVariable("XPRESS_ENGINE_SETTINGS") is { Length: > 0 } custom
@@ -100,6 +106,7 @@ public sealed partial class Settings
                 memory = MemoryCatalog(engine),
                 IndexDisk, IndexMemory, IndexCell,
                 ExplorerStructureDisk, ExplorerStructureMemory, ExplorerStructureCell,
+                MoveRemoval,
             };
     }
 
@@ -115,6 +122,8 @@ public sealed partial class Settings
             return $"Modo de memoria desconocido: {r.MemoryMode}";
         if (r.MemoryPreset is not null && !MemoryPresets.TryParse(r.MemoryPreset, out _))
             return $"Nivel de memoria desconocido: {r.MemoryPreset}";
+        if (r.MoveRemoval is not null && !MoveRemovals.Contains(r.MoveRemoval))
+            return $"Forma de quitar el origen desconocida: {r.MoveRemoval}";
         if (r.CustomFolder is { } custom)
         {
             try { _ = Structure.Custom(custom); }
@@ -145,6 +154,7 @@ public sealed partial class Settings
             if (r.ExplorerStructureDisk is { } ed) ExplorerStructureDisk = ed;
             if (r.ExplorerStructureMemory is { } em2) ExplorerStructureMemory = em2;
             if (r.ExplorerStructureCell is { } ec) ExplorerStructureCell = ec;
+            if (r.MoveRemoval is not null) MoveRemoval = r.MoveRemoval;
             // El preset manda: Básico e Intermedio aplican lo que resuelve el engine para este equipo.
             ApplyPreset(MemoryPresets.Parse(MemoryPreset));
             Save();

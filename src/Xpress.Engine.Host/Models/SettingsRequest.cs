@@ -23,4 +23,5 @@ public sealed record SettingsRequest(
     string? IndexCell,
     bool? ExplorerStructureDisk = null,
     bool? ExplorerStructureMemory = null,
-    bool? ExplorerStructureCell = null);
+    bool? ExplorerStructureCell = null,
+    string? MoveRemoval = null);

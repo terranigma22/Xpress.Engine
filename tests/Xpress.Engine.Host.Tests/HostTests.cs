@@ -103,6 +103,28 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
     }
 
     [Fact]
+    public async Task Moving_sends_the_source_to_the_bin_by_default_and_can_delete_it()
+    {
+        var settings = await host.Http.GetFromJsonAsync<JsonElement>("/api/settings", Ct);
+        Assert.Equal("recycle", settings.GetProperty("moveRemoval").GetString());
+
+        try
+        {
+            var saved = await host.Http.PostAsJsonAsync("/api/settings", new { moveRemoval = "delete" }, Ct);
+            saved.EnsureSuccessStatusCode();
+            settings = await host.Http.GetFromJsonAsync<JsonElement>("/api/settings", Ct);
+            Assert.Equal("delete", settings.GetProperty("moveRemoval").GetString());
+
+            var wrong = await host.Http.PostAsJsonAsync("/api/settings", new { moveRemoval = "tirar" }, Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+        }
+        finally
+        {
+            (await host.Http.PostAsJsonAsync("/api/settings", new { moveRemoval = "recycle" }, Ct)).EnsureSuccessStatusCode();
+        }
+    }
+
+    [Fact]
     public void A_reader_is_named_after_its_device_also_the_system_disk()
     {
         var catalog = host.Services.GetRequiredService<Services.DeviceCatalog>();

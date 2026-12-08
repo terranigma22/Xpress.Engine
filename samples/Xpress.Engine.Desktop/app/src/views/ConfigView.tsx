@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatBytes, type AppSettings, type IndexDepthMode, type MemoryPreset, type Snapshot } from '../api';
+import { formatBytes, type AppSettings, type IndexDepthMode, type MemoryPreset, type MoveRemoval, type Snapshot } from '../api';
 import { Confirm } from '../Confirm';
 import { Dropdown } from '../Dropdown';
 import { Icon, type IconName } from '../icons';
@@ -16,6 +16,7 @@ const writeRows: { key: BoolKey; icon: IconName; label: string }[] = [
 
 /** Pestañas de la configuración: cada una agrupa lo que afecta a lo mismo. */
 const tabs = [
+  { id: 'general', icon: 'gear', label: 'General', hint: 'Lo que vale para toda la app' },
   { id: 'structure', icon: 'tree', label: 'Estructura', hint: 'Dónde quedan los ficheros' },
   { id: 'write', icon: 'hdd', label: 'Escritura', hint: 'Cómo se escribe en cada tipo de dispositivo' },
   { id: 'ram', icon: 'stack', label: 'Memoria', hint: 'Cuánta RAM usa la copia' },
@@ -29,7 +30,7 @@ export function ConfigView({ settings, onSave, snapshot }: {
   onSave: (change: Partial<AppSettings>) => void;
   snapshot?: Snapshot;
 }) {
-  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('configTab') as Tab) || 'structure');
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('configTab') as Tab) || 'general');
   const choose = (t: Tab) => { setTab(t); localStorage.setItem('configTab', t); };
 
   return (
@@ -43,6 +44,7 @@ export function ConfigView({ settings, onSave, snapshot }: {
       </div>
       {!settings
         ? <div className="page wide"><p className="mute">Cargando la configuración…</p></div>
+        : tab === 'general' ? <GeneralTab settings={settings} onSave={onSave} />
         : tab === 'structure' ? <StructureTab settings={settings} onSave={onSave} />
         : tab === 'write' ? <WriteTab settings={settings} onSave={onSave} />
         : tab === 'ram' ? <RamTab settings={settings} onSave={onSave} snapshot={snapshot} />
@@ -400,6 +402,31 @@ function IndexTab({ settings, onSave }: { settings: AppSettings; onSave: (change
         })}
       </div>
       <p className="mute note">«Todo» recorre el dispositivo entero de fondo; en un disco grande tarda y gasta batería. Lo normal es la raíz o dos niveles.</p>
+    </div>
+  );
+}
+
+const moveRemovals: { value: MoveRemoval; label: string; hint: string }[] = [
+  { value: 'recycle', label: 'A la papelera', hint: 'El origen se puede recuperar de la papelera' },
+  { value: 'delete', label: 'Borrar', hint: 'El origen se borra directamente, sin pasar por la papelera' },
+];
+
+function GeneralTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
+  const removal = moveRemovals.find(m => m.value === settings.moveRemoval) ?? moveRemovals[0];
+  return (
+    <div className="page wide" role="tabpanel">
+      <h2>General</h2>
+      <div className="devlist">
+        <label className="dev">
+          <Icon name="modeMove" size={16} />
+          <div className="dinfo">
+            <span>Al mover, el origen</span>
+            <small>{removal.hint}</small>
+          </div>
+          <Dropdown label="Al mover, el origen" value={removal.value} onChange={v => onSave({ moveRemoval: v as MoveRemoval })}
+            options={moveRemovals.map(m => ({ value: m.value, label: m.label }))} />
+        </label>
+      </div>
     </div>
   );
 }
