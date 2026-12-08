@@ -3,7 +3,7 @@ import { formatEta, formatSpeed, speedTip } from '../api';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
 import { RemoteTag } from './RemoteTag';
-import { NoRoomTag } from './NoRoomTag';
+import { NoRoomCount } from './NoRoomCount';
 import { Icon } from '../icons';
 import { revealTip } from '../platform';
 import { deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, stateLabel, type ViewProps } from '../model';
@@ -24,7 +24,6 @@ export function TileGrid(p: ViewProps) {
                   </button>
               <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
                 <RemoteTag t={t} />
-              <NoRoomTag t={t} />
               <PriorityTag t={t} />
               <StructureTag t={t} p={p} />
               <b>{t.bytesTotal > 0 ? `${Math.floor(t.percent)}%` : ''}</b>
@@ -37,6 +36,7 @@ export function TileGrid(p: ViewProps) {
               {dropping ? <span className="acc">Soltar aquí</span> : <>
                 <span data-tip={t.state === 'copy' ? speedTip(t) : undefined}>{t.state === 'copy' ? formatSpeed(t.currentSpeed) : t.state === 'done' || t.state === 'idle' ? '' : stateLabel[t.state]}</span>
                 <span>{t.state === 'copy' ? formatEta(t.etaSeconds) : t.filesTotal ? `${shownFiles(t).done}/${shownFiles(t).total}` : ''}</span>
+                <NoRoomCount t={t} />
               </>}
             </div>
             {t.state === 'copy' && !t.current && <div className="tnow">{nowText(t)}</div>}
