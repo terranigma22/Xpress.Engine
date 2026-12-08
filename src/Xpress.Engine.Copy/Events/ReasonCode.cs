@@ -55,4 +55,9 @@ public enum ReasonCode
     UnbufferedNotSupported,
     /// <summary>El origen (p. ej. una carpeta de red) no responde: el fichero espera a que vuelva sin gastar intentos.</summary>
     SourceUnavailable,
+    /// <summary>
+    /// No cabe en el espacio libre del destino al encolarlo: va a la lista «No caben» de ese destino
+    /// (<see cref="Target.GetNoRoom"/>), no a fallidos. Ni él ni lo que lo sigue en la tirada se encola.
+    /// </summary>
+    NoRoom,
 }

@@ -124,6 +124,7 @@ public sealed partial class CopyEngine
     {
         CleanLeftovers(target);
         SkipRestoredDone(target);
+        RoomMayHaveFreed(target);   // vuelve: puede que con más sitio (se liberó estando fuera)
         Kick();
     }
 

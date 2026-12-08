@@ -14,6 +14,18 @@ internal sealed class TargetWork
     /// </summary>
     internal List<Transfer> Failed { get; } = [];
 
+    /// <summary>
+    /// «No caben»: lo que no cupo en el espacio libre al encolarlo. No son fallos ni cuentan en los
+    /// contadores del dispositivo (no están ni van a estar en él hasta que se re-encolen). Bajo Sync.
+    /// </summary>
+    internal NoRoomList NoRoom { get; } = new();
+
+    /// <summary>Hay una comprobación automática de «No caben» en marcha. Bajo Sync.</summary>
+    internal bool NoRoomChecking { get; set; }
+
+    /// <summary>Llegó otro aviso de sitio nuevo mientras se comprobaba: se mira otra vez al acabar. Bajo Sync.</summary>
+    internal bool NoRoomRecheck { get; set; }
+
     /// <summary>Parciales (.xpart) que no se pudieron borrar porque el dispositivo no estaba. Bajo Sync.</summary>
     internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);
 

@@ -22,6 +22,9 @@ public sealed class TargetView
     public int FilesDone { get; init; }
     public int FilesTotal { get; init; }
     public int FilesFailed { get; init; }
+    /// <summary>La lista «No caben»: no cuenta en Files*/Bytes*.</summary>
+    public int FilesNoRoom { get; init; }
+    public long BytesNoRoom { get; init; }
     public int FilesSkipped { get; init; }
     public int FilesRecopied { get; init; }
     public bool Unbuffered { get; init; }

@@ -17,9 +17,10 @@ public sealed partial class CopyEngine
                 var open = _state.Transfers.Values.Where(t => t.Target == target).Concat(target.Work.Failed.Where(f => f.Transient))
                     .OrderBy(t => t.Id).Select(FileOf).ToList();
                 var failed = target.Work.Failed.Where(f => !f.Transient).OrderBy(t => t.Id).Select(FileOf).ToList();
-                if (open.Count + failed.Count == 0) continue;
+                var noRoom = target.Work.NoRoom.All.Select(e => new JournalFile(e.File.FullPath, e.File.Length, e.File.LastWriteUtc, e.Relative)).ToList();
+                if (open.Count + failed.Count + noRoom.Count == 0) continue;
                 targets.Add(new JournalTarget(target.SessionId, target.Root, target.Identity.Values, JournalConfig.Of(target.Config),
-                    target.Marker.Failed, [.. target.Work.Deliveries.All], open, failed, target.Labels));
+                    target.Marker.Failed, [.. target.Work.Deliveries.All], open, failed, target.Labels, noRoom.Count == 0 ? null : noRoom));
             }
             if (targets.Count == 0) return null;
             var moves = _moves.Open.Select(MoveOf).ToList();
@@ -154,11 +155,17 @@ public sealed partial class CopyEngine
                     target.Work.Failed.Add(t);
                     _state.Use(t);   // se puede reintentar: aún leerá su origen
                 }
+                foreach (var f in entry.NoRoom ?? [])
+                {
+                    var source = Path.GetFullPath(f.Source);
+                    target.Work.NoRoom.Add(new NoRoomEntry(_state.NextTransferId(),
+                        new SourceFile(source, f.Length, f.LastWriteUtc, VolumeFor(source), null), f.Destination));
+                }
             }
             RestoreMoves(session, job, VolumeFor);
             _journal.MarkDirty();
             job.TryFinish(_hub);
-            foreach (var target in job.Targets.Where(t => !t.Work.HasOpenWork)) _markers.ReleaseLater(target);
+            foreach (var target in job.Targets.Where(t => !t.Work.HasOpenWork)) TargetIdle(target);
         }
         Kick();
         return job;

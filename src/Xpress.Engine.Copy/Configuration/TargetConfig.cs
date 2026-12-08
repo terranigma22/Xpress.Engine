@@ -102,4 +102,12 @@ public sealed record TargetConfig
     /// ruta). Se borra al terminar. Activada por defecto.
     /// </summary>
     public bool SessionMarker { get; init; } = true;
+
+    /// <summary>
+    /// Re-encola sola la lista «No caben» cuando puede haber sitio nuevo en el destino (se borró algo en
+    /// él, desde la app o desde fuera; se reconectó; terminó su trabajo): entra en orden lo primero de
+    /// la lista que ya cabe, y se corta en el primero que siga sin caber. Activado por defecto; apagado,
+    /// solo con <see cref="Target.RequeueNoRoom"/>.
+    /// </summary>
+    public bool AutoRequeueNoRoom { get; init; } = true;
 }

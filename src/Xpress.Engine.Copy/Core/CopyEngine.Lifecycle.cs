@@ -102,7 +102,7 @@ public sealed partial class CopyEngine
             _journal.MarkDirty();
             _hub.Publish(new FileCancelled(t.Info));
             t.Job.TryFinish(_hub);
-            if (!t.Target.Work.HasOpenWork) _markers.ReleaseLater(t.Target);
+            if (!t.Target.Work.HasOpenWork) TargetIdle(t.Target);
         }
     }
 
@@ -376,6 +376,40 @@ public sealed partial class CopyEngine
         _hub.Publish(new FileSkipped(t.Info, why.Text) { Code = why.Code });
     }
 
+    /// <summary>
+    /// Un destino se quedó sin trabajo: se le quita la marca de sesión y, por si al final quedó más
+    /// sitio del que se contaba, se mira su «No caben». Bajo <see cref="Sync"/>.
+    /// </summary>
+    private void TargetIdle(Target target)
+    {
+        _markers.ReleaseLater(target);
+        RoomMayHaveFreed(target);
+    }
+
+    /// <summary>
+    /// No cabe en el espacio libre del destino: no se encola, no es un fallo y no cuenta en el
+    /// dispositivo; va a su lista «No caben». Bajo <see cref="Sync"/>.
+    /// </summary>
+    private void NoRoom(Transfer t)
+    {
+        t.State = TransferState.Skipped;
+        t.SkipCode = ReasonCode.NoRoom;
+        t.Target.Work.NoRoom.Add(new NoRoomEntry(t.Id, t.File, RelativeOf(t)));
+        _journal.MarkDirty();
+    }
+
+    /// <summary>
+    /// Lo que aún falta por escribir en un destino: lo nuevo y las recopias pendientes, menos lo ya
+    /// escrito de lo que está en curso (eso ya no está en su espacio libre). Bajo <see cref="Sync"/>.
+    /// </summary>
+    private static long RemainingBytes(Target t)
+    {
+        var deliveries = t.Work.Deliveries;
+        var done = deliveries.CompletedBytes + t.Work.RunningBytes;
+        var repeatWritten = t.Work.Running.Where(r => !r.CountsAsNew).Sum(r => r.BytesWritten);
+        return Math.Max(0, deliveries.TotalBytes - done) + Math.Max(0, t.Work.RepeatBytesOpen - repeatWritten);
+    }
+
     private void FailForGood(Transfer t, Reason why, bool countAsOpen)
     {
         var reason = why.Text;
@@ -390,7 +424,7 @@ public sealed partial class CopyEngine
         _history.File(t, HistoryEvent.Failed, reason);
         _hub.Publish(new FileFailed(t.Info, reason) { Code = why.Code });
         t.Job.TryFinish(_hub);
-        if (!t.Target.Work.HasOpenWork) _markers.ReleaseLater(t.Target);
+        if (!t.Target.Work.HasOpenWork) TargetIdle(t.Target);
     }
 
     /// <summary>¿Está ese fichero completo en el destino? Su nombre final, su tamaño y su fecha. Nunca lanza.</summary>
@@ -414,6 +448,6 @@ public sealed partial class CopyEngine
         _hub.Publish(new FileCompleted(t.Info, t.Repeat));
         if (!finish) return;
         t.Job.TryFinish(_hub);
-        if (!t.Target.Work.HasOpenWork) _markers.ReleaseLater(t.Target);
+        if (!t.Target.Work.HasOpenWork) TargetIdle(t.Target);
     }
 }

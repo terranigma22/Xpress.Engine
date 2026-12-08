@@ -93,6 +93,7 @@ public sealed partial class CopyEngine : IExplorerHost
                 }
             }
             done?.TrySetResult();   // fuera del candado
+            RoomMayHaveFreed(target);   // borrar deja sitio: lo que no cabía quizá ya sí
         }
     }
 
@@ -119,6 +120,7 @@ public sealed partial class CopyEngine : IExplorerHost
                 _history.Device(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
                 _hub.Publish(new FileDeleted(0, target.Id, rel, length));
             }
+        if (gone.Count > 0) RoomMayHaveFreed(target);   // se borró desde fuera: quizá ya cabe algo
     }
 
     void IExplorerHost.CopiedOutside(Target target, IReadOnlyList<(string Rel, long Length)> arrived)

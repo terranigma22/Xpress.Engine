@@ -72,6 +72,28 @@ public sealed record FileFailed(TransferInfo Transfer, string Reason) : CopyEven
 }
 public sealed record FileCancelled(TransferInfo Transfer) : CopyEvent;
 
+/// <summary>
+/// Al encolar una tirada en un destino no cupo todo: desde el primer fichero que no cabía, ese y lo que
+/// lo seguía en la tirada fue a su lista «No caben» (<see cref="Target.GetNoRoom"/>). Uno por destino y tirada.
+/// </summary>
+/// <param name="JobId">El trabajo de la tirada.</param>
+/// <param name="TargetId">El destino.</param>
+/// <param name="Files">Ficheros que no cupieron.</param>
+/// <param name="Bytes">Lo que suman.</param>
+/// <param name="Free">El espacio libre que dijo el destino al planificar.</param>
+public sealed record FilesNoRoom(long JobId, int TargetId, int Files, long Bytes, long Free) : CopyEvent;
+
+/// <summary>
+/// Ficheros de «No caben» que se volvieron a encolar: a mano (<see cref="Target.RequeueNoRoom"/>) o
+/// solos al haber sitio (<see cref="TargetConfig.AutoRequeueNoRoom"/>). Lo que siga sin caber vuelve a la lista.
+/// </summary>
+/// <param name="JobId">El trabajo con lo re-encolado.</param>
+/// <param name="TargetId">El destino.</param>
+/// <param name="Files">Ficheros que salen de la lista para planificarse otra vez.</param>
+/// <param name="Bytes">Lo que suman.</param>
+/// <param name="Auto">Lo hizo el engine solo.</param>
+public sealed record NoRoomRequeued(long JobId, int TargetId, int Files, long Bytes, bool Auto) : CopyEvent;
+
 /// <summary>Un destino compartido pausado se soltó del fichero en curso; lo copiará entero al continuar.</summary>
 public sealed record FileRequeued(TransferInfo Transfer, string Reason) : CopyEvent
 {
@@ -167,8 +189,9 @@ public sealed record JobFinished(long JobId, JobResult Result) : CopyEvent;
 /// Resumen de un trabajo terminado. <c>Failed</c> incluye las rutas que no se pudieron recorrer.
 /// Al mover: <c>SourcesRemoved</c>, los orígenes ya quitados; <c>SourcesKept</c>, los que se quedan
 /// (o esperan a un destino: si luego se completa, se quitan y llega <see cref="SourceRemoved"/>).
+/// <c>NoRoom</c>: los que no cupieron y fueron a «No caben» (no cuentan en <c>Skipped</c> ni en <c>Failed</c>).
 /// </summary>
-public sealed record JobResult(int Completed, int Skipped, int Failed, int Cancelled, int SourcesRemoved = 0, int SourcesKept = 0);
+public sealed record JobResult(int Completed, int Skipped, int Failed, int Cancelled, int SourcesRemoved = 0, int SourcesKept = 0, int NoRoom = 0);
 
 /// <summary>Mover: el origen ya estaba en todos sus destinos y se quitó.</summary>
 /// <param name="JobId">El trabajo que lo movió.</param>

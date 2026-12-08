@@ -2,7 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Xpress.Engine.Host.Endpoints;
 
-/// <summary>Lista de trabajo de un destino: lo que copia, lo que espera (en orden), lo fallido, lo cancelado y lo entregado.</summary>
+/// <summary>Lista de trabajo de un destino: lo que copia, lo que espera (en orden), lo fallido, lo que no cabe y lo entregado.</summary>
 public static class WorkEndpoints
 {
     public static IEndpointRouteBuilder MapWorkEndpoints(this IEndpointRouteBuilder app)
@@ -23,6 +23,7 @@ public static class WorkEndpoints
                     WorkState.Copying => "copying",
                     WorkState.Done => "done",
                     WorkState.Failed => "failed",
+                    WorkState.NoRoom => "noroom",
                     _ => "cancelled",
                 },
                 w.Written,
@@ -44,6 +45,25 @@ public static class WorkEndpoints
                 var n = t.RemoveFromWork(request.Ids);
                 if (n > 0) feed.Note($"{devices.NameOf(t.Root)}: {n} fichero{(n == 1 ? "" : "s")} quitado{(n == 1 ? "" : "s")} de la lista", "warn");
                 return Results.Ok(new { removed = n });
+            }));
+
+        // «No caben»: encolar otra vez (los elegidos, o todos sin ids) y vaciar la lista.
+        app.MapPost("/api/targets/{id:int}/work/requeue", (int id, WorkRequest? request) =>
+            engine.WithTarget(id, t =>
+            {
+                var ids = request?.Ids is { Length: > 0 } chosen ? chosen : null;
+                var n = ids?.Length ?? t.GetNoRoom().Count;
+                var job = t.RequeueNoRoom(ids);
+                if (job is not null) feed.Note($"{devices.NameOf(t.Root)}: «No caben» se encola otra vez", "acc");
+                return Results.Ok(new { requeued = job is null ? 0 : n, jobId = job?.Id });
+            }));
+
+        app.MapPost("/api/targets/{id:int}/work/clear-noroom", (int id) =>
+            engine.WithTarget(id, t =>
+            {
+                var n = t.ClearNoRoom();
+                if (n > 0) feed.Note($"{devices.NameOf(t.Root)}: «No caben» vaciada ({n} fichero{(n == 1 ? "" : "s")})", "warn");
+                return Results.Ok(new { cleared = n });
             }));
 
         app.MapPost("/api/targets/{id:int}/work/first", (int id, WorkRequest request) =>

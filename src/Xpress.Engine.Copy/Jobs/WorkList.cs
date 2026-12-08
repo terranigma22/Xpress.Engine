@@ -16,7 +16,16 @@ public enum WorkState
     /// conserva por compatibilidad.
     /// </summary>
     Cancelled,
+    /// <summary>No cupo en el espacio libre del destino: está en «No caben» (<see cref="Target.GetNoRoom"/>).</summary>
+    NoRoom,
 }
+
+/// <summary>Un fichero de «No caben» (<see cref="Target.GetNoRoom"/>).</summary>
+/// <param name="Id">Su id, para re-encolarlo (<see cref="Target.RequeueNoRoom"/>) o quitarlo (<see cref="Target.RemoveFromWork"/>).</param>
+/// <param name="Path">Ruta dentro del destino.</param>
+/// <param name="Source">Ruta completa del origen.</param>
+/// <param name="Length">Tamaño.</param>
+public sealed record NoRoomItem(long Id, string Path, string Source, long Length);
 
 /// <summary>Un fichero de la lista de trabajo de un destino (<see cref="Target.GetWork"/>).</summary>
 /// <param name="Id">La transferencia (para cancelarla, adelantarla o quitarla de la lista); 0 si ya se entregó.</param>

@@ -301,6 +301,17 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 <h3>La marca de sesión: reconocer el dispositivo con certeza</h3>
 <p>Al empezar a copiar a un dispositivo, el engine escribe en su raíz un fichero oculto (<code>.xpress-session</code>) con el id único de esa sesión. Solo existe mientras hay trabajo pendiente: cuando el destino termina todo, se borra, para no dejar basura en la memoria del cliente. Se activa por defecto (<code>TargetConfig.SessionMarker</code>). Si no se puede escribir (memoria llena o de solo lectura), la copia sigue igual y ese destino se reconoce solo por identidad.</p>
 
+<h3 id="no-caben">Lo que no cabe: la lista «No caben»</h3>
+<p>Al encolar una tirada en un destino, el planificador pregunta su espacio libre (<code>ITargetDriver.FreeSpace</code>) y le resta lo que aún falta por escribir en él (lo pendiente y las recopias, menos lo ya escrito de lo que está en curso). La tirada va en <b>orden natural</b> («Cap 2» antes que «Cap 10»), que es también el orden de la cola y de la lista de trabajo. Se <b>corta en orden</b>: desde el primer fichero que no cabe, ese y todo lo que lo sigue en la tirada hacia ese destino van a su lista <b>«No caben»</b>. No se salta un fichero grande para meter otros más pequeños detrás: una serie no se salta capítulos.</p>
+<ul>
+<li>No es un fallo: no va a fallidos ni suma en <code>FilesFailed</code>, y no cuenta en los contadores del dispositivo (no está ni va a estar en él). La foto lo da aparte (<code>FilesNoRoom</code>, <code>BytesNoRoom</code>), la lista de trabajo lo muestra con <code>WorkState.NoRoom</code> y <code>JobResult.NoRoom</code> lo cuenta. Sale un solo evento por destino y tirada, <code>FilesNoRoom</code>, no uno por fichero.</li>
+<li>Se ve con <code>Target.GetNoRoom()</code>, se vuelve a encolar con <code>Target.RequeueNoRoom(ids)</code> (todo si no se pasan ids), se quita con <code>RemoveFromWork</code> y se vacía con <code>ClearNoRoom()</code>. Re-encolar vuelve a planificar esos ficheros con sus mismas rutas: lo que siga sin caber vuelve a la lista, en orden (evento <code>NoRoomRequeued</code>). Una ruta del destino sale una sola vez.</li>
+<li>Con <code>TargetConfig.AutoRequeueNoRoom</code> (por defecto, activado) entra sola cuando puede haber sitio nuevo: se borró algo en el destino (desde la app, por Espejo/Sincronizar o desde fuera), se reconectó o se quedó sin trabajo. Si lo primero de la lista ya cabe, se re-encola; si no, no se toca. Los avisos seguidos se agrupan.</li>
+<li>Al mover, el origen de lo que no cupo se queda (no está en todos sus destinos). Re-encolar desde «No caben» copia, no mueve.</li>
+<li>Si el destino no sabe su espacio libre (<code>FreeSpace</code> devuelve null o falla: un teléfono, un PC remoto que no responde), no se comprueba: se encola todo, como siempre. Un disco lleno de verdad al escribir sigue siendo un fallo (<code>DiskFull</code>).</li>
+<li>Va en el diario: tras reiniciar, la lista sigue ahí.</li>
+</ul>
+
 <h3>Reglas para reconocer un dispositivo que vuelve</h3>
 <p class="muted">El criterio es la seguridad: <b>reenganchar mal es peor que no reenganchar</b>, porque copiar lo pendiente de un cliente a la memoria de otro afecta a los pagos. Cuando los datos no bastan para estar seguros, el engine deja la sesión esperando y avisa al cliente.</p>
 <table>
@@ -371,6 +382,7 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 <tr><td><code>Read.Shared()</code> sin retraso</td><td>64 MB</td><td>Retraso máximo de un destino compartido antes de aplicar la política del lento.</td></tr>
 <tr><td><code>TargetConfig.WriteMode</code></td><td><code>Buffered</code></td><td>Funciona en cualquier destino y sistema; <code>Unbuffered</code> se activa a mano.</td></tr>
 <tr><td><code>TargetConfig.Verify</code></td><td><code>Size</code></td><td>Comprobar el tamaño final no cuesta nada.</td></tr>
+<tr><td><code>TargetConfig.AutoRequeueNoRoom</code></td><td>activado</td><td>Lo que no cupo («No caben») entra solo, en orden, cuando hay sitio: al borrar en el destino (desde la app o desde fuera), al reconectarse o al terminar su trabajo. Sin sondeo. Apagado, solo con <code>Target.RequeueNoRoom</code>.</td></tr>
 <tr><td>Escritura con <code>.xpart</code></td><td>activada</td><td>Un fichero con su nombre final siempre está completo.</td></tr>
 <tr><td><code>SlowTargetPolicy</code></td><td><code>Wait</code></td><td>El comportamiento actual, hasta que el benchmark demuestre otra cosa.</td></tr>
 <tr><td><code>CopyOptions.Structure</code></td><td><code>KeepFolder</code></td><td>Se copia la carpeta seleccionada con lo que contiene.</td></tr>

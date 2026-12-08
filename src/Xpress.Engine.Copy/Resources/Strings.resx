@@ -17,6 +17,7 @@
   <data name="Reason_MovedInPlace" xml:space="preserve"><value>Moved into place on the target.</value></data>
   <data name="Reason_AlreadyThere" xml:space="preserve"><value>Already on the target.</value></data>
   <data name="Reason_NotEnoughSpace" xml:space="preserve"><value>Not enough space on the target.</value></data>
+  <data name="Reason_NoRoom" xml:space="preserve"><value>Does not fit in the free space of the target.</value></data>
   <data name="Reason_DiskFull" xml:space="preserve"><value>No space left on the target.</value></data>
   <data name="Reason_FileTooLarge" xml:space="preserve"><value>The file is too large for the target's file system.</value></data>
   <data name="Reason_PathTooLong" xml:space="preserve"><value>The path is too long for the target.</value></data>

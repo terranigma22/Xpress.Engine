@@ -163,6 +163,9 @@ public sealed class EventFeed : IAsyncDisposable
             FileFailed f => ($"{N(f.Transfer.DestinationPath)} falló: {f.Reason}", "bad"),
             FileCancelled x => ($"{N(x.Transfer.DestinationPath)} cancelado", "mute"),
             FileRequeued q => ($"{N(q.Transfer.DestinationPath)}: {q.Reason}", "warn"),
+            FilesNoRoom n => ($"Destino {n.TargetId}: {n.Files} fichero{(n.Files == 1 ? "" : "s")} ({Format.Size(n.Bytes)}) no cabe{(n.Files == 1 ? "" : "n")}: van a «No caben»", "warn"),
+            NoRoomRequeued { Auto: true } q => ($"Destino {q.TargetId}: hay sitio, se encolan solos {q.Files} de «No caben»", "acc"),
+            NoRoomRequeued q => ($"Destino {q.TargetId}: {q.Files} de «No caben» encolado{(q.Files == 1 ? "" : "s")} otra vez", "acc"),
             FileDeleted { JobId: 0 } => null,   // borrado desde el explorador: el servidor anota un resumen
             FileDeleted d => ($"Destino {d.TargetId}: borrado {d.Path} (no está en lo tirado)", "warn"),
             FileMoved m => ($"Destino {m.TargetId}: movido {m.From} → {m.To}", "mute"),

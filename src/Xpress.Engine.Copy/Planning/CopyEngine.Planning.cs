@@ -83,7 +83,13 @@ public sealed partial class CopyEngine
             files.Add(file);
             fixedRelative[file] = relative;
         }
-        files.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.FullPath, b.FullPath));
+        // Orden natural, como la suite y el explorador: «Cap 2» antes que «Cap 10». Es el orden de llegada
+        // a la cola y a la lista de trabajo, y el del corte cuando no cabe todo (ver NoRoom).
+        files.Sort(static (a, b) =>
+        {
+            var c = NaturalComparer.Instance.Compare(a.FullPath, b.FullPath);
+            return c != 0 ? c : StringComparer.Ordinal.Compare(a.FullPath, b.FullPath);
+        });
 
         // Diferencias, Espejo, Sincronización: primero se borra y se mueve (fuera del candado: es disco),
         // y después se copia lo que falte. Si algún origen no se pudo recorrer, no se borra nada:
@@ -127,7 +133,11 @@ public sealed partial class CopyEngine
                 }
                 var look = looks[target];
                 var free = look.Free;
-                var reserved = target.Work.Deliveries.TotalBytes - target.Work.Deliveries.CompletedBytes;
+                // Lo que aún falta por escribir en ese destino (lo ya escrito ya no está en el libre).
+                var reserved = RemainingBytes(target);
+                // Cortar en orden: desde el primero que no cabe, ese y lo que lo sigue va a «No caben».
+                var noRoomFiles = 0;
+                var noRoomBytes = 0L;
 
                 for (var i = 0; i < files.Count; i++)
                 {
@@ -150,11 +160,16 @@ public sealed partial class CopyEngine
                         Skip(t, ReasonCode.MovedInPlace);
                     else if ((job.Options.SkipIdentical || mode != CopyMode.Copy) && look.Stats?[i] is { } there && Planner.IsIdentical(file, there, job.Options.IdenticalTolerance))
                         Skip(t, ReasonCode.AlreadyThere);
-                    else if (free is long available && reserved + file.Length > available)
-                        FailForGood(t, Texts.Reason(ReasonCode.NotEnoughSpace), countAsOpen: false);
+                    else if (free is long available && (noRoomFiles > 0 || reserved + file.Length > available))
+                    {
+                        NoRoom(t);
+                        noRoomFiles++;
+                        noRoomBytes += file.Length;
+                    }
                     else
                     {
                         reserved += file.Length;
+                        target.Work.NoRoom.RemovePath(RelativeOf(t));   // ya va hacia ahí: deja de esperar sitio
                         t.Repeat = IsDelivered(target, relative);
                         // Entregado pero ya no está (borrado fuera y aún sin aviso): deja de contar ya,
                         // y el total vuelve a sumarlo desde ahora como pendiente, no al terminar.
@@ -173,6 +188,7 @@ public sealed partial class CopyEngine
                     }
                     if (move) NoteMoveLeg(job, file, t, relative, t.SkipCode == ReasonCode.AlreadyQueued ? waitFor : null, touched);
                 }
+                if (noRoomFiles > 0) _hub.Publish(new FilesNoRoom(job.Id, target.Id, noRoomFiles, noRoomBytes, free!.Value));
             }
             // Lo que ya está en todos los destinos se puede quitar ya (y lo imposible se queda ya).
             foreach (var entry in touched) EvaluateMove(entry);

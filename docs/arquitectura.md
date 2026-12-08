@@ -73,7 +73,7 @@ al mover un fichero.
 | `Planning/` | Planificar, sincronizar, quitar tirando, estructura |
 | `Reading/` | Lectores compartido y aislado, registro de lectores, volúmenes |
 | `Resources/` | `Strings.resx` (inglés, neutro) y `Strings.es.resx`; `Texts`, que los sirve por código en el idioma de `CopyEngine.Culture` (cambiable en caliente: una sola instancia por engine, pasada por constructor) y crea las excepciones con su código en `Exception.Data`; `ReasonIOException`, un error de E/S con su `ReasonCode`. Ningún texto se escribe en el código: lo comprueba `LocalizationTests` |
-| `Targets/` | `Target`, `TargetWork`, identidad del dispositivo |
+| `Targets/` | `Target`, `TargetWork`, identidad del dispositivo, «No caben» (`NoRoomList`, `CopyEngine.NoRoom.cs`) |
 | `Telemetry/` | `TelemetryService`, velocidad, foto |
 | `Writing/` | `FileSystemTargetDriver` (el driver de carpetas: `.xpart`, volcado, renombrado), escritura sin caché, `PartFiles` |
 
@@ -178,7 +178,7 @@ En `TargetDeliveries`:
 - `Sample`: unos pocos ficheros ya completados, como prueba para reconocer el dispositivo cuando
   vuelve con otra ruta.
 
-En `TargetWork`, fuera de las entregas: `FilesFailed`, `FilesSkipped`, `FilesDeleted`, `FilesMoved`,
+En `TargetWork`, fuera de las entregas: «No caben» (`NoRoom`, lo que no cupo al encolar), `FilesFailed`, `FilesSkipped`, `FilesDeleted`, `FilesMoved`,
 recopias (`FilesRecopied`, `RepeatsOpen`); la velocidad está en `TargetSpeed`. No son «lo que hay en el dispositivo»; son
 historia de la sesión.
 

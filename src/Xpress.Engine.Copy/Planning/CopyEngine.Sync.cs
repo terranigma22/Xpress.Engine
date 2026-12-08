@@ -84,6 +84,7 @@ public sealed partial class CopyEngine
             _history.Device(target, HistoryEvent.Deleted, Rel(path), "", length);
             _hub.Publish(new FileDeleted(job.Id, target.Id, Rel(path), length));
         }
+        if (done.Deleted is { Count: > 0 }) RoomMayHaveFreed(target);   // sitio nuevo: lo que no cabía quizá ya sí
         foreach (var (path, reason) in done.Failed ?? [])
         {
             job.PlanFailures++;

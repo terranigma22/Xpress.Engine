@@ -169,6 +169,9 @@ export interface TargetView {
   filesDone: number;
   filesTotal: number;
   filesFailed: number;
+  /** La lista «No caben»: no cuenta en los ficheros ni en los bytes del dispositivo. */
+  filesNoRoom: number;
+  bytesNoRoom: number;
   filesSkipped: number;
   filesRecopied: number;
   /** Escribe sin la caché del sistema (discos internos y red, como el Copier). */
@@ -368,7 +371,7 @@ export interface FolderListing {
 export interface SearchResult { truncated: boolean; entries: BrowseEntry[] }
 
 /** Un fichero de la lista de trabajo de un destino (GET /api/targets/{id}/work). */
-export type WorkState = 'queued' | 'copying' | 'done' | 'failed' | 'cancelled';
+export type WorkState = 'queued' | 'copying' | 'done' | 'failed' | 'noroom' | 'cancelled';
 export interface WorkItem {
   /** La transferencia (para cancelarla o adelantarla); 0 si ya terminó. */
   id: number;
@@ -447,6 +450,11 @@ export const api = {
     call<{ cancelled: number }>(`/targets/${id}/work/cancel`, { method: 'POST', body: JSON.stringify({ ids }) }),
   removeWork: (id: number, ids: number[]) =>
     call<{ removed: number }>(`/targets/${id}/work/remove`, { method: 'POST', body: JSON.stringify({ ids }) }),
+  /** «No caben»: encolar otra vez los elegidos (todos si no se pasa ninguno). Lo que siga sin caber vuelve a la lista. */
+  requeueNoRoom: (id: number, ids?: number[]) =>
+    call<{ requeued: number; jobId?: number | null }>(`/targets/${id}/work/requeue`, { method: 'POST', body: JSON.stringify({ ids: ids ?? [] }) }),
+  /** Vacía «No caben». */
+  clearNoRoom: (id: number) => call<{ cleared: number }>(`/targets/${id}/work/clear-noroom`, { method: 'POST' }),
   firstWork: (id: number, ids: number[]) =>
     call<{ first: number }>(`/targets/${id}/work/first`, { method: 'POST', body: JSON.stringify({ ids }) }),
   deleteEntries: (id: number, paths: string[]) =>

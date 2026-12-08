@@ -17,6 +17,7 @@
   <data name="Reason_MovedInPlace" xml:space="preserve"><value>Movido a su sitio en el destino.</value></data>
   <data name="Reason_AlreadyThere" xml:space="preserve"><value>Ya está en el destino.</value></data>
   <data name="Reason_NotEnoughSpace" xml:space="preserve"><value>No hay espacio suficiente en el destino.</value></data>
+  <data name="Reason_NoRoom" xml:space="preserve"><value>No cabe en el espacio libre del destino.</value></data>
   <data name="Reason_DiskFull" xml:space="preserve"><value>No hay espacio en el destino.</value></data>
   <data name="Reason_FileTooLarge" xml:space="preserve"><value>El fichero es demasiado grande para el sistema de ficheros del destino.</value></data>
   <data name="Reason_PathTooLong" xml:space="preserve"><value>La ruta es demasiado larga para el destino.</value></data>

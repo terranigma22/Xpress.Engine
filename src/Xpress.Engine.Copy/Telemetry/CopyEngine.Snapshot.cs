@@ -29,7 +29,7 @@ public sealed partial class CopyEngine
                 // Lo cancelado desde la última tirada sigue en el total: cancelar no se ve como «100 %».
                 var progressTotal = deliveries.TotalBytes + t.Work.CancelledRecentBytes;
                 var progressDone = Math.Clamp(done - t.Work.RepeatBytesOpen + repeatWritten, 0, progressTotal);
-                var remaining = Math.Max(0, deliveries.TotalBytes - done) + Math.Max(0, t.Work.RepeatBytesOpen - repeatWritten);
+                var remaining = RemainingBytes(t);
                 // La ETA sale de la media, no de la instantánea: así no salta con la caché del sistema.
                 TimeSpan? eta = t.Speed.Average > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.Speed.Average) : null;
                 return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.IsConnected, t.Priority,
@@ -39,7 +39,9 @@ public sealed partial class CopyEngine
                     t.Work.FilesRecopied, t.Speed.WorkingTime, progressDone, progressTotal, t.Work.RepeatsOpen,
                     t.Work.FilesCancelled, t.Work.CancelledRecentFiles, t.Work.FilesDeleted, t.Work.FilesMoved,
                     RamInUse: t.IsolatedBudget?.InUse ?? t.Work.SharedQueued,
-                    RamLimit: t.IsolatedBudget?.Capacity ?? Memory.SharedRamWithExtraOf(t));
+                    RamLimit: t.IsolatedBudget?.Capacity ?? Memory.SharedRamWithExtraOf(t),
+                    FilesNoRoom: t.Work.NoRoom.Count,
+                    BytesNoRoom: t.Work.NoRoom.Bytes);
             }).ToList();
             // Lo que le queda a cada lector: cada fichero de origen una vez, aunque vaya a varios destinos.
             static ReaderSnapshot WithPending(ReaderStats stats, TransferQueue pending) => stats.Snapshot(pending.Bytes, pending.Files);

@@ -145,8 +145,12 @@ public sealed record TargetSnapshot(
     int FilesMoved = 0,
     long RamInUse = 0,
     long RamLimit = 0,
-    IndexInfo? Index = null)
+    IndexInfo? Index = null,
+    int FilesNoRoom = 0,
+    long BytesNoRoom = 0)
 {
+    // FilesNoRoom/BytesNoRoom: la lista «No caben» (Target.GetNoRoom). No cuentan en Files*/Bytes*:
+    // no están ni van a estar en el dispositivo hasta que se re-encolen.
     // RamInUse/RamLimit: lo leído que espera en RAM a escribirse en este destino, y su tope.
     // FilesDeleted/FilesMoved: borrados y movidos en la sesión por Diferencias, Espejo o Sincronización.
     // BytesPerSecond: velocidad media de la sesión (estadísticas; la ETA sale de ella).
