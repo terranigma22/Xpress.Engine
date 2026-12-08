@@ -6,9 +6,6 @@ namespace Xpress.Engine.Host.Endpoints;
 /// <summary>Destinos: activarlos a mano y sus acciones (pausa, prioridad, abrir…), y la pausa general.</summary>
 public static class TargetsEndpoints
 {
-    // Prioridad de 0 a 5: más prioridad, su lector lo atiende antes.
-    private const int MaxPriority = 5;
-
     public static IEndpointRouteBuilder MapTargetsEndpoints(this IEndpointRouteBuilder app)
     {
         var engine = app.ServiceProvider.GetRequiredService<CopyEngine>();
@@ -22,7 +19,7 @@ public static class TargetsEndpoints
         app.MapPost("/api/targets", (AddTargetRequest request) =>
         {
             var device = devices.Scan().FirstOrDefault(d => d.Root == request.Root);
-            if (device is null || !Directory.Exists(device.Root))
+            if (device is null || !AutoAttach.Available(device, options))
                 return Results.BadRequest(new { error = "Ese dispositivo no está disponible." });
             var target = AutoAttach.Activate(engine, settings, device, options);
             return Results.Ok(new { id = target.Id });
@@ -32,15 +29,9 @@ public static class TargetsEndpoints
         {
             var target = engine.FindTarget(id);
             if (target is null) return Results.NotFound();
+            if (TargetActions.Apply(target, action, body?.Delta)) return Results.Ok();
             switch (action)
             {
-                case "pause": target.Pause(); break;
-                case "resume": target.Resume(); break;
-                case "cancel": target.Cancel(); break;
-                case "retry": target.RetryFailed(); break;   // «Copiar ficheros con errores», como el Copier
-                // «unpriority» quita la prioridad.
-                case "priority": target.Priority = Math.Clamp(target.Priority + (body?.Delta ?? 1), 0, MaxPriority); break;
-                case "unpriority": target.Priority = 0; break;
                 case "open":
                     // Abrir en el Finder / Explorador (cosa del cliente, no del engine): la raíz, una carpeta o
                     // el fichero señalado dentro de su carpeta.

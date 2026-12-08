@@ -126,10 +126,13 @@ internal sealed partial class ExplorerService(
     {
         EnsureConnected(target, texts);
         var dir = Resolve(target, folder, allowRoot: true, texts);
-        if (!Directory.Exists(dir)) throw texts.Error(m => new DirectoryNotFoundException(m), MessageCode.FolderGone);
+        // Sin carpeta de este equipo no hay nada que vigilar: quien la muestra la relee de vez en cuando.
+        var browser = BrowserOf(target);
+        var exists = browser is null ? Directory.Exists(dir) : browser.Entry(DriverPath(target, dir)) is { IsFolder: true } || DriverPath(target, dir).Length == 0;
+        if (!exists) throw texts.Error(m => new DirectoryNotFoundException(m), MessageCode.FolderGone);
         var rel = RelativeFolder(Path.GetFullPath(target.Root), dir);
         var index = IndexFor(target);
-        var watch = new FolderWatch(rel, dir, options.WatchFolders,
+        var watch = new FolderWatch(rel, dir, options.WatchFolders && browser is null,
             onChange: name => index?.OutsideChange(rel, name),
             onDispose: w => { lock (_sync) _watches.GetValueOrDefault(target)?.Remove(w); });
         lock (_sync)

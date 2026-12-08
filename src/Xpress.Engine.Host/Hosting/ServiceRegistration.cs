@@ -60,12 +60,22 @@ public sealed class XpressEngineHostOptions
         return this;
     }
 
+    /// <summary>
+    /// La app en otros equipos de la red (encontrarse, emparejar, ver sus discos). Null por defecto:
+    /// el host no abre nada a la red. Quien lo active abre además el puerto con
+    /// <see cref="Services.Network.NetworkListen.ListenForPeers"/>.
+    /// </summary>
+    public Services.Network.XpressNetworkOptions? Network { get; set; }
+
+    /// <summary>Los discos de otros equipos (con <see cref="Network"/>): para engancharlos con su driver.</summary>
+    internal Services.Network.RemoteDeviceProvider? Remote { get; set; }
+
     internal Func<Device, bool>? AttachRule { get; private set; }
     internal Func<Device, TargetConfig, TargetConfig>? TargetConfigurator { get; private set; }
 
     /// <summary>Todos los proveedores: el principal, los sumados y las carpetas de red.</summary>
-    internal IDeviceProvider DevicesWith(NetworkShareProvider shares) =>
-        DeviceProvider.Combine([Devices, .. _extraDevices, shares]);
+    internal IDeviceProvider DevicesWith(NetworkShareProvider shares, IDeviceProvider? remote = null) =>
+        DeviceProvider.Combine([Devices, .. _extraDevices, shares, .. remote is null ? Array.Empty<IDeviceProvider>() : [remote]]);
 }
 
 /// <summary>
@@ -109,7 +119,20 @@ public static class ServiceRegistration
             var settings = sp.GetRequiredService<Settings>();
             return new NetworkShareProvider(settings.NetworkShareList);
         });
-        services.AddSingleton(sp => new DeviceScanner(options.DevicesWith(sp.GetRequiredService<NetworkShareProvider>())));
+        if (options.Network is { } network)
+        {
+            services.AddSingleton(network);
+            services.AddSingleton(_ => new Services.Network.PeerStore(network.DataDir));
+            services.AddSingleton(_ => new Services.Network.PairingCode(network.CodeLifetime));
+            services.AddSingleton<Services.Network.PeerDiscovery>();
+            services.AddSingleton(sp => options.Remote = new Services.Network.RemoteDeviceProvider(
+                sp.GetRequiredService<Services.Network.PeerStore>(), network));
+            services.AddSingleton<Services.Network.AgentFiles>();
+            services.AddSingleton<Services.Network.NetworkService>();
+            services.AddSingleton<Services.Network.PeerRelay>();
+        }
+        services.AddSingleton(sp => new DeviceScanner(options.DevicesWith(
+            sp.GetRequiredService<NetworkShareProvider>(), sp.GetService<Services.Network.RemoteDeviceProvider>())));
         services.TryAddSingleton<AutoAttach>();
         services.TryAddSingleton<WriteModeFallback>();
         services.TryAddSingleton<ServerInfo>();

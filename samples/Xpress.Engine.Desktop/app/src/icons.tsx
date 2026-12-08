@@ -40,6 +40,7 @@ const paths = {
   boot: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M12 9v4M9.5 10.5a3.5 3.5 0 1 0 5 0" /></>,
   hdd: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="12" cy="11" r="3.5" /><path d="M7 17h.01" /></>,
   phone: <><rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M11 18h2" /></>,
+  computer: <><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M8 20h8M12 16v4" /></>,
   net: <><rect x="3" y="3" width="18" height="7" rx="1.5" /><rect x="3" y="14" width="18" height="7" rx="1.5" /><path d="M7 6.5h.01M7 17.5h.01" /></>,
   filter: <path d="M4 5h16l-6 7.5V19l-4 1.5v-8z" />,
   swap: <><path d="M7 4 3 8l4 4" /><path d="M3 8h14" /><path d="m17 20 4-4-4-4" /><path d="M21 16H7" /></>,

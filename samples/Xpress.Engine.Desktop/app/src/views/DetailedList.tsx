@@ -3,6 +3,7 @@ import { Icon } from '../icons';
 import { NowFile, RamRing } from '../FileRing';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
+import { RemoteTag } from './RemoteTag';
 import { revealTip } from '../platform';
 import { deliveredTip, ramTip, shownFree, spaceTip, deviceDescription, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownBytes, shownFiles, stateColor, type ViewProps } from '../model';
 
@@ -26,6 +27,7 @@ export function DetailedList(p: ViewProps) {
             <div className="dmain">
               <div className="l1">
                 <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
+                <RemoteTag t={t} />
                 {worked && t.device && free && <span className="mute" data-tip={free.after ? `Lo que quedará libre al terminar lo que tiene en cola\nAhora: ${formatBytes(t.device.freeBytes)} libres` : undefined}>
                   {[t.device.bus, t.device.format].filter(Boolean).join(' · ')} · {formatBytes(free.bytes)} {free.after ? 'libres al terminar' : 'libres'}</span>}
                 <PriorityTag t={t} />

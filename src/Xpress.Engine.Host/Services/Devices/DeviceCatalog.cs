@@ -1,11 +1,16 @@
+using Xpress.Engine.Host.Hosting;
+
 namespace Xpress.Engine.Host.Services;
 
 /// <summary>
 /// Los dispositivos vistos desde el servidor: la lista (con una caché corta), a qué dispositivo
 /// pertenece una ruta y los nombres que enseña la interfaz.
 /// </summary>
-public sealed class DeviceCatalog(CopyEngine engine, Settings settings, DeviceScanner scanner)
+public sealed class DeviceCatalog(CopyEngine engine, Settings settings, DeviceScanner scanner, XpressEngineHostOptions? options = null)
 {
+    // El último nombre de un disco de otro equipo, aunque ese equipo ya no responda.
+    private string? remoteLabel(string root) => options?.Remote?.LabelOf(root);
+
     // Los datos de los dispositivos (formato, libre) se refrescan como mucho cada 1,5 s.
     private static readonly TimeSpan CacheTime = TimeSpan.FromSeconds(1.5);
 
@@ -63,7 +68,9 @@ public sealed class DeviceCatalog(CopyEngine engine, Settings settings, DeviceSc
     /// </summary>
     public string TargetName(TargetSnapshot t)
     {
-        if (t.IsConnected || DeviceOf(t.Root) is not null)
+        // Con su dispositivo en la lista, su nombre; sin él (aunque el engine aún no lo haya dado por
+        // desconectado), el último que tuvo, o el que recuerda la red para un disco de otro equipo.
+        if (DeviceOf(t.Root) is not null || (t.IsConnected && remoteLabel(t.Root) is null))
         {
             var name = NameOf(t.Root);
             lock (_sync) _lastNames[t.Id] = name;
@@ -71,7 +78,7 @@ public sealed class DeviceCatalog(CopyEngine engine, Settings settings, DeviceSc
         }
         lock (_sync)
             if (_lastNames.TryGetValue(t.Id, out var last)) return last;
-        return NameOf(t.Root);
+        return remoteLabel(t.Root) ?? NameOf(t.Root);
     }
 
     /// <summary>¿Esa ruta está en ese volumen? (el volumen "/" solo cuenta si no hay otro montaje más largo).</summary>

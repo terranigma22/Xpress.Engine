@@ -272,3 +272,6 @@ export function moveInOrder(all: readonly string[], moving: readonly string[], t
   const block = all.filter(k => moving.includes(k));
   return [...rest.slice(0, at), ...block, ...rest.slice(at)];
 }
+
+/** Un disco de otro equipo de la red: su id es agent:<id del equipo>|<id allí>. */
+export const isRemote = (d: { id: string }) => d.id.startsWith('agent:');

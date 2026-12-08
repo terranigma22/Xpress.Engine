@@ -16,10 +16,10 @@ internal static class ExplorerPaths
         AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
     };
 
-    /// <summary>Lanza si el dispositivo no está, o si no es una carpeta de este equipo (de momento, el explorador solo sabe de carpetas).</summary>
+    /// <summary>Lanza si el dispositivo no está, o si el explorador no sabe entrar en él (ni carpeta de este equipo ni <see cref="ITargetBrowser"/>).</summary>
     public static void EnsureConnected(Target target, Texts texts)
     {
-        if (!target.Driver.Capabilities.FileSystem)
+        if (!target.Driver.Capabilities.FileSystem && target.Driver is not ITargetBrowser)
             throw texts.Error(m => new NotSupportedException(m), MessageCode.DriverNoFileSystem, target.Root);
         if (!target.IsConnected || !target.RootExists) throw texts.Error(m => new InvalidOperationException(m), MessageCode.DeviceNotConnected);
     }
@@ -41,6 +41,18 @@ internal static class ExplorerPaths
         if (!full.StartsWith(WithSeparator(root), PathCase)) throw texts.Error(m => new ArgumentException(m), MessageCode.PathOutsideDevice);
         return full;
     }
+
+    /// <summary>El explorador del driver si no es una carpeta de este equipo; null si lo es (se usa el disco).</summary>
+    public static ITargetBrowser? BrowserOf(Target target) =>
+        target.Driver.Capabilities.FileSystem ? null : target.Driver as ITargetBrowser;
+
+    /// <summary>La ruta dentro del destino, con <c>/</c>, de una ruta completa (la de <see cref="Resolve"/>).</summary>
+    public static string DriverPath(Target target, string full) =>
+        RelativeFolder(Path.GetFullPath(target.Root), full).Replace(Path.DirectorySeparatorChar, '/');
+
+    /// <summary>La ruta completa de una ruta del driver (con <c>/</c>).</summary>
+    public static string FullOf(Target target, string driverPath) =>
+        Path.Combine([Path.GetFullPath(target.Root), .. driverPath.Split('/', StringSplitOptions.RemoveEmptyEntries)]);
 
     /// <summary>La ruta con un separador al final (una raíz como <c>D:\</c> ya lo tiene).</summary>
     public static string WithSeparator(string path) =>

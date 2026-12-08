@@ -333,6 +333,55 @@ CLAUDE.md deja para más adelante.
 | **R4** | Explorador remoto (listar, renombrar, borrar), mover con destino remoto, `Verify.Hash` | Sí | Tests de cada operación y del mover con un destino remoto desconectado |
 | **R5** | El PC remoto como **origen** (`ISourceReader` remoto, un lector por volumen remoto con clave `agent:<id>/<volumen>`), QUIC si las medidas lo justifican, `Resume.Checkpoint` remoto | Sí | Por definir al llegar |
 
+### R1: lo hecho (8-12-2026)
+
+En `src/Xpress.Engine.Host/Services/Network` y `Endpoints/NetworkEndpoints.cs`; el servidor lo
+activa solo (`--agent-port 5200`, `--no-network` para apagarlo; si el puerto está ocupado arranca sin red).
+
+- Puerto TLS 5200 con certificado ECDSA propio, fijado por huella. Por ese puerto solo se sirve
+  `/agent/…`, y `/agent/…` nunca se sirve por el puerto local.
+- Código de 8 caracteres, 5 min, un solo uso, se quema a los 5 fallos. Nunca viaja: se manda
+  `HMAC(código, huella vista | id)`, así que un intermediario con otro certificado no puede usarlo.
+- Emparejar es mutuo: cada lado recibe un token para llamar al otro. Quitar lo quita en los dos.
+- Los discos del otro equipo salen en Dispositivos («DATOS (D:) · PC-SALA»), solo para verlos
+  (raíz `agent://…`, no se enganchan como destino). La lista nunca espera a un equipo que no responde.
+- Pantalla «Equipos en la red» en Ajustes: código, equipos vistos, emparejar, buscar por IP, quitar.
+- 7 tests del Host con dos servidores en el mismo equipo.
+
+Diferencias con lo diseñado, a revisar:
+- **Descubrimiento por difusión UDP (puerto 5201)** en lugar de mDNS: sin dependencias y suficiente
+  en una red doméstica. mDNS queda pendiente. Si la red no deja difundir, se añade por IP.
+- **Tokens en `network/peers.json`** de la carpeta de datos, no en DPAPI, Keychain o libsecret (pendiente).
+- Copiar por SMB a un disco remoto con recurso registrado: pendiente (R2/R3).
+
+### R3-lite: copiar a un disco de otro equipo (8-12-2026)
+
+Adelantado para poder probar la copia entre dos equipos sin esperar a SMB:
+
+- Los discos de un equipo emparejado salen **visibles desde el principio** y se enganchan solos
+  como destino, igual que un disco local. En la página «Red» cada disco tiene su casilla «Destino».
+- El destino usa `RemoteTargetDriver` (un `ITargetDriver`): cada operación del engine es una
+  llamada TLS a `/agent/fs/*` del otro equipo, que escribe con `FileSystemTargetDriver` en su
+  disco. Vale todo lo de un disco local: `.xpart`, renombrar al final y marca de sesión.
+- Escritura siempre en búfer (sin `Unbuffered`), en trozos y sin escribir en desplazamiento;
+  sin `FileSystem`, así que mover y espejo no van a discos de otro equipo todavía.
+- La raíz local del destino es una ruta que nunca existe (`xpress-remote/<equipo>/<hash>`): solo es
+  la clave. Si el otro equipo no responde, el disco «no está» y el destino pasa a desconectado.
+- El agente solo escribe en discos que enseña y nunca fuera de su raíz (rutas relativas sin `..`).
+- Solo se enseñan (y solo se puede escribir en) los discos marcados «Visible» en su propio equipo.
+- El explorador entra en un disco de otro equipo: el engine usa `ITargetBrowser` del driver cuando
+  no es una carpeta de este equipo (mirar, buscar, carpeta nueva, renombrar, borrar), con los mismos
+  estados y contadores. Sin vigilancia: la interfaz relee la carpeta de vez en cuando.
+- El equipo que recibe ve en «Red» quién le copia, a qué disco, el fichero y lo recibido, y una nota
+  en el registro al empezar cada tanda.
+- Tests: `NetworkTests.Files_are_copied_byte_by_byte_to_a_disk_of_another_computer`,
+  `NetworkTests.A_disk_hidden_on_its_computer_never_reaches_the_other` y `BrowserDriverTests`.
+
+### Siguiente: control remoto
+
+Cada app hace lo suyo y las demás le mandan acciones: ver, controlar, copias delegadas y copias a otro
+equipo hechas por el equipo de los destinos. Diseño en `diseno-control-remoto.md` (fases C1–C5).
+
 ## 7. Riesgos
 
 ### Firewall y red
