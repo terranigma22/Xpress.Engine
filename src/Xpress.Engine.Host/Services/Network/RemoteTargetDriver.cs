@@ -16,21 +16,20 @@ internal sealed class RemoteTargetDriver : ITargetDriver, ITargetBrowser
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
     private readonly Peer _peer;
     private readonly string _device;
-    private readonly HttpClient _probe;
     private readonly HttpClient _quick;
     private readonly HttpClient _data;
-    private readonly Func<bool> _offline;
+    private readonly Func<RemoteDevice?> _listed;
 
-    /// <param name="offline">El equipo se sabe que no responde (lo dice la lista de discos): no se le pregunta.</param>
-    public RemoteTargetDriver(Peer peer, string device, string root, Func<bool>? offline = null)
+    /// <param name="listed">
+    /// El disco tal como lo cuenta ahora la lista de la red (que pregunta al equipo en segundo plano),
+    /// o null si ya no sale: el equipo no responde, o el disco se quitó o se ocultó allí.
+    /// </param>
+    public RemoteTargetDriver(Peer peer, string device, string root, Func<RemoteDevice?> listed)
     {
         _peer = peer;
         _device = device;
         Root = root;
-        _offline = offline ?? (() => false);
-        // Por debajo del plazo de las sondas del engine (2 s): un equipo apagado, o un cortafuegos que
-        // no contesta, tiene que dar «no está» y no «tarda», o el destino nunca pasa a desconectado.
-        _probe = PeerHttp.Create(peer.CertificateHash, TimeSpan.FromMilliseconds(1500), token: peer.Token);
+        _listed = listed;
         _quick = PeerHttp.Create(peer.CertificateHash, TimeSpan.FromSeconds(4), token: peer.Token);
         // Un trozo de varios MB por wifi, o un disco lento al otro lado: más margen.
         _data = PeerHttp.Create(peer.CertificateHash, TimeSpan.FromMinutes(2), token: peer.Token);
@@ -48,21 +47,15 @@ internal sealed class RemoteTargetDriver : ITargetDriver, ITargetBrowser
         FileSystem = false,
     };
 
-    public bool RootExists() => State()?.Exists == true;
+    // Las sondas del engine van con plazo (2 s) y una conexión nueva por wifi, con su saludo TLS,
+    // puede tardar más: «tarda» no es «no está» y el destino nunca pasaría a desconectado (ni se
+    // engancharía al volver). Por eso no preguntan al equipo: miran la lista de la red, que sí lo
+    // hace en segundo plano. Un equipo que se va tarda como mucho un repaso de la lista en notarse.
+    public bool RootExists() => _listed() is not null;
 
-    public bool Responds() => State()?.Responds == true;
+    public bool Responds() => _listed() is not null;
 
-    public long? FreeSpace() => State()?.Free;
-
-    private AgentDeviceState? State()
-    {
-        if (_offline()) return null;
-        try { return Send<AgentDeviceState>(_probe, HttpMethod.Get, "state"); }
-        catch (Exception e) when (e is IOException or HttpRequestException or TaskCanceledException or JsonException)
-        {
-            return null;   // no responde: para el engine, el disco no está
-        }
-    }
+    public long? FreeSpace() => _listed()?.FreeBytes;
 
     public IReadOnlyList<TargetFileStat?> Stat(IReadOnlyList<string> paths) =>
         Send<List<TargetFileStat?>>(_data, HttpMethod.Post, "stat", paths) ?? throw new IOException($"{_peer.Name} no respondió bien.");
@@ -87,8 +80,8 @@ internal sealed class RemoteTargetDriver : ITargetDriver, ITargetBrowser
 
     public Guid? ReadMarker()
     {
-        if (_offline()) return null;
-        try { return Send<Guid?>(_probe, HttpMethod.Get, "marker"); }
+        if (_listed() is null) return null;
+        try { return Send<Guid?>(_quick, HttpMethod.Get, "marker"); }
         catch (Exception e) when (e is IOException or HttpRequestException or TaskCanceledException or JsonException)
         {
             return null;
@@ -110,11 +103,7 @@ internal sealed class RemoteTargetDriver : ITargetDriver, ITargetBrowser
         (Send<AgentFound>(_quick, HttpMethod.Get, "entry", extra: $"&path={Uri.EscapeDataString(path)}")
             ?? throw new IOException($"{_peer.Name} no respondió bien.")).Entry;
 
-    public (long Free, long Total)? Space()
-    {
-        try { return Send<AgentSpace>(_quick, HttpMethod.Get, "space") is { } s ? (s.Free, s.Total) : null; }
-        catch (IOException) { return null; }   // no se sabe: el explorador lo deja en blanco
-    }
+    public (long Free, long Total)? Space() => _listed() is { } d ? (d.FreeBytes, d.TotalBytes) : null;
 
     public void CreateFolder(string path) => Send<bool>(_quick, HttpMethod.Post, "folder", path);
 

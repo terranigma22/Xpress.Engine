@@ -34,8 +34,17 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
     /// <summary>El driver para copiar a ese disco de otro equipo, o null si no está.</summary>
     public ITargetDriver? DriverFor(string root) =>
         Find(root) is var (peer, device) && store.Find(peer) is { } p
-            ? new RemoteTargetDriver(p, device, root, offline: () => StateOf(peer) is { Online: false })
+            ? new RemoteTargetDriver(p, device, root, listed: () => Listed(root))
             : null;
+
+    /// <summary>Ese disco tal como salió en la última lista de su equipo, o null si ya no sale.</summary>
+    internal RemoteDevice? Listed(string root)
+    {
+        lock (_sync)
+            foreach (var probe in _probes.Values)
+                if (probe.Error is null && probe.Raw.TryGetValue(root, out var d)) return d;
+        return null;
+    }
 
     /// <summary>El último nombre que tuvo ese disco de otro equipo («Datos (D:) · ALEX-PC»), aunque ya no esté.</summary>
     public string? LabelOf(string root)
@@ -88,6 +97,7 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
     private async Task Check(Peer peer, Probe probe)
     {
         List<DeviceInfo> devices = [];
+        Dictionary<string, RemoteDevice> raw = new(StringComparer.OrdinalIgnoreCase);
         string? error = null;
         try
         {
@@ -98,6 +108,7 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
             response.EnsureSuccessStatusCode();
             var remote = await response.Content.ReadFromJsonAsync<List<RemoteDevice>>().ConfigureAwait(false) ?? [];
             devices = [.. remote.Select(d => ToDevice(peer, d))];
+            raw = remote.ToDictionary(d => RootOf(peer.Id, d.Id), StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception e)   // cualquier fallo es «no responde», con su motivo para enseñarlo
         {
@@ -106,6 +117,7 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
         lock (_sync)
         {
             probe.Devices = devices;
+            probe.Raw = raw;
             foreach (var d in devices) _labels[d.Root] = d.Label ?? d.Root;
             probe.Error = error;
             probe.CheckedUtc = DateTime.UtcNow;
@@ -143,5 +155,6 @@ public sealed class RemoteDeviceProvider(PeerStore store, XpressNetworkOptions o
         public DateTime? CheckedUtc;
         public string? Error;
         public List<DeviceInfo> Devices = [];
+        public Dictionary<string, RemoteDevice> Raw = new(StringComparer.OrdinalIgnoreCase);
     }
 }
