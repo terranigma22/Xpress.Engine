@@ -93,6 +93,9 @@ internal sealed class TelemetryService(
                     try { free = target.Driver.FreeSpace(); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { free = null; }
                     lock (host.Sync) target.Work.NoteFree(free, written);
+                    // Con más sitio que antes (se borró desde fuera, o el disco tardó en soltar lo
+                    // borrado), lo de «No caben» puede entrar ya.
+                    if (free is long known) host.FreeSampled(target, known);
                 }
                 finally
                 {
