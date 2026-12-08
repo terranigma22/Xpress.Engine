@@ -17,7 +17,7 @@ internal sealed partial class DeviceIndex
             if (_folders.TryGetValue(parent, out var f))
             {
                 f.Entries = [.. f.Entries.Where(e => !Planner.PathComparer.Equals(e.Name, name)
-                    && !(e.Name.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(FileWriter.PartialExtension, StringComparison.OrdinalIgnoreCase))),
+                    && !(e.Name.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(PartFiles.Extension, StringComparison.OrdinalIgnoreCase))),
                     new DiskEntry(name, false, length, _clock.UtcNow)];
             }
             // Las carpetas que la copia creó por el camino aparecen en las que ya se conocen.
@@ -88,7 +88,7 @@ internal sealed partial class DeviceIndex
     public void OutsideChange(string rel, string name)
     {
         // Lo que no se ve en el explorador (partes de copia, la marca, ocultos) no obliga a releer.
-        if (name.StartsWith('.') || name.EndsWith(FileWriter.PartialExtension, StringComparison.OrdinalIgnoreCase)
+        if (name.StartsWith('.') || name.EndsWith(PartFiles.Extension, StringComparison.OrdinalIgnoreCase)
             || Planner.PathComparer.Equals(name, SessionMarker.FileName)) return;
         var path = Path.Combine(rel, name);
         // Primero si se está copiando y después si ya se entregó: el engine marca la copia como

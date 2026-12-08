@@ -86,30 +86,10 @@ internal static class Planner
     public static bool IsIdentical(SourceFile file, string destination, TimeSpan tolerance)
     {
         var info = new FileInfo(destination);
-        return info.Exists
-            && info.Length == file.Length
-            && (info.LastWriteTimeUtc - file.LastWriteUtc).Duration() <= tolerance;
+        return info.Exists && IsIdentical(file, new TargetFileStat(info.Length, info.LastWriteTimeUtc), tolerance);
     }
 
-    /// <summary>Espacio libre del volumen que contiene <paramref name="root"/>, o null si no se sabe.</summary>
-    public static long? FreeSpace(string root)
-    {
-        try
-        {
-            DriveInfo? best = null;
-            foreach (var drive in DriveInfo.GetDrives())
-            {
-                if (!drive.IsReady) continue;
-                var mount = drive.RootDirectory.FullName;
-                if (!root.StartsWith(mount, OperatingSystem.IsWindows()
-                        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) continue;
-                if (best is null || mount.Length > best.RootDirectory.FullName.Length) best = drive;
-            }
-            return best?.AvailableFreeSpace;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
+    /// <summary>True si lo que hay en el destino (<paramref name="stat"/>) tiene el mismo tamaño y fecha (± tolerancia).</summary>
+    public static bool IsIdentical(SourceFile file, TargetFileStat stat, TimeSpan tolerance) =>
+        stat.Length == file.Length && (stat.LastWriteUtc - file.LastWriteUtc).Duration() <= tolerance;
 }

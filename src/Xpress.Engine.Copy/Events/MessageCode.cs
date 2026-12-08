@@ -72,4 +72,12 @@ public enum MessageCode
     MoveOnlyCopy,
     MoveNeedsRecycleBin,
     CloneNoMove,
+    /// <summary>El driver del destino no sabe escribir un fichero a trozos.</summary>
+    DriverNoChunks,
+    /// <summary>El driver del destino no sabe renombrar: no se puede copiar de forma segura.</summary>
+    DriverCannotRename,
+    /// <summary>El driver del destino no sabe escribir sin caché (<see cref="WriteMode.Unbuffered"/>).</summary>
+    DriverNoUnbuffered,
+    /// <summary>El destino no es una carpeta de este equipo: explorador, mover, quitar y los modos que borran no están.</summary>
+    DriverNoFileSystem,
 }

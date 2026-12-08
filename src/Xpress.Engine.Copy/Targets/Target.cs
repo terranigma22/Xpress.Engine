@@ -10,15 +10,15 @@ public sealed class Target
 {
     private readonly CopyEngine _engine;
     private int _priority;
-    private volatile string _root;
+    private volatile ITargetDriver _driver;
     private volatile bool _connected = true;
 
-    internal Target(CopyEngine engine, int id, string root, TargetConfig config, DeviceIdentity identity, Guid? sessionId = null)
+    internal Target(CopyEngine engine, int id, ITargetDriver driver, TargetConfig config, DeviceIdentity identity, Guid? sessionId = null)
     {
         SessionId = sessionId ?? Guid.NewGuid();
         _engine = engine;
         Id = id;
-        _root = root;
+        _driver = driver;
         Config = config;
         _writeMode = config.WriteMode;
         IndexDepth = config.IndexDepth;
@@ -32,7 +32,13 @@ public sealed class Target
     public int Id { get; }
 
     /// <summary>Dónde se escribe. Puede cambiar si el dispositivo vuelve con otra ruta.</summary>
-    public string Root => _root;
+    public string Root => _driver.Root;
+
+    /// <summary>
+    /// Cómo se habla con el dispositivo: <see cref="FileSystemTargetDriver"/> para una carpeta, o el que
+    /// dio el cliente. Cambia si el dispositivo vuelve con otra ruta o con otro driver.
+    /// </summary>
+    public ITargetDriver Driver => _driver;
 
     public TargetConfig Config { get; }
 
@@ -53,7 +59,7 @@ public sealed class Target
     public void SetWriteMode(WriteMode mode)
     {
         if (mode == _writeMode) return;
-        _engine.ValidateWriteMode(Config with { WriteMode = mode });
+        _engine.ValidateWriteMode(Config with { WriteMode = mode }, Driver.Capabilities);
         _writeMode = mode;
     }
 
@@ -223,7 +229,7 @@ public sealed class Target
 
     /// <summary>Su velocidad: la actualiza el bucle de telemetría.</summary>
     internal TargetSpeed Speed { get; }
-    internal void SetRoot(string root) => _root = root;
+    internal void SetDriver(ITargetDriver driver) => _driver = driver;
 
 
     /// <summary>Su trabajo tal como lo lleva el núcleo (bajo <see cref="CopyEngine.Sync"/>).</summary>

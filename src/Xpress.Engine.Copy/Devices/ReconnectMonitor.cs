@@ -101,8 +101,8 @@ internal sealed class ReconnectMonitor(IReconnectHost host, HealthMonitor health
     /// <summary>Un destino desconectado cuya ruta responde: se reengancha solo si es el mismo dispositivo.</summary>
     private async Task TryReattachAsync(Target target, CancellationToken ct)
     {
-        var root = target.Root;
-        var (markerOk, marker) = await ProbeValueAsync(() => SessionMarker.Read(root), ct).ConfigureAwait(false);
+        var driver = target.Driver;
+        var (markerOk, marker) = await ProbeValueAsync(driver.ReadMarker, ct).ConfigureAwait(false);
         if (!markerOk) return;
 
         var hadMarker = target.Config.SessionMarker && !target.Marker.Failed;
@@ -110,7 +110,7 @@ internal sealed class ReconnectMonitor(IReconnectHost host, HealthMonitor health
         if (!same)
         {
             if (marker is not null || hadMarker) return;
-            var (evidenceOk, evidence) = await ProbeValueAsync(() => HasEvidence(target, root), ct).ConfigureAwait(false);
+            var (evidenceOk, evidence) = await ProbeValueAsync(() => HasEvidence(target, driver), ct).ConfigureAwait(false);
             same = evidenceOk && evidence;
         }
         if (!same) return;
@@ -118,7 +118,7 @@ internal sealed class ReconnectMonitor(IReconnectHost host, HealthMonitor health
         lock (host.Sync)
         {
             if (target.IsConnected || !host.RegisteredTargets.Contains(target)) return;
-            host.Reattach(target, root, marker is null ? "ruta" : "marca");
+            host.Reattach(target, driver, marker is null ? "ruta" : "marca");
         }
         host.AfterReattach(target);
     }
@@ -126,13 +126,17 @@ internal sealed class ReconnectMonitor(IReconnectHost host, HealthMonitor health
     /// <summary>
     /// Prueba sobre el propio dispositivo: algún fichero que esta sesión ya completó está en la
     /// nueva ruta con el mismo tamaño. Sin ficheros completados no hay prueba (no se reengancha solo).
+    /// Se pregunta al driver en lote.
     /// </summary>
-    public static bool HasEvidence(Target target, string root) =>
-        target.Work.Deliveries.Sample.Any(c =>
-        {
-            var info = new FileInfo(Path.Combine(root, c.Relative));
-            return info.Exists && info.Length == c.Length;
-        });
+    public static bool HasEvidence(Target target, ITargetDriver driver)
+    {
+        var sample = target.Work.Deliveries.Sample.ToList();
+        if (sample.Count == 0) return false;
+        var stats = driver.Stat([.. sample.Select(c => PartFiles.Normalize(c.Relative))]);
+        for (var i = 0; i < sample.Count; i++)
+            if (stats[i] is { } stat && stat.Length == sample[i].Length) return true;
+        return false;
+    }
 
     /// <summary>Si el dispositivo de un destino responde, con plazo: si tarda, se da por que no.</summary>
     public static async Task<bool> RespondsAsync(Target target)
