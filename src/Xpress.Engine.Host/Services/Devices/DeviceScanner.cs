@@ -44,13 +44,21 @@ public sealed class DeviceScanner(IDeviceProvider provider)
         _ => "root",
     };
 
-    /// <summary>«DATOS (D:)» en Windows, «Disco local (D:)» sin etiqueta; en Mac y Linux, el nombre del volumen.</summary>
+    /// <summary>
+    /// «DATOS (D:)» en una unidad de Windows, «Disco local (D:)» sin etiqueta. Una carpeta (una de red
+    /// registrada a mano, la de un proveedor propio) o un volumen de Mac o Linux: su etiqueta o su
+    /// nombre, sin la ruta.
+    /// </summary>
     private static string NameOf(DeviceInfo info)
     {
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() && IsDriveRoot(info.Root))
             return $"{info.Label ?? (info.Kind == DeviceKind.Network ? "Unidad de red" : "Disco local")} ({info.Root.TrimEnd('\\')})";
         return info.Label ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(info.Root));
     }
+
+    /// <summary>¿Es la raíz de una letra de unidad («D:\» o «D:»)?</summary>
+    private static bool IsDriveRoot(string root) =>
+        root.Length is 2 or 3 && char.IsAsciiLetter(root[0]) && root[1] == ':' && (root.Length == 2 || root[2] is '\\' or '/');
 
     public static string KindText(DeviceKind kind) => kind switch
     {
