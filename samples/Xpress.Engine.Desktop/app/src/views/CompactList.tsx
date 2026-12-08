@@ -3,6 +3,7 @@ import { formatEta, formatSpeed, shownSpeed, speedTip } from '../api';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
 import { RemoteTag } from './RemoteTag';
+import { NoRoomCount } from './NoRoomCount';
 import { Icon } from '../icons';
 import { revealTip } from '../platform';
 import { deliveredTip, ramTip, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownFiles, stateColor, type ViewProps } from '../model';
@@ -43,7 +44,7 @@ export function CompactList(p: ViewProps) {
                 <td className="cram" data-tip={ramTip(t)}><RamRing used={t.ramInUse} limit={t.ramLimit} /></td>
                 <td className="r" data-tip={speedTip(t)}>{formatSpeed(shownSpeed(t))}</td>
                 <td className="r">{t.state === 'copy' ? formatEta(t.etaSeconds) : '—'}</td>
-                <td className="r" data-tip={deliveredTip(t)}>{t.filesTotal ? `${shownFiles(t).done}/${shownFiles(t).total}` : '—'}</td>
+                <td className="r"><span data-tip={deliveredTip(t)}>{t.filesTotal ? `${shownFiles(t).done}/${shownFiles(t).total}` : '—'}</span>{t.filesNoRoom > 0 && <> · <NoRoomCount t={t} /></>}</td>
               </tr>
             
           );
