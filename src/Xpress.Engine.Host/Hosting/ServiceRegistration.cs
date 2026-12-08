@@ -172,7 +172,7 @@ public static class ServiceRegistration
         return CopyEngine.Create(EngineOptionsFor(settings, sessions), engineServices);
     }
 
-    private static EngineOptions EngineOptionsFor(Settings settings, Sessions sessions) => new()
+    private static EngineOptions EngineOptionsFor(Settings settings, Sessions sessions) => settings.ApplyCopy(new EngineOptions
     {
         JournalPath = sessions.JournalPath,
         // El engine anota cada fichero copiado o fallido en su historial del día.
@@ -184,5 +184,5 @@ public static class ServiceRegistration
         MemoryMode = Settings.ToMemoryMode(settings.MemoryMode),
         // La app habla español: razones, resultados y errores del engine, en español.
         Culture = ServerCulture.Spanish,
-    };
+    });
 }

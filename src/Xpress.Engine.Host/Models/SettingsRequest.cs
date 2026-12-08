@@ -24,4 +24,13 @@ public sealed record SettingsRequest(
     bool? ExplorerStructureDisk = null,
     bool? ExplorerStructureMemory = null,
     bool? ExplorerStructureCell = null,
-    string? MoveRemoval = null);
+    string? MoveRemoval = null,
+    bool? CopyEmptyFiles = null,
+    int? SharedChunkMb = null,
+    bool? WatchFolders = null,
+    bool? RecordOutsideDeletes = null,
+    bool? RecordOutsideCopies = null,
+    string? SmallFiles = null,
+    int? SmallFileLimitKb = null,
+    bool? VerifySize = null,
+    bool? AutoRequeueNoRoom = null);

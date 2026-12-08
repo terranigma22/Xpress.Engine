@@ -107,6 +107,10 @@ public sealed partial class Settings
                 IndexDisk, IndexMemory, IndexCell,
                 ExplorerStructureDisk, ExplorerStructureMemory, ExplorerStructureCell,
                 MoveRemoval,
+                CopyEmptyFiles, SharedChunkMb, WatchFolders, RecordOutsideDeletes, RecordOutsideCopies,
+                SmallFiles, SmallFileLimitKb, VerifySize, AutoRequeueNoRoom,
+                // Lo que vale al reiniciar: si el engine en marcha tiene otro valor, la app lo avisa.
+                copyRestartRequired = CopyRestartRequired(engine),
             };
     }
 
@@ -124,6 +128,7 @@ public sealed partial class Settings
             return $"Nivel de memoria desconocido: {r.MemoryPreset}";
         if (r.MoveRemoval is not null && !MoveRemovals.Contains(r.MoveRemoval))
             return $"Forma de quitar el origen desconocida: {r.MoveRemoval}";
+        if (ValidateCopy(r) is { } copyError) return copyError;
         if (r.CustomFolder is { } custom)
         {
             try { _ = Structure.Custom(custom); }
@@ -155,6 +160,7 @@ public sealed partial class Settings
             if (r.ExplorerStructureMemory is { } em2) ExplorerStructureMemory = em2;
             if (r.ExplorerStructureCell is { } ec) ExplorerStructureCell = ec;
             if (r.MoveRemoval is not null) MoveRemoval = r.MoveRemoval;
+            ApplyCopy(r);
             // El preset manda: Básico e Intermedio aplican lo que resuelve el engine para este equipo.
             ApplyPreset(MemoryPresets.Parse(MemoryPreset));
             Save();

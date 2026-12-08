@@ -48,6 +48,19 @@ export interface AppSettings {
   explorerStructureCell: boolean;
   /** Al mover: el origen va a la papelera (`recycle`, por defecto) o se borra sin más (`delete`). */
   moveRemoval: MoveRemoval;
+  /** Ajustes del engine (Configuración › General). Estos cinco valen al reiniciar la app. */
+  copyEmptyFiles: boolean;
+  sharedChunkMb: number;
+  watchFolders: boolean;
+  recordOutsideDeletes: boolean;
+  recordOutsideCopies: boolean;
+  /** Y estos, al conectar cada dispositivo. Los pequeños por copia directa: solo discos. */
+  smallFiles: 'direct' | 'shared';
+  smallFileLimitKb: number;
+  verifySize: boolean;
+  autoRequeueNoRoom: boolean;
+  /** Hay ajustes del engine guardados que el engine en marcha aún no usa (solo lectura). */
+  copyRestartRequired?: boolean;
 }
 
 /** Nivel de memoria que define el engine. */

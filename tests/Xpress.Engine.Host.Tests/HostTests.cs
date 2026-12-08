@@ -174,6 +174,71 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
     }
 
     [Fact]
+    public async Task Engine_settings_have_the_engine_defaults_and_ask_for_a_restart_when_changed()
+    {
+        var settings = await host.Http.GetFromJsonAsync<JsonElement>("/api/settings", Ct);
+        Assert.False(settings.GetProperty("copyEmptyFiles").GetBoolean());
+        Assert.Equal(7, settings.GetProperty("sharedChunkMb").GetInt32());
+        Assert.True(settings.GetProperty("watchFolders").GetBoolean());
+        Assert.True(settings.GetProperty("recordOutsideDeletes").GetBoolean());
+        Assert.True(settings.GetProperty("recordOutsideCopies").GetBoolean());
+        Assert.Equal("direct", settings.GetProperty("smallFiles").GetString());
+        Assert.Equal(1024, settings.GetProperty("smallFileLimitKb").GetInt32());
+        Assert.True(settings.GetProperty("verifySize").GetBoolean());
+        Assert.True(settings.GetProperty("autoRequeueNoRoom").GetBoolean());
+        Assert.False(settings.GetProperty("copyRestartRequired").GetBoolean());
+
+        try
+        {
+            (await host.Http.PostAsJsonAsync("/api/settings", new { copyEmptyFiles = true }, Ct)).EnsureSuccessStatusCode();
+            settings = await host.Http.GetFromJsonAsync<JsonElement>("/api/settings", Ct);
+            Assert.True(settings.GetProperty("copyEmptyFiles").GetBoolean());
+            Assert.True(settings.GetProperty("copyRestartRequired").GetBoolean());
+
+            foreach (var wrong in new object[] { new { smallFiles = "rapido" }, new { smallFileLimitKb = 3 }, new { sharedChunkMb = 64 } })
+                Assert.Equal(HttpStatusCode.BadRequest, (await host.Http.PostAsJsonAsync("/api/settings", wrong, Ct)).StatusCode);
+        }
+        finally
+        {
+            (await host.Http.PostAsJsonAsync("/api/settings", new { copyEmptyFiles = false }, Ct)).EnsureSuccessStatusCode();
+        }
+    }
+
+    [Fact]
+    public void Phones_and_memories_never_get_direct_small_file_copy()
+    {
+        var engine = host.Services.GetRequiredService<CopyEngine>();
+        var settings = new Services.Settings { SmallFiles = "direct", SmallFileLimitKb = 2048, VerifySize = false };
+        Models.Device Make(string id, string kind)
+        {
+            var root = Path.Combine(host.DataDir, id);
+            Directory.CreateDirectory(root);
+            return new Models.Device(id, id, root, 0, 0, "exFAT", false, null, kind, kind, "usb", null, true, true,
+                "root", "memory", null, DeviceIdentity.Empty);
+        }
+
+        var memory = Services.AutoAttach.Activate(engine, settings, Make("pequenos-memoria", "memory"));
+        var cell = Services.AutoAttach.Activate(engine, settings, Make("pequenos-celular", "cell"));
+        var disk = Services.AutoAttach.Activate(engine, settings, Make("pequenos-disco", "external"));
+        try
+        {
+            Assert.Equal(SmallFileCopy.Shared, memory.Config.SmallFiles);
+            Assert.Equal(SmallFileCopy.Shared, cell.Config.SmallFiles);
+            Assert.Equal(SmallFileCopy.Direct, disk.Config.SmallFiles);
+            // El resto de ajustes de la copia sí llega a todos.
+            Assert.All(new[] { memory, cell, disk }, t =>
+            {
+                Assert.Equal(2048 * 1024L, t.Config.SmallFileLimit);
+                Assert.Equal(VerifyMode.None, t.Config.Verify);
+            });
+        }
+        finally
+        {
+            foreach (var t in new[] { memory, cell, disk }) t.Cancel();
+        }
+    }
+
+    [Fact]
     public void A_move_request_resolves_to_the_engine_move_options()
     {
         // Solo se resuelve: no se lanza ninguna copia.

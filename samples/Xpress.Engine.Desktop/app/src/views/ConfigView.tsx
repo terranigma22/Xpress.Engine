@@ -4,6 +4,7 @@ import { Confirm } from '../Confirm';
 import { Dropdown } from '../Dropdown';
 import { Icon, type IconName } from '../icons';
 import { structureCategories, structureOf, structures } from '../model';
+import { savedTheme, setTheme, type Theme } from '../theme';
 
 type BoolKey = 'unbufferedInternal' | 'unbufferedNetwork' | 'unbufferedExternal' | 'unbufferedMemory';
 
@@ -411,21 +412,85 @@ const moveRemovals: { value: MoveRemoval; label: string; hint: string }[] = [
   { value: 'delete', label: 'Borrar', hint: 'El origen se borra directamente, sin pasar por la papelera' },
 ];
 
+const themes: { value: Theme; label: string; hint: string }[] = [
+  { value: 'system', label: 'Del sistema', hint: 'Claro u oscuro, como el sistema' },
+  { value: 'light', label: 'Claro', hint: 'Siempre claro' },
+  { value: 'dark', label: 'Oscuro', hint: 'Siempre oscuro' },
+];
+
+type SwitchKey = 'copyEmptyFiles' | 'verifySize' | 'autoRequeueNoRoom' | 'watchFolders' | 'recordOutsideDeletes' | 'recordOutsideCopies';
+
+/** Una fila de General: icono, nombre, una línea de pista y su control. */
+function Row({ icon, label, hint, children }: { icon: IconName; label: string; hint: string; children: React.ReactNode }) {
+  return (
+    <label className="dev">
+      <Icon name={icon} size={16} />
+      <div className="dinfo"><span>{label}</span><small>{hint}</small></div>
+      {children}
+    </label>
+  );
+}
+
 function GeneralTab({ settings, onSave }: { settings: AppSettings; onSave: (change: Partial<AppSettings>) => void }) {
+  const [theme, chooseTheme] = useState<Theme>(savedTheme);
+  const themeInfo = themes.find(t => t.value === theme) ?? themes[0];
   const removal = moveRemovals.find(m => m.value === settings.moveRemoval) ?? moveRemovals[0];
+  const toggle = (key: SwitchKey, label: string) => (
+    <button className="switch" role="switch" aria-checked={settings[key]} aria-label={label}
+      onClick={e => { e.preventDefault(); onSave({ [key]: !settings[key] }); }} />
+  );
+  const kb = (v: number) => v >= 1024 ? `${v / 1024} MB` : `${v} KB`;
+
   return (
     <div className="page wide" role="tabpanel">
       <h2>General</h2>
       <div className="devlist">
-        <label className="dev">
-          <Icon name="modeMove" size={16} />
-          <div className="dinfo">
-            <span>Al mover, el origen</span>
-            <small>{removal.hint}</small>
-          </div>
+        <Row icon="theme" label="Tema" hint={themeInfo.hint}>
+          <Dropdown label="Tema" value={theme} onChange={v => { chooseTheme(v as Theme); setTheme(v as Theme); }}
+            options={themes.map(t => ({ value: t.value, label: t.label }))} />
+        </Row>
+        <Row icon="modeMove" label="Al mover, el origen" hint={removal.hint}>
           <Dropdown label="Al mover, el origen" value={removal.value} onChange={v => onSave({ moveRemoval: v as MoveRemoval })}
             options={moveRemovals.map(m => ({ value: m.value, label: m.label }))} />
-        </label>
+        </Row>
+      </div>
+
+      <h2 className="sp">Copia</h2>
+      {settings.copyRestartRequired && <p className="mute note warn">Hay cambios que se aplican al reiniciar la app.</p>}
+      <div className="devlist">
+        <Row icon="files" label="Ficheros pequeños en discos"
+          hint={settings.smallFiles === 'direct'
+            ? 'Cada disco copia él mismo los suyos, de uno en uno. Celulares y memorias, siempre con su lector'
+            : 'Por el lector, como los grandes. Celulares y memorias, siempre con su lector'}>
+          <Dropdown label="Ficheros pequeños en discos" value={settings.smallFiles} onChange={v => onSave({ smallFiles: v as AppSettings['smallFiles'] })}
+            options={[{ value: 'direct', label: 'Copia directa' }, { value: 'shared', label: 'Por el lector' }]} />
+        </Row>
+        <Row icon="file" label="Pequeño es hasta" hint="Al conectar cada dispositivo">
+          <Dropdown label="Pequeño es hasta" value={String(settings.smallFileLimitKb)} onChange={v => onSave({ smallFileLimitKb: Number(v) })}
+            options={[256, 512, 1024, 2048, 4096, 8192].map(v => ({ value: String(v), label: kb(v) }))} />
+        </Row>
+        <Row icon="check" label="Verificar el tamaño" hint={settings.verifySize ? 'Cada fichero se comprueba antes de darlo por copiado' : 'Sin comprobar: más rápido, menos seguro'}>
+          {toggle('verifySize', 'Verificar el tamaño')}
+        </Row>
+        <Row icon="retry" label="«No caben» entra solo" hint={settings.autoRequeueNoRoom ? 'Lo que no cupo se copia en cuanto hay sitio' : 'Solo a mano, desde la lista «No caben»'}>
+          {toggle('autoRequeueNoRoom', '«No caben» entra solo')}
+        </Row>
+        <Row icon="file" label="Ficheros vacíos" hint={settings.copyEmptyFiles ? 'Se copian · al reiniciar' : 'Se omiten (suelen ser restos) · al reiniciar'}>
+          {toggle('copyEmptyFiles', 'Copiar ficheros vacíos')}
+        </Row>
+        <Row icon="stack" label="Trozo compartido" hint="Lo que lee de una vez el lector de cada origen · al reiniciar">
+          <Dropdown label="Trozo compartido" value={String(settings.sharedChunkMb)} onChange={v => onSave({ sharedChunkMb: Number(v) })}
+            options={[1, 2, 4, 7, 8, 16].map(v => ({ value: String(v), label: `${v} MB` }))} />
+        </Row>
+        <Row icon="search" label="Vigilar carpetas" hint="El explorador se entera solo de los cambios · al reiniciar">
+          {toggle('watchFolders', 'Vigilar carpetas')}
+        </Row>
+        <Row icon="trash" label="Anotar lo borrado fuera" hint="En Hoy, lo que se borra desde fuera de la app · al reiniciar">
+          {toggle('recordOutsideDeletes', 'Anotar lo borrado fuera')}
+        </Row>
+        <Row icon="download" label="Anotar lo copiado fuera" hint="En Hoy, lo que llega desde fuera de la app · al reiniciar">
+          {toggle('recordOutsideCopies', 'Anotar lo copiado fuera')}
+        </Row>
       </div>
     </div>
   );

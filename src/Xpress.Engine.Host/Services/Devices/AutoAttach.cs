@@ -35,12 +35,14 @@ public sealed class AutoAttach
     public static Target Activate(CopyEngine engine, Settings settings, Device device, XpressEngineHostOptions? options = null)
     {
         var isolated = DeviceScanner.ReadsIsolated(device);
-        var config = new TargetConfig
+        var config = settings.ApplyCopy(new TargetConfig
         {
             Read = isolated ? Read.Isolated() : Read.Shared(),
             WriteMode = settings.WriteModeFor(device.Kind),
             IndexDepth = settings.IndexDepthFor(device.Id, device.Kind),
-        };
+        });
+        // Celulares y memorias leen y escriben por su cuenta: los pequeños nunca van por copia directa.
+        if (isolated) config = config with { SmallFiles = SmallFileCopy.Shared };
         // Un disco de otro equipo se escribe allí, con su caché y de uno en uno: aquí no hay «sin búfer».
         var remote = options?.Remote?.DriverFor(device.Root);
         if (remote is not null) config = config with { WriteMode = WriteMode.Buffered };
