@@ -22,8 +22,14 @@ internal static class PartFiles
     {
         var target = t.Target;
         if (!target.RootExists) throw new ReasonIOException(ReasonCode.TargetUnavailable, target.Root);
+        // Los pequeños, con caché aunque el destino escriba sin ella (como la suite): sin caché cada uno
+        // pagaba abrir alineado, rellenar a 4 KB y volver a abrir para recortar. Se asegura igual al final.
+        var mode = target.WriteMode == WriteMode.Unbuffered && IsSmall(t) ? WriteMode.Buffered : target.WriteMode;
         return target.Driver.OpenPart(
-            new TargetPartRequest(RelativePath(t), t.File.Length, t.File.LastWriteUtc, target.WriteMode, target.Config.Verify),
+            new TargetPartRequest(RelativePath(t), t.File.Length, t.File.LastWriteUtc, mode, target.Config.Verify),
             abandoned);
     }
+
+    /// <summary>Es un fichero pequeño para su destino (<see cref="TargetConfig.SmallFileLimit"/>).</summary>
+    public static bool IsSmall(Transfer t) => t.File.Length <= t.Target.Config.SmallFileLimit;
 }

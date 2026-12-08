@@ -72,6 +72,7 @@ public sealed partial class CopyEngine
             var oldRel = Rel(from);
             var newRel = Rel(to);
             target.Work.Deliveries.Move(oldRel, newRel);
+            target.Work.Order.Move(oldRel, newRel);
             target.Work.FilesMoved++;
             _history.Device(target, HistoryEvent.Moved, newRel, oldRel, length);
             _hub.Publish(new FileMoved(job.Id, target.Id, oldRel, newRel, length));

@@ -12,42 +12,36 @@ public sealed partial class CopyEngine
     {
         lock (Sync)
         {
-            List<WorkItem> items = [];
-            // El sitio en cada cola se mira una vez por cola, no buscando cada fichero en ella.
-            var positions = new Dictionary<TransferQueue, Dictionary<Transfer, int>>(ReferenceEqualityComparer.Instance);
-            int QueuePosition(Transfer t)
-            {
-                if (!t.Queued) return -1;
-                var pending = t.Target.IsIsolated ? t.Target.Work.Isolated?.Pending : _readers.Find(t.Volume)?.Pending;
-                if (pending is null) return int.MaxValue;
-                if (!positions.TryGetValue(pending, out var at)) positions[pending] = at = pending.Positions();
-                return at.GetValueOrDefault(t, int.MaxValue);
-            }
-            // Lo vivo, en el orden en que se copiará: primero lo pedido primero, luego por llegada.
-            var open = _state.Transfers.Values.Where(t => t.Target == target && !t.IsTerminal && !t.IsCancelled)
-                .OrderByDescending(t => t.State == TransferState.Running)
-                .ThenByDescending(t => t.First)
-                .ThenBy(t => t.First ? t.FirstOrder : 0)
-                .ThenBy(t => QueuePosition(t))
-                .ThenBy(t => t.Id);
+            // La lista va en el orden en que se encoló (o en el que el usuario movió a mano), sea cual
+            // sea el estado de cada fichero: copiarse o terminar no lo cambia de sitio. Lo entregado en
+            // una sesión anterior no tiene sitio: va delante, en el orden en que se copió.
+            var order = target.Work.Order;
+            List<(WorkOrder.Slot Slot, long Tie, WorkItem Item)> rows = [];
             var live = new HashSet<string>(Planner.PathComparer);
-            foreach (var t in open)
+            foreach (var t in _state.Transfers.Values)
             {
+                if (t.Target != target || t.IsTerminal || t.IsCancelled) continue;
                 live.Add(t.DestinationPath);
-                items.Add(new WorkItem(t.Id, RelativeOf(t), t.File.Length,
-                    t.State == TransferState.Running ? WorkState.Copying : WorkState.Queued,
-                    t.State == TransferState.Running ? t.BytesWritten : 0, t.First));
+                var relative = RelativeOf(t);
+                var running = t.State == TransferState.Running;
+                rows.Add((order.Of(relative, t.Id), long.MaxValue, new WorkItem(t.Id, relative, t.File.Length,
+                    running ? WorkState.Copying : WorkState.Queued, running ? t.BytesWritten : 0, t.First)));
             }
             // Un fallo cuya ruta vuelve a estar en marcha sale solo como lo que es ahora. Lo cancelado
             // no sale: cancelar lo saca de la lista (los contadores de la sesión sí lo cuentan).
             foreach (var t in FailedShown(target, live))
-                items.Add(new WorkItem(t.Id, RelativeOf(t), t.File.Length, WorkState.Failed, Reason: t.FailReason));
+            {
+                var relative = RelativeOf(t);
+                rows.Add((order.Of(relative, t.Id), long.MaxValue, new WorkItem(t.Id, relative, t.File.Length, WorkState.Failed, Reason: t.FailReason)));
+            }
             var noRoom = Texts.Reason(ReasonCode.NoRoom).Text;
             foreach (var e in target.Work.NoRoom.All)
-                items.Add(new WorkItem(e.Id, e.Relative, e.File.Length, WorkState.NoRoom, Reason: noRoom));
-            foreach (var d in target.Work.Deliveries.All.OrderBy(d => d.LastCopiedUtc))
-                items.Add(new WorkItem(0, d.RelativePath, d.Length, WorkState.Done));
-            return items;
+                rows.Add((order.Of(e.Relative, e.Id), long.MaxValue, new WorkItem(e.Id, e.Relative, e.File.Length, WorkState.NoRoom, Reason: noRoom)));
+            // Lo entregado de una ruta que vuelve a copiarse sale justo antes de su copia nueva.
+            foreach (var d in target.Work.Deliveries.All)
+                rows.Add((order.Of(d.RelativePath, 0), d.LastCopiedUtc.Ticks, new WorkItem(0, d.RelativePath, d.Length, WorkState.Done)));
+            rows.Sort(static (x, y) => x.Slot.CompareTo(y.Slot) is var c and not 0 ? c : x.Tie.CompareTo(y.Tie));
+            return [.. rows.Select(r => r.Item)];
         }
     }
 
@@ -56,12 +50,15 @@ public sealed partial class CopyEngine
     {
         lock (Sync)
         {
-            var live = _state.Transfers.Values.Where(t => t.Target == target && !t.IsTerminal && !t.IsCancelled)
-                .Select(t => t.DestinationPath).ToList();
-            return live.Count
-                + FailedShown(target, new HashSet<string>(live, Planner.PathComparer)).Count()
-                + target.Work.NoRoom.Count
-                + target.Work.Deliveries.Count;
+            // La foto lo pide por cada destino a cada rato, con el candado cogido: se cuenta sin armar
+            // nada, y las rutas vivas solo se juntan si hay fallidos que comprobar.
+            var live = 0;
+            foreach (var t in _state.Transfers.Values)
+                if (t.Target == target && !t.IsTerminal && !t.IsCancelled) live++;
+            var failed = target.Work.Failed.Count == 0 ? 0
+                : FailedShown(target, new HashSet<string>(_state.Transfers.Values
+                    .Where(t => t.Target == target && !t.IsTerminal && !t.IsCancelled).Select(t => t.DestinationPath), Planner.PathComparer)).Count();
+            return live + failed + target.Work.NoRoom.Count + target.Work.Deliveries.Count;
         }
     }
 
@@ -128,10 +125,22 @@ public sealed partial class CopyEngine
                 || t.State == TransferState.Running) return false;
             t.First = true;
             t.FirstOrder = ++_firstOrder;
+            // En la lista, justo delante del primer fichero que aún no se escribe (detrás de lo movido
+            // antes al mismo sitio): ahí se quedará, también al cerrar y abrir la lista.
+            var order = target.Work.Order;
+            var before = _state.Transfers.Values
+                .Where(x => x.Target == target && x != t && !x.First && !x.IsTerminal && !x.IsCancelled && x.State != TransferState.Running)
+                .Select(x => order.Of(RelativeOf(x), x.Id))
+                .DefaultIfEmpty(order.Of(RelativeOf(t), t.Id))
+                .Min();
+            order.MoveBefore(RelativeOf(t), before.Position, t.FirstOrder);
             if (target.IsIsolated && t.Queued && target.Work.Isolated is { } worker)
             {
                 worker.Pending.MoveAfterFirsts(t);
+                worker.Pending.MarkFirst(t);
             }
+            // Su lector ya no puede cortar al elegir: hay algo que pasa delante.
+            else if (!target.IsIsolated) _readers.Find(t.Volume)?.Pending.MarkFirst(t);
         }
         Kick();
         return true;

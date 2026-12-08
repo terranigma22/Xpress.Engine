@@ -82,12 +82,22 @@ public sealed partial class FileSystemTargetDriver : ITargetDriver, ITargetBrows
     {
         ArgumentNullException.ThrowIfNull(request);
         var destination = Full(request.Path);
-        // La raíz ya existe (el engine lo comprueba antes): esto solo crea las subcarpetas.
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        // La raíz ya existe (el engine lo comprueba antes): esto solo crea las subcarpetas, y cada una
+        // una vez: con miles de ficheros pequeños en la misma carpeta, mirarla cada vez era otra
+        // operación de disco por fichero.
+        var folder = Path.GetDirectoryName(destination)!;
+        EnsureFolder(folder);
         var partial = destination + PartFiles.Extension;
         try
         {
-            return OpenPartial(request, partial, destination);
+            try { return OpenPartial(request, partial, destination); }
+            catch (DirectoryNotFoundException)
+            {
+                // La carpeta se borró desde fuera después de crearla: se vuelve a crear.
+                _folders.TryRemove(folder, out _);
+                EnsureFolder(folder);
+                return OpenPartial(request, partial, destination);
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException && Errors.Permanent(e) is null)
         {
@@ -121,6 +131,16 @@ public sealed partial class FileSystemTargetDriver : ITargetDriver, ITargetBrows
     public void DeleteMarker() => SessionMarker.Delete(Root);
 
     private string Full(string path) => Path.GetFullPath(Path.Combine(Root, path));
+
+    // Las carpetas ya creadas (o que ya estaban) en este destino.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _folders = new(StringComparer.Ordinal);
+
+    private void EnsureFolder(string folder)
+    {
+        if (_folders.ContainsKey(folder)) return;
+        Directory.CreateDirectory(folder);
+        _folders.TryAdd(folder, 0);
+    }
 
     private string Relative(string full) => PartFiles.Normalize(Path.GetRelativePath(Root, full));
 
@@ -171,6 +191,7 @@ internal sealed class FileSystemPart : ITargetPart
     private readonly TargetPartRequest _request;
     private readonly AlignedBuffer? _aligned;   // solo sin caché
     private bool _closed;
+    private bool _sealed;
     private long _unflushed;
 
     /// <summary>
@@ -230,24 +251,45 @@ internal sealed class FileSystemPart : ITargetPart
         }
     }
 
-    /// <summary>Cierra, verifica, pone la fecha original y renombra al nombre final. Síncrono, como siempre.</summary>
+    /// <summary>
+    /// Todo menos renombrar: verifica, pone la fecha original, lo asegura en el disco y cierra. Síncrono,
+    /// como siempre. Con búfer, el tamaño y la fecha van por el fichero abierto: sin volver a abrirlo.
+    /// </summary>
+    public ValueTask SealAsync(CancellationToken cancellationToken)
+    {
+        if (_sealed) return ValueTask.CompletedTask;
+        if (_aligned is null)
+        {
+            if (_request.Verify == VerifyMode.Size) CheckLength(RandomAccess.GetLength(_handle));
+            File.SetLastWriteTimeUtc(_handle, _request.LastWriteUtc);
+            // Al disco antes de renombrar: un fichero con su nombre final está completo también tras un
+            // apagón (con búfer, Windows podía tener aún parte en su caché).
+            Sync.Flush(_handle);
+            Close();
+        }
+        else
+        {
+            Sync.Flush(_handle);
+            Close();
+            // Sin caché, el último bloque se escribió rellenado hasta la alineación: se deja en su tamaño
+            // real (eso vuelve a abrirlo, así que la fecha va después).
+            Unbuffered.Trim(_partial, _request.Length);
+            if (_request.Verify == VerifyMode.Size) CheckLength(new FileInfo(_partial).Length);
+            File.SetLastWriteTimeUtc(_partial, _request.LastWriteUtc);
+        }
+        _sealed = true;
+        return ValueTask.CompletedTask;
+    }
+
+    private void CheckLength(long length)
+    {
+        if (length != _request.Length) throw new ReasonIOException(ReasonCode.WrongSize, length, _request.Length);
+    }
+
+    /// <summary>Lo deja listo (<see cref="SealAsync"/>) si no lo estaba y renombra al nombre final.</summary>
     public ValueTask CompleteAsync(CancellationToken cancellationToken)
     {
-        // Al disco antes de renombrar: un fichero con su nombre final está completo también tras un
-        // apagón (con búfer, Windows podía tener aún parte en su caché).
-        Sync.Flush(_handle);
-        Close();
-        // Sin caché, el último bloque se escribió rellenado hasta la alineación: se deja en su tamaño real.
-        if (_aligned is not null) Unbuffered.Trim(_partial, _request.Length);
-
-        if (_request.Verify == VerifyMode.Size)
-        {
-            var length = new FileInfo(_partial).Length;
-            if (length != _request.Length)
-                throw new ReasonIOException(ReasonCode.WrongSize, length, _request.Length);
-        }
-
-        File.SetLastWriteTimeUtc(_partial, _request.LastWriteUtc);
+        SealAsync(cancellationToken);
         File.Move(_partial, _destination, overwrite: true);
         return ValueTask.CompletedTask;
     }

@@ -211,7 +211,9 @@ public sealed partial class CopyEngine
         var volume = volumeOf(source);
         var file = new SourceFile(source, f.Length, f.LastWriteUtc, volume, null);
         var destination = Path.GetFullPath(Path.Combine(target.Root, f.Destination));
-        return new Transfer(_state.NextTransferId(), job, target, volume, file, destination);
+        var t = new Transfer(_state.NextTransferId(), job, target, volume, file, destination);
+        target.Work.Order.Enqueued(RelativeOf(t), t.Id);
+        return t;
     }
 
     /// <summary>

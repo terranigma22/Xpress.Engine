@@ -148,6 +148,7 @@ public sealed partial class CopyEngine
                     var volume = file.VolumeRoot;
                     var t = new Transfer(_state.NextTransferId(), job, target, volume, file, destination);
                     job.Transfers.Add(t);
+                    target.Work.Order.Enqueued(relative, t.Id);   // su sitio en la lista de trabajo: el de llegada
                     // Al mover, la copia que ya va hacia ese fichero de destino se espera antes de quitar el origen.
                     var waitFor = move && _state.ActiveDestinations.TryGetValue(destination, out var active) ? active : null;
 

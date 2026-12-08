@@ -14,6 +14,9 @@ using Xpress.Engine.Copy;
 //   --ram MB       RAM para el reparto compartido (por defecto 512)
 //   --chunk MB     trozo del lector compartido (por defecto 7)
 //   --bench        sin interfaz: copia y muestra tiempos y velocidades
+//   --small N      antes de copiar, llena <origen> (si no existe) con N ficheros pequeños (4-200 KB)
+//   --unbuffered   los destinos compartidos escriben sin caché (como los discos internos en la app)
+//   --writers N    ficheros pequeños a la vez por destino compartido (por defecto 1)
 
 if (args is ["--probar-rutas", var sample])
 {
@@ -25,7 +28,7 @@ if (args is ["--probar-rutas", var sample])
 var parsed = Arguments.Parse(args);
 if (parsed is null)
 {
-    AnsiConsole.MarkupLine("[bold]Uso:[/] xcopy-tui <origen> <destino> [[iso:<destino> ...]] [[--ram MB]] [[--chunk MB]] [[--bench]]");
+    AnsiConsole.MarkupLine("[bold]Uso:[/] xcopy-tui <origen> <destino> [[iso:<destino> ...]] [[--ram MB]] [[--chunk MB]] [[--bench]] [[--small N]] [[--unbuffered]] [[--writers N]]");
     AnsiConsole.MarkupLine("     xcopy-tui --tirar <destino> [[iso:<destino> ...]]");
     return 1;
 }
@@ -43,12 +46,32 @@ catch (ArgumentException e)
 }
 await using var disposeEngine = engine;
 
+if (parsed.Small is int small && parsed.Source is { } smallSource && !Directory.Exists(smallSource))
+{
+    // Ficheros pequeños de prueba, en carpetas de 500, como una biblioteca de música o de fotos.
+    var random = new Random(42);
+    var buffer = new byte[200 * 1024];
+    for (var i = 0; i < small; i++)
+    {
+        var folder = Path.Combine(smallSource, $"carpeta-{i / 500:D3}");
+        if (i % 500 == 0) Directory.CreateDirectory(folder);
+        random.NextBytes(buffer);
+        File.WriteAllBytes(Path.Combine(folder, $"fichero-{i:D6}.bin"), buffer.AsSpan(0, random.Next(4 * 1024, buffer.Length)).ToArray());
+    }
+    AnsiConsole.MarkupLineInterpolated($"[grey]Creados {small} ficheros pequeños en {smallSource}[/]");
+}
+
 List<Target> targets;
 try
 {
+    var shared = new TargetConfig
+    {
+        WriteMode = parsed.Unbuffered ? WriteMode.Unbuffered : WriteMode.Buffered,
+        SmallFileWriters = parsed.Writers ?? 1,
+    };
     targets = [.. parsed.Targets.Select(t => t.Isolated
         ? engine.AddTarget(t.Path, new TargetConfig { Read = Read.Isolated() })
-        : engine.AddTarget(t.Path))];
+        : engine.AddTarget(t.Path, shared))];
 }
 catch (Exception e) when (e is ArgumentException or DirectoryNotFoundException or InvalidOperationException)
 {
@@ -337,13 +360,14 @@ static string Short(string text, int max) => text.Length <= max ? text : "…" +
 
 internal sealed record TargetArg(string Path, bool Isolated);
 
-internal sealed record Arguments(string? Source, List<TargetArg> Targets, int? RamMb, int? ChunkMb, bool Bench, bool Throwing)
+internal sealed record Arguments(string? Source, List<TargetArg> Targets, int? RamMb, int? ChunkMb, bool Bench, bool Throwing,
+    int? Small = null, bool Unbuffered = false, int? Writers = null)
 {
     public static Arguments? Parse(string[] args)
     {
         var positional = new List<string>();
-        int? ram = null, chunk = null;
-        bool bench = false, throwing = false;
+        int? ram = null, chunk = null, small = null, writers = null;
+        bool bench = false, throwing = false, unbuffered = false;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -351,6 +375,9 @@ internal sealed record Arguments(string? Source, List<TargetArg> Targets, int? R
                 case "--ram" when i + 1 < args.Length && int.TryParse(args[i + 1], out var r): ram = r; i++; break;
                 case "--chunk" when i + 1 < args.Length && int.TryParse(args[i + 1], out var c): chunk = c; i++; break;
                 case "--bench": bench = true; break;
+                case "--small" when i + 1 < args.Length && int.TryParse(args[i + 1], out var n): small = n; i++; break;
+                case "--writers" when i + 1 < args.Length && int.TryParse(args[i + 1], out var w): writers = w; i++; break;
+                case "--unbuffered": unbuffered = true; break;
                 case "--tirar": throwing = true; break;
                 default: positional.Add(args[i]); break;
             }
@@ -362,7 +389,7 @@ internal sealed record Arguments(string? Source, List<TargetArg> Targets, int? R
             .Select(p => p.StartsWith("iso:", StringComparison.OrdinalIgnoreCase)
                 ? new TargetArg(p[4..], true) : new TargetArg(p, false))
             .ToList();
-        return new Arguments(throwing ? null : positional[0], targets, ram, chunk, bench, throwing);
+        return new Arguments(throwing ? null : positional[0], targets, ram, chunk, bench, throwing, small, unbuffered, writers);
     }
 }
 

@@ -245,6 +245,10 @@ button.chip:hover{border-color:var(--accent)}
 .devtable td.r small{color:var(--mute)}
 .devname{display:flex;align-items:center;gap:10px;min-width:0}
 .devname > .ic{color:var(--mute);flex:none}
+.devtable tr.self .devname > .ic{color:var(--accent)}
+.selfip{display:flex;align-items:center;gap:10px;margin:4px 0 2px}
+.selfip .ip{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.01em;user-select:text}
+.selfip.more .ip{font-size:14px;font-weight:500;color:var(--mute)}
 .devname > div{min-width:0}
 .devname b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .devname small{display:block;color:var(--mute);font-size:11px;overflow:hidden;text-overflow:ellipsis}
@@ -347,6 +351,10 @@ button.folder:hover{border-color:var(--accent)}
 .mmenu.down{bottom:auto;top:calc(100% + 6px)}
 .mmenu.views{width:220px}
 .mmenu.ctx{position:fixed;bottom:auto;right:auto}
+.mmenu.dropchoice{position:fixed;bottom:auto;right:auto;z-index:60;width:290px}
+.mmenu.dropchoice hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+.mmenu .dcheck{display:flex;align-items:center;gap:8px;padding:6px 8px;font-size:12px;cursor:pointer;border-radius:6px}
+.mmenu .dcheck:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
 .mhead{padding:4px 8px 6px;font-size:11px;color:var(--mute);font-weight:500}
 .mempty{padding:4px 8px 8px;font-size:12px;color:var(--mute)}
 .ib.paused{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
