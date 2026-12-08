@@ -67,6 +67,12 @@ public sealed class XpressEngineHostOptions
     /// </summary>
     public Services.Network.XpressNetworkOptions? Network { get; set; }
 
+    /// <summary>
+    /// La página en vivo para los clientes (solo lectura, en un puerto propio). Null por defecto: no
+    /// se puede encender. Con opciones, el usuario la enciende desde la app (apagada de fábrica).
+    /// </summary>
+    public Services.Live.XpressLiveOptions? Live { get; set; }
+
     /// <summary>Los discos de otros equipos (con <see cref="Network"/>): para engancharlos con su driver.</summary>
     internal Services.Network.RemoteDeviceProvider? Remote { get; set; }
 
@@ -130,6 +136,12 @@ public static class ServiceRegistration
             services.AddSingleton<Services.Network.AgentFiles>();
             services.AddSingleton<Services.Network.NetworkService>();
             services.AddSingleton<Services.Network.PeerRelay>();
+        }
+        if (options.Live is { } live)
+        {
+            services.AddSingleton(live);
+            services.AddSingleton<Services.Live.LiveServer>();
+            services.AddHostedService(sp => sp.GetRequiredService<Services.Live.LiveServer>());
         }
         services.AddSingleton(sp => new DeviceScanner(options.DevicesWith(
             sp.GetRequiredService<NetworkShareProvider>(), sp.GetService<Services.Network.RemoteDeviceProvider>())));

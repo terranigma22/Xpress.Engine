@@ -247,6 +247,8 @@ button.chip:hover{border-color:var(--accent)}
 .devname > .ic{color:var(--mute);flex:none}
 .devtable tr.self .devname > .ic{color:var(--accent)}
 .selfip{display:flex;align-items:center;gap:10px;margin:4px 0 2px}
+.liveurl{margin-top:10px}
+.liveurl small{display:block;font-size:11px;margin-top:4px}
 .selfip .ip{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.01em;user-select:text}
 .selfip.more .ip{font-size:14px;font-weight:500;color:var(--mute)}
 .devname > div{min-width:0}

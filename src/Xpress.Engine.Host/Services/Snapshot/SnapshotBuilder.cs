@@ -43,6 +43,13 @@ public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, Device
         };
     }
 
+    /// <summary>Solo los destinos (los mismos que la foto) y si la copia está en pausa: para la página en vivo.</summary>
+    public (bool Paused, List<TargetView> Targets) TargetViews()
+    {
+        var snapshot = engine.GetSnapshot();
+        return (snapshot.IsPaused, Targets(snapshot, remote: true));
+    }
+
     private List<TargetView> Targets(EngineSnapshot snapshot, bool remote)
     {
         // Los ocultos no salen, salvo con trabajo en curso (como el Copier con los que leen).
@@ -104,7 +111,7 @@ public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, Device
         EtaSeconds = t.Eta is { } eta ? (int?)Math.Round(eta.TotalSeconds) : null,
         // El fichero que se escribe ahora (uno) y cuántos esperan turno ya leídos.
         Current = t.Running.FirstOrDefault(r => r.IsWriting) is { } w
-            ? new { Name = Path.GetFileName(w.Name), Percent = w.Length == 0 ? 100 : Math.Round(100.0 * w.BytesWritten / w.Length, 1) }
+            ? new CurrentFile(Path.GetFileName(w.Name), w.Length == 0 ? 100 : Math.Round(100.0 * w.BytesWritten / w.Length, 1))
             : null,
         Queued = t.Running.Count(r => !r.IsWriting),
     };

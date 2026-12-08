@@ -164,6 +164,19 @@ export interface NetworkStatus {
   peers: { id: string; name: string; address: string; port: number; online: boolean; error?: string | null; devices: number; checkedUtc?: string | null; incoming: NetworkIncoming[] }[];
 }
 
+/** La página en vivo para los clientes: solo lectura, en su propio puerto (5202), apagada de fábrica. */
+export interface LiveStatus {
+  /** Este servidor puede abrirla (arrancado con red). */
+  available: boolean;
+  enabled: boolean;
+  /** Enseñar el nombre del fichero que se copia; de fábrica, no. */
+  showFiles: boolean;
+  running: boolean;
+  port: number;
+  addresses: string[];
+  error?: string | null;
+}
+
 export interface DeviceIndexView {
   depth: IndexDepthMode;
   folders: number;
@@ -444,6 +457,9 @@ export const api = {
     call<NetworkShare[]>(`/network-shares?path=${encodeURIComponent(path)}`, { method: 'DELETE' }),
   /** La red: este equipo, los que se ven y los emparejados. */
   network: () => call<NetworkStatus>('/network'),
+  live: () => call<LiveStatus>('/live'),
+  setLive: (change: { enabled?: boolean; showFiles?: boolean }) =>
+    call<LiveStatus>('/live', { method: 'POST', body: JSON.stringify(change) }),
   /** Crea un código para que otro equipo se empareje con este. */
   networkCode: () => call<NetworkStatus>('/network/code', { method: 'POST' }),
   /** Busca la app en esa IP y la añade a la lista. */

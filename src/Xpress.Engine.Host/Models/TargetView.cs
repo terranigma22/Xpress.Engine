@@ -44,6 +44,9 @@ public sealed class TargetView
     public long RamInUse { get; init; }
     public long RamLimit { get; init; }
     public int? EtaSeconds { get; init; }
-    public object? Current { get; init; }
+    public CurrentFile? Current { get; init; }
     public int Queued { get; init; }
 }
+
+/// <summary>El fichero que se escribe ahora en un destino: su nombre (sin carpeta) y cuánto lleva.</summary>
+public sealed record CurrentFile(string Name, double Percent);

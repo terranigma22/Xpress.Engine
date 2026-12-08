@@ -9,6 +9,8 @@
   <ItemGroup>
     <!-- La documentación (docs/site) va dentro del ensamblado: se sirve en /docs sin conexión. -->
     <EmbeddedResource Include="../../docs/site/**/*" LogicalName="docs/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- La página en vivo para los clientes (ver Services/Live/LiveServer.cs). -->
+    <EmbeddedResource Include="Services/Live/index.html" LogicalName="live/index.html" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Xpress.Engine.Copy/Xpress.Engine.Copy.csproj" />

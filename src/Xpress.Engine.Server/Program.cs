@@ -2,12 +2,14 @@ using System.Net;
 using System.Net.Sockets;
 using Xpress.Engine.Host.Endpoints;
 using Xpress.Engine.Host.Hosting;
+using Xpress.Engine.Host.Services.Live;
 using Xpress.Engine.Host.Services.Network;
 using Xpress.Engine.Server;
 
 // Proceso local que aloja el engine para interfaces no .NET (la app de Tauri). La API escucha solo en
 // 127.0.0.1; para la app en otros equipos se abre además un puerto TLS que solo sirve /agent/….
-//   xpress-engine-server [--port 5199] [--parent pid] [--pipe [nombre]] [--agent-port 5200 | --no-network]
+// La página en vivo para los clientes (solo lectura) tiene su propio puerto, y solo se abre si el usuario la enciende.
+//   xpress-engine-server [--port 5199] [--parent pid] [--pipe [nombre]] [--agent-port 5200] [--live-port 5202] [--no-network]
 var options = ServerOptions.Parse(args);
 
 // Si el puerto de red está ocupado (otra copia de la app), se arranca sin red: la copia local sigue.
@@ -24,6 +26,7 @@ builder.Services.AddXpressEngine(o =>
 {
     o.EngineServices = DemoMode.Services();
     o.Network = network;
+    o.Live = options.LivePort is { } livePort ? new XpressLiveOptions { Port = livePort } : null;
 });
 
 var app = builder.Build();

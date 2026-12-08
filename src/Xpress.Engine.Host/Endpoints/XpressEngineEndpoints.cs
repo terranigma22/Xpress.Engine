@@ -11,6 +11,7 @@ public static class XpressEngineEndpoints
         app.MapDevicesEndpoints();
         app.MapNetworkSharesEndpoints();
         app.MapNetworkEndpoints();
+        app.MapLiveEndpoints();
         app.MapTargetsEndpoints();
         app.MapExplorerEndpoints();
         app.MapWorkEndpoints();

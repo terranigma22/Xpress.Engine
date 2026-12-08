@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, formatBytes, type Device, type NetworkIncoming, type NetworkStatus } from '../api';
+import { api, formatBytes, type Device, type LiveStatus, type NetworkIncoming, type NetworkStatus } from '../api';
 import { Icon } from '../icons';
 import { deviceDescription, isRemote, kindIcon } from '../model';
 
@@ -7,7 +7,12 @@ const peerOf = (d: Device) => d.id.slice('agent:'.length).split('|')[0];
 
 /** La página «Red»: este equipo, los que hay en la red, emparejar y los discos de cada emparejado. */
 export function NetworkView({ devices, fail }: { devices: Device[]; fail: (e: unknown) => void }) {
-  return <NetworkPeers devices={devices.filter(isRemote)} fail={fail} />;
+  return (
+    <>
+      <NetworkPeers devices={devices.filter(isRemote)} fail={fail} />
+      <LiveShare fail={fail} />
+    </>
+  );
 }
 
 /** «Copiando a Datos: foto.jpg 45 % · 12 ficheros, 1,2 GB», o lo que acaba de llegar. */
@@ -23,6 +28,85 @@ function incomingText(i: NetworkIncoming) {
 // las demás, y la que el sistema se pone solo cuando no hay red (169.254) al final.
 const ipRank = (ip: string) => ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1
   : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : ip.startsWith('169.254.') ? 4 : 3;
+
+/**
+ * «Pantalla para clientes»: una web de solo lectura con cómo va la copia de cada dispositivo, para
+ * que los clientes la miren desde el móvil en la misma wifi. Apagada de fábrica; sin nombres de
+ * ficheros salvo que se pida. Ni rutas, ni botones: nadie puede pausar, cancelar ni borrar desde ella.
+ */
+function LiveShare({ fail }: { fail: (e: unknown) => void }) {
+  const [live, setLive] = useState<LiveStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.live().then(l => { if (alive) setLive(l); }).catch(() => { /* el servidor ya avisa en el registro */ });
+    load();
+    // Las IP cambian si el equipo cambia de wifi.
+    const timer = window.setInterval(load, 5000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
+
+  if (!live?.available) return null;
+  const save = (change: { enabled?: boolean; showFiles?: boolean }) => {
+    if (busy) return;
+    setBusy(true);
+    api.setLive(change).then(setLive).catch(fail).finally(() => setBusy(false));
+  };
+  const urls = [...live.addresses].sort((a, b) => ipRank(a) - ipRank(b)).map(ip => `http://${ip}:${live.port}/`);
+  const copy = (text: string) => navigator.clipboard.writeText(text)
+    .then(() => { setCopied(text); window.setTimeout(() => setCopied(c => (c === text ? null : c)), 1500); })
+    .catch(fail);
+
+  return (
+    <div className="page wide">
+      <h2 className="sp">Pantalla para clientes</h2>
+      <p className="mute">
+        Una página de solo lectura con cómo va la copia de cada dispositivo: nombre, porcentaje, ficheros, velocidad y tiempo restante.
+        Quien esté en la misma wifi la abre en el móvil con la dirección de abajo. Nadie puede pausar, cancelar ni borrar desde ella,
+        y no enseña las carpetas de este equipo.
+      </p>
+      <div className="devlist">
+        <label className="dev">
+          <Icon name="net" size={16} />
+          <div className="dinfo">
+            <span>Mostrar el estado en la red</span>
+            <small>{live.enabled ? (live.running ? `Encendida en el puerto ${live.port}` : live.error ?? 'Abriendo…') : 'Apagada: nadie la ve'}</small>
+          </div>
+          <button className="switch" role="switch" aria-checked={live.enabled} aria-label="Mostrar el estado de la copia en la red" disabled={busy}
+            onClick={e => { e.preventDefault(); save({ enabled: !live.enabled }); }} />
+        </label>
+        <label className="dev">
+          <Icon name="files" size={16} />
+          <div className="dinfo">
+            <span>Enseñar el nombre del fichero que se copia</span>
+            <small>{live.showFiles ? 'Sí: se ve el fichero de cada momento' : 'No: solo el dispositivo y cómo va'}</small>
+          </div>
+          <button className="switch" role="switch" aria-checked={live.showFiles} aria-label="Enseñar el nombre del fichero que se copia" disabled={busy}
+            onClick={e => { e.preventDefault(); save({ showFiles: !live.showFiles }); }} />
+        </label>
+      </div>
+      {live.running && (
+        urls.length === 0
+          ? <p className="mute note">Sin red: conecta este equipo a la wifi para que los clientes puedan abrirla.</p>
+          : (
+            <div className="liveurl">
+              {urls.map((url, i) => (
+                <div key={url} className={`selfip${i > 0 ? ' more' : ''}`}>
+                  <span className="ip">{url}</span>
+                  <button className="chip" aria-label={`Copiar ${url}`} onClick={() => copy(url)}>
+                    <Icon name={copied === url ? 'check' : 'files'} size={12} />{copied === url ? 'Copiada' : 'Copiar'}
+                  </button>
+                </div>
+              ))}
+              <small className="mute">Compártela con tus clientes, por ejemplo por mensaje. Si no abre, el cortafuegos tiene que dejar pasar el puerto {live.port}.</small>
+            </div>
+          )
+      )}
+    </div>
+  );
+}
 
 /** «Este equipo»: su nombre y sus IP a la vista, con Copiar, para escribirlas en el otro equipo. */
 function SelfRow({ self, fail }: { self: NonNullable<NetworkStatus['self']>; fail: (e: unknown) => void }) {

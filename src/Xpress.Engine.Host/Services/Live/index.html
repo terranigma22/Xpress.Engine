@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>Estado de la copia</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1b1e23; --mute: #6a717c; --line: #e3e6ea;
+    --bar: #e8ebef; --copy: #2f6fed; --done: #1f9d55; --warn: #c27c0e; --bad: #d03b3b; --off: #8a909a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121418; --card: #1c1f25; --text: #e9ecf1; --mute: #9aa1ad; --line: #2b3038;
+      --bar: #2b3038; --copy: #5b8ff9; --done: #3cc47c; --warn: #e6a23c; --bad: #f06363; --off: #7d838d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 24px max(14px, env(safe-area-inset-left)); }
+  main { max-width: 640px; margin: 0 auto; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 4px 2px 14px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  #status { font-size: 13px; color: var(--mute); white-space: nowrap; }
+  #status.bad { color: var(--bad); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .name { font-weight: 650; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .badge { flex: none; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; color: #fff; background: var(--off); }
+  .badge.copy, .badge.queued { background: var(--copy); }
+  .badge.done { background: var(--done); }
+  .badge.paused { background: var(--warn); }
+  .badge.errors, .badge.cancelled { background: var(--bad); }
+  .pct { font-size: 34px; font-weight: 700; letter-spacing: -0.5px; margin: 8px 0 6px; font-variant-numeric: tabular-nums; }
+  .bar { height: 10px; border-radius: 999px; background: var(--bar); overflow: hidden; }
+  .bar > span { display: block; height: 100%; width: 0; background: var(--copy); border-radius: 999px; transition: width .6s ease; }
+  .card.done .bar > span { background: var(--done); }
+  .card.paused .bar > span { background: var(--warn); }
+  .card.errors .bar > span, .card.cancelled .bar > span { background: var(--bad); }
+  .card.off .bar > span { background: var(--off); }
+  dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin: 12px 0 0; font-variant-numeric: tabular-nums; }
+  dt { font-size: 12px; color: var(--mute); }
+  dd { margin: 0; font-size: 15px; font-weight: 550; }
+  .file { margin-top: 10px; font-size: 13px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fail { margin-top: 8px; font-size: 13px; color: var(--bad); }
+  .empty { text-align: center; color: var(--mute); padding: 48px 16px; }
+  footer { text-align: center; font-size: 12px; color: var(--mute); margin-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Estado de la copia</h1>
+    <span id="status" aria-live="polite">Conectando…</span>
+  </header>
+  <div id="list"></div>
+  <footer>Se actualiza sola. Solo lectura.</footer>
+</main>
+<script>
+(() => {
+  'use strict';
+  const STATES = {
+    copy: 'Copiando', queued: 'En cola', paused: 'En pausa', done: 'Terminado',
+    errors: 'Con errores', cancelled: 'Cancelado', off: 'Desconectado', idle: 'Sin copia',
+  };
+  const num = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
+  const int = new Intl.NumberFormat('es-ES');
+  const bytes = b => {
+    if (!b || b < 0) return '0 B';
+    const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0;
+    while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; }
+    return `${num.format(i === 0 ? b : Math.round(b * 10) / 10)} ${u[i]}`;
+  };
+  const eta = s => {
+    if (s == null) return '—';
+    if (s < 60) return `${Math.max(1, s)} s`;
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return h > 0 ? `${h} h ${m} min` : `${m} min ${s % 60 < 10 ? '0' : ''}${s % 60} s`;
+  };
+
+  const list = document.getElementById('list');
+  const status = document.getElementById('status');
+  const cards = new Map();
+
+  const el = (tag, cls, parent) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  const field = (dl, label) => {
+    el('dt', null, dl).textContent = label;
+    return el('dd', null, dl);
+  };
+
+  function card(id) {
+    let c = cards.get(id);
+    if (c) return c;
+    const root = el('section', 'card');
+    const top = el('div', 'top', root);
+    c = { root, name: el('div', 'name', top), badge: el('span', 'badge', top), pct: el('div', 'pct', root) };
+    c.fill = el('span', null, el('div', 'bar', root));
+    const dl = el('dl', null, root);
+    c.files = field(dl, 'Ficheros');
+    c.bytes = field(dl, 'Copiado');
+    c.speed = field(dl, 'Velocidad');
+    c.eta = field(dl, 'Tiempo restante');
+    c.file = el('div', 'file', root);
+    c.fail = el('div', 'fail', root);
+    cards.set(id, c);
+    return c;
+  }
+
+  function paint(state) {
+    const seen = new Set();
+    state.targets.forEach((t, i) => {
+      seen.add(t.id);
+      const c = card(t.id);
+      if (list.children[i] !== c.root) list.insertBefore(c.root, list.children[i] || null);
+      const st = state.paused && (t.state === 'copy' || t.state === 'queued') ? 'paused' : t.state;
+      c.root.className = `card ${st}`;
+      c.name.textContent = t.name;
+      c.badge.textContent = STATES[st] || st;
+      c.badge.className = `badge ${st}`;
+      const pct = Math.max(0, Math.min(100, t.percent || 0));
+      c.pct.textContent = `${num.format(Math.floor(pct * 10) / 10)} %`;
+      c.fill.style.width = `${pct}%`;
+      c.files.textContent = `${int.format(t.filesDone)} de ${int.format(t.filesTotal)}`;
+      c.bytes.textContent = `${bytes(t.bytesDone)} de ${bytes(t.bytesTotal)}`;
+      c.speed.textContent = st === 'copy' && t.speed > 0 ? `${bytes(t.speed)}/s` : '—';
+      c.eta.textContent = st === 'done' ? 'Listo' : st === 'copy' || st === 'queued' ? eta(t.etaSeconds) : '—';
+      c.file.textContent = t.file ? `${t.file.name} · ${num.format(Math.floor(t.file.percent))} %` : '';
+      c.file.hidden = !t.file;
+      c.fail.textContent = t.filesFailed > 0 ? `${int.format(t.filesFailed)} ${t.filesFailed === 1 ? 'fichero no se pudo copiar' : 'ficheros no se pudieron copiar'}` : '';
+      c.fail.hidden = !(t.filesFailed > 0);
+    });
+    for (const [id, c] of cards) if (!seen.has(id)) { c.root.remove(); cards.delete(id); }
+    let empty = document.getElementById('empty');
+    if (state.targets.length === 0) {
+      if (!empty) { empty = el('div', 'empty', list); empty.id = 'empty'; empty.textContent = 'Ahora mismo no hay ningún dispositivo copiándose.'; }
+    } else if (empty) empty.remove();
+  }
+
+  let failures = 0;
+  async function tick() {
+    try {
+      const r = await fetch('state', { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      paint(await r.json());
+      failures = 0;
+      status.className = '';
+      status.textContent = `Actualizado ${new Date().toLocaleTimeString('es-ES')}`;
+    } catch {
+      if (++failures >= 2) { status.className = 'bad'; status.textContent = 'Sin conexión con el equipo'; }
+    }
+    setTimeout(tick, document.hidden ? 5000 : 1500);
+  }
+  tick();
+})();
+</script>
+</body>
+</html>
