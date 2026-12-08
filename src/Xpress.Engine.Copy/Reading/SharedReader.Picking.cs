@@ -48,9 +48,13 @@ internal sealed partial class SharedReader
     {
         var memory = _engine.Memory;
         // Un ayudante solo lee lo que tiene; nadie lee para un destino que ya recibe otra lectura.
+        // Un pequeño que su destino copia entero (Direct) no pasa por el lector ni ocupa RAM: entra
+        // cuando su destino no escribe nada (uno tras otro, como en la suite), y nunca por un ayudante.
         bool Ready(Transfer t) => t.Target.CanWork && !_readingFor.Contains(t.Target)
-            && (!extra || t.Target.Work.SharedQueued == 0)
-            && (helper is null || helper.Has.GetValueOrDefault(t.File.FullPath) is not null);
+            && (t.Direct
+                ? helper is null && t.Target.Work.SharedTail.IsCompleted
+                : (!extra || t.Target.Work.SharedQueued == 0)
+                  && (helper is null || helper.Has.GetValueOrDefault(t.File.FullPath) is not null));
 
         // Como GetFileToRead del Copier: abre una lectura quien está por debajo de su RAM por proceso;
         // se suman a ella los demás destinos del fichero que estén dentro del margen extra.
@@ -64,6 +68,12 @@ internal sealed partial class SharedReader
             {
                 if (!Ready(t)) continue;
                 ready++;
+                if (t.Direct)
+                {
+                    room = true;
+                    group.Add(t);
+                    continue;
+                }
                 var queued = t.Target.Work.SharedQueued;
                 if (queued < memory.SharedRamOf(t.Target)) room = true;
                 if (queued < memory.SharedRamWithExtraOf(t.Target)) group.Add(t);
@@ -83,13 +93,20 @@ internal sealed partial class SharedReader
         // Lo mejor que podría sacar cualquier fichero: con eso se corta en cuanto uno lo alcanza, sin
         // recorrer el resto. Las entradas van por llegada, así que las de detrás solo empatan o pierden.
         var ceiling = standard ? Ceiling() : null;
+        // Ningún destino puede recibir nada (todos copian sus pequeños o están llenos): no se recorre la
+        // cola. Con decenas de miles de pequeños, recorrerla en cada vuelta costaba más que copiarlos.
+        if (ceiling is { Targets: 0 })
+        {
+            waitingForRoom = false;
+            return [];
+        }
         foreach (var entry in Pending.Entries)
         {
             var (ready, room) = Collect(entry, group, out var allReady);
             anyReady |= ready;
             anyRoom |= room;
             if (!room || group.Count == 0) continue;
-            var key = PickKey.Of(group, allReady);
+            var key = PickKey.Of(group, allReady, entry.Peak);
             if (standard)
             {
                 if (best is null || key.IsBetterThan(bestKey)) (best, bestKey) = (entry, key);
@@ -141,11 +158,16 @@ internal sealed partial class SharedReader
         foreach (var target in Pending.Targets)
         {
             priority = Math.Max(priority, target.Priority);
-            // Un destino sin sitio ni con el margen no entra en ningún grupo.
+            // Un destino sin sitio ni con el margen no entra en ningún grupo; tampoco uno que copia un
+            // pequeño y solo tiene pequeños de copia directa en esta cola (esperan a que acabe).
             if (target.CanWork && !_readingFor.Contains(target)
-                && target.Work.SharedQueued < _engine.Memory.SharedRamWithExtraOf(target)) targets++;
+                && target.Work.SharedQueued < _engine.Memory.SharedRamWithExtraOf(target)
+                && (target.Work.SharedTail.IsCompleted || !Pending.OnlyDirect(target))) targets++;
         }
-        return (priority, Pending.HasRepeats ? Math.Max(targets, Pending.MaxPerFile) : targets);
+        if (Pending.HasRepeats) targets = Math.Max(targets, Pending.MaxPerFile);
+        // Un pequeño de copia directa cuenta los destinos que llegó a tener (PickKey.Of).
+        if (Pending.HasDirect) targets = Math.Max(targets, Pending.MaxPeak);
+        return (priority, targets);
     }
 
     /// <summary>
@@ -155,8 +177,15 @@ internal sealed partial class SharedReader
     /// </summary>
     private readonly record struct PickKey(bool CopyFirst, long FirstOrder, int Priority, bool AllReady, int Targets, long Arrival)
     {
-        public static PickKey Of(List<Transfer> group, bool allReady)
+        /// <param name="group">Las transferencias que entran en esta lectura.</param>
+        /// <param name="allReady">Entran todos los destinos listos del fichero.</param>
+        /// <param name="peak">Los destinos que llegó a tener el fichero (<see cref="TransferQueue.SourceEntry.Peak"/>).</param>
+        public static PickKey Of(List<Transfer> group, bool allReady, int peak)
         {
+            // Copia directa: no hay lectura compartida que aprovechar y cada destino va a su ritmo.
+            // Cuenta a cuántos destinos iba el fichero, no cuántos le quedan, y no espera a que entren
+            // todos: así cada destino recibe sus ficheros en el mismo orden que los demás.
+            var direct = group.TrueForAll(t => t.Direct);
             var first = false;
             var firstOrder = long.MaxValue;
             var priority = int.MinValue;
@@ -167,7 +196,9 @@ internal sealed partial class SharedReader
                 priority = Math.Max(priority, t.Target.Priority);
                 arrival = Math.Min(arrival, t.Id);
             }
-            return new PickKey(first, firstOrder, priority, allReady, group.Count, arrival);
+            return direct
+                ? new PickKey(first, firstOrder, priority, true, Math.Max(group.Count, peak), arrival)
+                : new PickKey(first, firstOrder, priority, allReady, group.Count, arrival);
         }
 
         public bool IsBetterThan(PickKey other)

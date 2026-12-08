@@ -7,7 +7,6 @@ Los motores de Xpress Suite, limpios y multiplataforma:
 | `src/Xpress.Engine.Copy` | Motor de copia (este README) |
 | `Xpress.Engine.Convert` | Motor del Converter (pendiente) |
 | `samples/Xpress.Engine.Desktop` | App de escritorio (Tauri + React) con su servidor; podrá servir a los dos motores |
-| `samples/Xpress.Engine.Copy.Tui` | Consola de pruebas del motor de copia |
 
 ## Motor de copia
 
@@ -95,23 +94,6 @@ en [`docs/arquitectura.md`](docs/arquitectura.md).
 ```bash
 dotnet test tests/Xpress.Engine.Copy.Tests
 ```
-
-```bash
-dotnet run --project samples/Xpress.Engine.Copy.Tui -- <origen> <destino1> iso:<destino2>
-```
-
-`iso:` delante de un destino hace que lea aislado. `--bench` copia sin interfaz y muestra los
-tiempos. `--ram MB` y `--chunk MB` cambian la RAM compartida y el trozo del lector.
-
-Teclas de la TUI:
-
-| Tecla | Acción |
-|---|---|
-| ↑ / ↓ | Elegir destino |
-| espacio | Pausar o continuar |
-| `c` | Cancelar el fichero en curso |
-| `+` / `-` | Prioridad |
-| `q` | Salir |
 
 ## App de escritorio en Windows
 

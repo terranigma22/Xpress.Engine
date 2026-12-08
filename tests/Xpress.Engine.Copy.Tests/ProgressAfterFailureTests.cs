@@ -6,6 +6,7 @@ namespace Xpress.Engine.Copy.Tests;
 /// </summary>
 public sealed class ProgressAfterFailureTests
 {
+    // Fallan y se desconectan a mitad de fichero (por trozos): los pequeños van por el lector.
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -75,7 +76,7 @@ public sealed class ProgressAfterFailureTests
         var probe = new FakeDeviceProbe();
         var io = new FakeEngineIo();
         await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
-        var tb = engine.AddTarget(b.Path, isolated ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) } : null);
+        var tb = engine.AddTarget(b.Path, new TargetConfig { Read = isolated ? Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) : Read.Shared(), SmallFiles = SmallFileCopy.Shared });
         var unplugged = new bool[1];
         probe.Unplug(tb, () => Volatile.Read(ref unplugged[0]));
         var writes = 0;
@@ -116,7 +117,7 @@ public sealed class ProgressAfterFailureTests
         var io = new FakeEngineIo();
         await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { Io = io });
         engine.Timings.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
-        var tb = engine.AddTarget(b.Path, isolated ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) } : null);
+        var tb = engine.AddTarget(b.Path, new TargetConfig { Read = isolated ? Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) : Read.Shared(), SmallFiles = SmallFileCopy.Shared });
         var failing = new bool[] { true };
         var writes = 0;
         io.BeforeWrite = async (_, _) =>
@@ -162,7 +163,7 @@ public sealed class ProgressAfterFailureTests
         var io = new FakeEngineIo();
         await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() }, new EngineServices { DeviceProbe = probe, Io = io });
         engine.Timings.DeviceProbeWindow = TimeSpan.FromMilliseconds(50);
-        var tb = engine.AddTarget(b.Path, isolated ? new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) } : null);
+        var tb = engine.AddTarget(b.Path, new TargetConfig { Read = isolated ? Read.Isolated(chunk: 64.KB(), maxRam: 1.MB()) : Read.Shared(), SmallFiles = SmallFileCopy.Shared });
         await engine.Copy([show], [tb]).Completion.WaitAsync(Timeout, Ct);
 
         // Se borra todo en el dispositivo y se vuelve a tirar.

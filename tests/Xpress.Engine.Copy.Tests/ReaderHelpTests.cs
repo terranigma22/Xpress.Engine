@@ -3,6 +3,9 @@ namespace Xpress.Engine.Copy.Tests;
 /// <summary>Un lector que lee varios ficheros a la vez, y discos que le ayudan.</summary>
 public sealed class ReaderHelpTests
 {
+    // Lo que se prueba es el lector (ayudantes, lecturas a la vez): los pequeños van por él.
+    private static readonly TargetConfig SharedSmall = new() { SmallFiles = SmallFileCopy.Shared };
+
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -23,7 +26,7 @@ public sealed class ReaderHelpTests
     private static async Task<JobResult[]> CopyEachShowToItsTargetAsync(CopyEngine engine, TempDir d, TempDir[] dst)
     {
         var shows = new[] { "A", "B", "C" };
-        var jobs = shows.Select((s, i) => engine.Copy([Path.Combine(d.Path, s)], [engine.AddTarget(dst[i].Path)])).ToList();
+        var jobs = shows.Select((s, i) => engine.Copy([Path.Combine(d.Path, s)], [engine.AddTarget(dst[i].Path, SharedSmall)])).ToList();
         return await Task.WhenAll(jobs.Select(j => j.Completion)).WaitAsync(Timeout, Ct);
     }
 
@@ -67,7 +70,7 @@ public sealed class ReaderHelpTests
         Assert.Equal(1, engine.SetReaderParallel(d.Path, 0));
         engine.SetReaderParallel(d.Path, 4);
 
-        var job = engine.Copy([Path.Combine(d.Path, "A"), Path.Combine(d.Path, "B")], [engine.AddTarget(dst.Path)]);
+        var job = engine.Copy([Path.Combine(d.Path, "A"), Path.Combine(d.Path, "B")], [engine.AddTarget(dst.Path, SharedSmall)]);
         Assert.Equal(new JobResult(8, 0, 0, 0), await job.Completion.WaitAsync(Timeout, Ct));
         // Su único destino ya está atendido: leer doble no sirve.
         Assert.Equal(1, engine.MaxReadsByVolume[d.Path]);
@@ -89,7 +92,7 @@ public sealed class ReaderHelpTests
 
             engine.Pause();
             var shows = new[] { "A", "B", "C" };
-            var jobs = shows.Select((s, i) => engine.Copy([Path.Combine(d.Path, s)], [engine.AddTarget(dst[i].Path)])).ToList();
+            var jobs = shows.Select((s, i) => engine.Copy([Path.Combine(d.Path, s)], [engine.AddTarget(dst[i].Path, SharedSmall)])).ToList();
             await WaitUntilAsync(() => engine.GetSnapshot().Readers.Any(r => r.FilesTotal == 18), "todo en cola");
 
             var added = engine.AddReaderHelper(d.Path, g.Path);
@@ -126,7 +129,7 @@ public sealed class ReaderHelpTests
 
             engine.Pause();
             var shows = new[] { "A", "B", "C" };
-            var jobs = shows.Select((s, i) => engine.Copy([Path.Combine(d.Path, s)], [engine.AddTarget(dst[i].Path)])).ToList();
+            var jobs = shows.Select((s, i) => engine.Copy([Path.Combine(d.Path, s)], [engine.AddTarget(dst[i].Path, SharedSmall)])).ToList();
             await WaitUntilAsync(() => engine.GetSnapshot().Readers.Any(r => r.FilesTotal == 12), "todo en cola");
             var added = engine.AddReaderHelper(d.Path, Path.Combine(g.Path, "Copias"));
             Assert.True(added.Added, added.Error);

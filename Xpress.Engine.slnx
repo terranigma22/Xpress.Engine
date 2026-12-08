@@ -13,6 +13,5 @@
     <Project Path="tests/Xpress.Engine.Platform.Tests/Xpress.Engine.Platform.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
-    <Project Path="samples/Xpress.Engine.Copy.Tui/Xpress.Engine.Copy.Tui.csproj" />
   </Folder>
 </Solution>

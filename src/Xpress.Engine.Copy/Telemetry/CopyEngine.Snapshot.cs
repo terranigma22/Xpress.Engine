@@ -45,7 +45,8 @@ public sealed partial class CopyEngine
                     BytesNoRoom: t.Work.NoRoom.Bytes,
                     BytesRemaining: remaining,
                     FreeBytes: freeNow,
-                    FreeAfter: freeNow - remaining);
+                    FreeAfter: freeNow - remaining,
+                    Alias: t.Alias);
             }).ToList();
             // Lo que le queda a cada lector: cada fichero de origen una vez, aunque vaya a varios destinos.
             static ReaderSnapshot WithPending(ReaderStats stats, TransferQueue pending) => stats.Snapshot(pending.Bytes, pending.Files);

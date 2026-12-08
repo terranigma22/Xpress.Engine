@@ -78,6 +78,7 @@ public sealed record JournalSession(DateTime SavedUtc, IReadOnlyList<JournalTarg
 /// <param name="Failed">Lo que falló por un error definitivo («Copiar ficheros con errores» lo vuelve a intentar).</param>
 /// <param name="Labels">Los datos libres del cliente (<see cref="Target.Labels"/>).</param>
 /// <param name="NoRoom">La lista «No caben», en orden (null en diarios de antes).</param>
+/// <param name="Alias">El alias del destino (<see cref="Target.Alias"/>), o null.</param>
 public sealed record JournalTarget(
     Guid SessionId,
     string Root,
@@ -88,7 +89,8 @@ public sealed record JournalTarget(
     IReadOnlyList<JournalFile> Pending,
     IReadOnlyList<JournalFile> Failed,
     IReadOnlyDictionary<string, string>? Labels = null,
-    IReadOnlyList<JournalFile>? NoRoom = null)
+    IReadOnlyList<JournalFile>? NoRoom = null,
+    string? Alias = null)
 {
     internal TargetConfig ToConfig() => new()
     {
@@ -97,27 +99,27 @@ public sealed record JournalTarget(
         Verify = Config.Verify,
         SessionMarker = Config.SessionMarker,
         AutoRequeueNoRoom = Config.AutoRequeueNoRoom,
-        SmallFileWriters = Config.Isolated ? 1 : Math.Clamp(Config.SmallFileWriters, 1, CopyEngine.MaxSmallFileWriters),
+        SmallFiles = Config.SmallFiles,
         SmallFileLimit = Config.SmallFileLimit > 0 ? Config.SmallFileLimit : 1.MB(),
     };
 }
 
 /// <summary>La configuración de un destino, tal cual se guarda.</summary>
 /// <remarks>
-/// <c>SmallFileWriters</c>: ficheros pequeños a la vez (1 en diarios de antes). <c>SmallFileLimit</c>:
+/// <c>SmallFiles</c>: cómo copia los pequeños (diarios de antes: <see cref="SmallFileCopy.Direct"/>). <c>SmallFileLimit</c>:
 /// hasta qué tamaño un fichero es pequeño (0 en diarios de antes: 1 MB).
 /// </remarks>
 public sealed record JournalConfig(bool Isolated, long? Chunk, long? MaxRam, WriteMode WriteMode, VerifyMode Verify, bool SessionMarker,
-    bool AutoRequeueNoRoom = true, int SmallFileWriters = 1, long SmallFileLimit = 0)
+    bool AutoRequeueNoRoom = true, SmallFileCopy SmallFiles = SmallFileCopy.Direct, long SmallFileLimit = 0)
 {
     internal static JournalConfig Of(TargetConfig config) => config.Read switch
     {
         IsolatedRead i => new(true, i.Chunk, i.MaxRam, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom,
-            1, config.SmallFileLimit),
+            config.SmallFiles, config.SmallFileLimit),
         SharedRead s => new(false, null, s.MaxRam, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom,
-            config.SmallFileWriters, config.SmallFileLimit),
+            config.SmallFiles, config.SmallFileLimit),
         _ => new(false, null, null, config.WriteMode, config.Verify, config.SessionMarker, config.AutoRequeueNoRoom,
-            config.SmallFileWriters, config.SmallFileLimit),
+            config.SmallFiles, config.SmallFileLimit),
     };
 }
 

@@ -105,34 +105,16 @@ internal sealed class TargetWork
     /// </summary>
     internal Task SharedTail { get; set; } = Task.CompletedTask;
 
-    // Los últimos ficheros compartidos de este destino, del más antiguo al más nuevo, y si eran grandes.
-    // Para escribir varios pequeños a la vez (TargetConfig.SmallFileWriters). Bajo Sync.
-    private readonly List<(Task Done, bool Alone)> _recent = [];
-
     /// <summary>
     /// Pone en la cola de escritura de este destino un fichero que termina con <paramref name="done"/>.
-    /// Devuelve a qué espera para renombrar (el anterior: los nombres finales salen en orden) y a qué
-    /// espera para empezar a escribir: con <paramref name="writers"/> &gt; 1 y un fichero pequeño, al que
-    /// va <paramref name="writers"/> puestos por delante; si no, o si hay uno grande por medio, a todos
-    /// los anteriores (un grande nunca se solapa con nada). Bajo Sync.
+    /// Devuelve el anterior: este empieza a escribir cuando aquel termina (un destino escribe sus
+    /// ficheros de uno en uno y en orden). Bajo Sync.
     /// </summary>
-    internal (Task Previous, Task OpenAfter) EnqueueWrite(Task done, bool small, int writers)
+    internal Task EnqueueWrite(Task done)
     {
         var previous = SharedTail;
-        var alone = !small || writers <= 1;
-        var openAfter = previous;
-        if (!alone)
-        {
-            // Cada fichero termina después que todos los anteriores (Done va encadenado): basta con
-            // esperar al más reciente de los que obligan, el k-ésimo por delante o el último grande.
-            openAfter = _recent.Count >= writers ? _recent[^writers].Done : Task.CompletedTask;
-            for (var i = _recent.Count - 1; i >= Math.Max(0, _recent.Count - writers + 1); i--)
-                if (_recent[i].Alone) { openAfter = _recent[i].Done; break; }
-        }
         SharedTail = done;
-        _recent.Add((done, alone));
-        if (_recent.Count > CopyEngine.MaxSmallFileWriters) _recent.RemoveAt(0);
-        return (previous, openAfter);
+        return previous;
     }
 
     /// <summary>Escritor aislado temporal: existe solo mientras este destino tiene trabajo. Bajo Sync.</summary>

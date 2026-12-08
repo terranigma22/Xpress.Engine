@@ -36,7 +36,6 @@ español.
 | `tests/Xpress.Engine.Devices.Tests` | Auto-enganche y vigilancia con un proveedor falso (sin discos reales) |
 | `tests/Xpress.Engine.Platform.Tests` | La papelera de Linux en carpetas temporales |
 | `tests/Xpress.Engine.Host.Tests` | El host en Kestrel con ajustes temporales y dispositivos falsos |
-| `samples/Xpress.Engine.Copy.Tui` | Copiador de terminal (Spectre.Console) para probar el engine a mano |
 | `samples/Xpress.Engine.Desktop` | Solo la UI de Tauri; arranca `xpress-engine-server` |
 | `docs/` | Diseño y estudio |
 
@@ -65,11 +64,16 @@ Dentro del engine, una carpeta por área (mapa completo en `docs/arquitectura.md
 4. **La seguridad manda.** Ante cualquier duda, se copia el fichero entero.
    - Se escribe en `.xpart` y se renombra solo cuando está completo y verificado.
    - Un fichero con su nombre final siempre está completo.
+   - Excepción configurable: los pequeños en `SmallFileCopy.Direct` (por defecto) no se aseguran en
+     el disco uno a uno, como en la suite; con `Shared`, sí. El rendimiento manda: una regla que lo
+     frena se convierte en un ajuste, no se impone.
 5. **Un solo lector por volumen de origen, y temporal.** El engine lo crea al llegar el primer
    fichero de ese volumen y lo quita al quedarse sin trabajo; no es un dispositivo ni se registra.
    Todas las lecturas compartidas de ese volumen pasan por su lector
-   compartido. Ningún escritor compartido lee el origen por su cuenta. Los destinos aislados
-   tienen su propio lector por diseño.
+   compartido. Ningún escritor compartido lee el origen por su cuenta, salvo los ficheros pequeños
+   con `SmallFileCopy.Direct` (por defecto): cada disco compartido copia él mismo los suyos, como
+   la suite. Los teléfonos y las memorias aisladas tienen su propio lector y escritor por diseño, y
+   nunca usan la copia directa.
 6. **Tamaño de trozo.** En modo compartido lo fija `EngineOptions.SharedChunk`, uno para todos los destinos.
    Solo un destino aislado tiene el suyo (`Read.Isolated(chunk)`).
 7. **Sin UI dentro del engine.** Ni toasts, ni sonidos, ni ViewModels, ni `Dispatcher`, ni
@@ -78,7 +82,8 @@ Dentro del engine, una carpeta por área (mapa completo en `docs/arquitectura.md
 ## Invariantes que nunca se rompen (los comprueba `StressTests`)
 
 - Nunca hay dos transferencias activas hacia el mismo fichero de destino.
-- Un volumen de origen nunca tiene dos lectores vivos ni dos lecturas a la vez.
+- Un volumen de origen nunca tiene dos lectores vivos ni dos lecturas compartidas a la vez (las
+  copias directas de pequeños van aparte, una por destino).
 - `Copy` y `job.Add` nunca bloquean: encolan y vuelven.
 - Lectores y escritores aislados desaparecen al quedarse sin trabajo.
 - Un destino pausado nunca frena a los demás.
@@ -131,12 +136,13 @@ bueno.
   un fichero, la lista de trabajo y la foto se piden cada poco con decenas de miles en cola: un
   recorrido por cada fichero dentro de otro recorrido congela la copia y la UI. Las colas van
   agrupadas por origen (`TransferQueue`); `ListScaleTests` lo vigila (ver `docs/rendimiento.md`).
-- **Rendimiento:** antes de declarar una mejora de rendimiento, se mide con la TUI
-  (`--bench`) o con un test. No se acepta "debería ser más rápido".
+- **Rendimiento:** antes de declarar una mejora de rendimiento, se mide con un test
+  (`PerformanceTests`, `ListScaleTests`) o en la app con una copia real. No se acepta "debería ser
+  más rápido".
 
 ## Fases
 
-E1 (núcleo + TUI) es la fase actual. Quedan para fases posteriores, así que **no se implementan
+E1 (núcleo) es la fase actual. Quedan para fases posteriores, así que **no se implementan
 sin pedirlo**:
 - la política de deuda del destino lento (`SlowTargetPolicy.Debt`);
 - la reanudación por puntos de control (`Resume.Checkpoint`);
@@ -158,10 +164,6 @@ dotnet test tests/Xpress.Engine.Copy.Tests
 dotnet test tests/Xpress.Engine.Devices.Tests && dotnet test tests/Xpress.Engine.Host.Tests && dotnet test tests/Xpress.Engine.Platform.Tests
 ```
 
-```bash
-dotnet run --project samples/Xpress.Engine.Copy.Tui -- <origen> <destino1> [iso:<destino2> ...]
-```
-
 - Los tests usan carpetas temporales reales y comprueban el contenido byte a byte.
 - Todo comportamiento nuevo lleva su test: copia, cancelación, pausa, errores, valores por
   defecto.
@@ -171,5 +173,5 @@ dotnet run --project samples/Xpress.Engine.Copy.Tui -- <origen> <destino1> [iso:
 
 - Formato: `feat|fix|refactor|test|docs(scope): descripción en español` (máx. 72 caracteres),
   línea en blanco y una lista de puntos con guion.
-- Scopes: `engine`, `tui`, `tests`, `docs`.
+- Scopes: `engine`, `tests`, `docs`.
 - Commit o push solo cuando el usuario lo pida.

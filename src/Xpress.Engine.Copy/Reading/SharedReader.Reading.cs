@@ -15,6 +15,14 @@ internal sealed partial class SharedReader
 
     private async Task CopyFileCoreAsync(List<Transfer> batch, ReaderHelper? helper, int slot, CancellationToken ct)
     {
+        // Los pequeños que su destino copia entero: cada uno a su carril, y el lector ni los lee.
+        if (batch.Exists(t => t.Direct))
+        {
+            foreach (var t in batch.Where(t => t.Direct)) StartDirect(t, ct);
+            batch = batch.FindAll(t => !t.Direct);
+            if (batch.Count == 0) return;
+        }
+
         SourceFile file;
         Microsoft.Win32.SafeHandles.SafeFileHandle source;
         try
@@ -58,10 +66,8 @@ internal sealed partial class SharedReader
             var lane = new Lane(t, ct, offline, _engine.Memory.LaneCapacityChunks(file, t.Target));
             lock (_engine.Sync)
             {
-                // Cada destino escribe sus ficheros en orden: este se renombra después del anterior y, salvo
-                // varios pequeños a la vez (SmallFileWriters), empieza a escribir cuando el anterior termina.
-                (lane.Previous, lane.OpenAfter) = t.Target.Work.EnqueueWrite(
-                    lane.Done.Task, PartFiles.IsSmall(t), t.Target.Config.SmallFileWriters);
+                // Cada destino escribe sus ficheros en orden: este empieza cuando el anterior termina.
+                lane.Previous = t.Target.Work.EnqueueWrite(lane.Done.Task);
                 _lanes.Add(lane.Done.Task);
                 _active.Add(lane);
             }
@@ -92,6 +98,25 @@ internal sealed partial class SharedReader
             Stats.EndFile(fullyRead, slot);
             foreach (var lane in lanes) lane.Channel.Writer.TryComplete();
         }
+    }
+
+    /// <summary>
+    /// Un pequeño que su destino copia entero (<see cref="Transfer.Direct"/>): un carril sin bloques.
+    /// Solo se elige cuando el destino no escribe nada (ver <see cref="PickNextFile"/>), así que no
+    /// espera a nadie: el destino copia sus pequeños de uno en uno y en orden, como en la suite.
+    /// </summary>
+    private void StartDirect(Transfer t, CancellationToken ct)
+    {
+        CancellationToken offline;
+        lock (_engine.Sync) offline = t.Target.Offline.Token;
+        var lane = new Lane(t, ct, offline, 0);
+        lock (_engine.Sync)
+        {
+            lane.Previous = t.Target.Work.EnqueueWrite(lane.Done.Task);
+            _lanes.Add(lane.Done.Task);
+            _active.Add(lane);
+        }
+        lane.Task = CopyDirectAsync(lane);
     }
 
     /// <summary>Lee el fichero y lo reparte. Devuelve si se leyó entero.</summary>

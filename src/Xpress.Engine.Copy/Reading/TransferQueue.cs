@@ -26,6 +26,12 @@ internal sealed class TransferQueue : IReadOnlyCollection<Transfer>
 
         /// <summary>Desempate fijo entre dos entradas con la misma llegada.</summary>
         public long Seq { get; init; }
+
+        /// <summary>
+        /// Cuántos destinos llegó a tener a la vez. Con la copia directa cada destino va a su ritmo y
+        /// sus transferencias salen por separado: este número no baja, para que el orden no cambie.
+        /// </summary>
+        public int Peak { get; set; }
     }
 
     // Las entradas por su llegada más antigua: un reintento vuelve a su sitio, no al final.
@@ -45,6 +51,7 @@ internal sealed class TransferQueue : IReadOnlyCollection<Transfer>
     // tenía otra del mismo fichero y cuántas entradas hay de cada tamaño.
     private readonly HashSet<Transfer> _firsts = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Target, int> _perTarget = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Target, int> _directPerTarget = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Transfer> _repeats = new(ReferenceEqualityComparer.Instance);
     private readonly SortedDictionary<int, int> _sizes = new();
     private readonly Dictionary<string, SourceEntry> _bySource = new(StringComparer.Ordinal);
@@ -71,8 +78,18 @@ internal sealed class TransferQueue : IReadOnlyCollection<Transfer>
     /// <summary>Los destinos con algo en esta cola.</summary>
     public IEnumerable<Target> Targets => _perTarget.Keys;
 
+    /// <summary>Todo lo de <paramref name="target"/> en esta cola se copia entero por el destino (<see cref="Transfer.Direct"/>).</summary>
+    public bool OnlyDirect(Target target) =>
+        _directPerTarget.GetValueOrDefault(target) == _perTarget.GetValueOrDefault(target);
+
     /// <summary>Algún fichero va dos veces al mismo destino (a dos carpetas).</summary>
     public bool HasRepeats => _repeats.Count > 0;
+
+    /// <summary>Hay pequeños de copia directa en cola.</summary>
+    public bool HasDirect => _directPerTarget.Count > 0;
+
+    /// <summary>El mayor <see cref="SourceEntry.Peak"/> desde que la cola estuvo vacía (cota, no exacto).</summary>
+    public int MaxPeak { get; private set; }
 
     /// <summary>Las transferencias del fichero que más tiene.</summary>
     public int MaxPerFile => _sizes.Count == 0 ? 0 : _sizes.Keys.Last();
@@ -109,21 +126,28 @@ internal sealed class TransferQueue : IReadOnlyCollection<Transfer>
         }
         if (entry.Transfers.Exists(x => ReferenceEquals(x.Target, t.Target))) _repeats.Add(t);
         entry.Transfers.Add(t);
+        entry.Peak = Math.Max(entry.Peak, entry.Transfers.Count);
+        MaxPeak = Math.Max(MaxPeak, entry.Peak);
         Resize(entry.Transfers.Count - 1, entry.Transfers.Count);
         _entryOf[t] = entry;
         if (t.First) _firsts.Add(t);
         _perTarget[t.Target] = _perTarget.GetValueOrDefault(t.Target) + 1;
+        // Se decide al encolar y no cambia hasta que sale: así las cuentas siempre cuadran.
+        t.Direct = PartFiles.IsDirect(t);
+        if (t.Direct) _directPerTarget[t.Target] = _directPerTarget.GetValueOrDefault(t.Target) + 1;
     }
 
     public bool Remove(Transfer t)
     {
         if (!_nodes.Remove(t, out var node)) return false;
         _order.Remove(node);
+        if (_order.Count == 0) MaxPeak = 0;
         var entry = _entryOf[t];
         _entryOf.Remove(t);
         _firsts.Remove(t);
         _repeats.Remove(t);   // si queda otra al mismo destino, se cuenta de más: solo elige más despacio
         if (_perTarget[t.Target] <= 1) _perTarget.Remove(t.Target); else _perTarget[t.Target]--;
+        if (t.Direct) { if (_directPerTarget[t.Target] <= 1) _directPerTarget.Remove(t.Target); else _directPerTarget[t.Target]--; }
         entry.Transfers.Remove(t);
         Resize(entry.Transfers.Count + 1, entry.Transfers.Count);
         if (entry.Transfers.Count == 0)

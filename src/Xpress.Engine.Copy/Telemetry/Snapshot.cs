@@ -150,8 +150,10 @@ public sealed record TargetSnapshot(
     long BytesNoRoom = 0,
     long BytesRemaining = 0,
     long? FreeBytes = null,
-    long? FreeAfter = null)
+    long? FreeAfter = null,
+    string? Alias = null)
 {
+    // Alias: el que le puso el cliente (Target.Alias); null sin alias.
     // BytesRemaining: lo que aún falta por escribir en el dispositivo (lo pendiente y las recopias, menos
     // lo ya escrito de lo que está en curso). FreeBytes: su espacio libre ahora (la última vez que se le
     // preguntó menos lo escrito desde entonces); null si no lo dice. FreeAfter: el libre que le quedará al

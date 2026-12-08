@@ -64,10 +64,7 @@
   <data name="SharedMaxRamPositive" xml:space="preserve"><value>Read.Shared: MaxRam debe ser mayor que 0.</value></data>
   <data name="IsolatedChunkOutOfRange" xml:space="preserve"><value>Read.Isolated: el trozo está fuera de rango.</value></data>
   <data name="IsolatedChunkTooBig" xml:space="preserve"><value>Read.Isolated: el trozo no cabe en su MaxRam.</value></data>
-  <data name="SmallFileWritersOutOfRange" xml:space="preserve"><value>SmallFileWriters tiene que estar entre 1 y 16.</value></data>
-  <data name="IsolatedSmallFileWriters" xml:space="preserve"><value>Un destino aislado escribe siempre de uno en uno y en orden: SmallFileWriters tiene que ser 1.</value></data>
   <data name="SmallFileLimitOutOfRange" xml:space="preserve"><value>SmallFileLimit tiene que ser positivo.</value></data>
-  <data name="DriverOneFileAtATime" xml:space="preserve"><value>Este driver escribe un fichero cada vez: SmallFileWriters tiene que ser 1.</value></data>
   <data name="ReadRequired" xml:space="preserve"><value>TargetConfig.Read es obligatorio.</value></data>
   <data name="FolderNotFound" xml:space="preserve"><value>No existe '{0}'.</value></data>
   <data name="OtherTargetBusy" xml:space="preserve"><value>En '{0}' ya hay otro destino con trabajo.</value></data>

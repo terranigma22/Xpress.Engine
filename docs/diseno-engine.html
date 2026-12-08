@@ -384,8 +384,8 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 <tr><td><code>TargetConfig.WriteMode</code></td><td><code>Buffered</code></td><td>Funciona en cualquier destino y sistema; <code>Unbuffered</code> se activa a mano.</td></tr>
 <tr><td><code>TargetConfig.Verify</code></td><td><code>Size</code></td><td>Comprobar el tamaño final no cuesta nada.</td></tr>
 <tr><td><code>TargetConfig.AutoRequeueNoRoom</code></td><td>activado</td><td>Lo que no cupo («No caben») entra solo, en orden, cuando hay sitio: al borrar en el destino (desde la app o desde fuera), al reconectarse o al terminar su trabajo. Sin sondeo. Apagado, solo con <code>Target.RequeueNoRoom</code>.</td></tr>
-<tr><td><code>TargetConfig.SmallFileWriters</code></td><td>1</td><td>Ficheros pequeños que un destino escribe a la vez. Cada uno va a su <code>.xpart</code>, se asegura en el disco y se renombra; los nombres finales salen en el orden de la cola. Los grandes nunca se solapan. Solo lectura compartida y drivers con <code>ManyOpenFiles</code>: un aislado con más de 1 da error al añadirlo. La app pone 4 en los discos compartidos que no son FAT, FAT32 ni exFAT.</td></tr>
-<tr><td><code>TargetConfig.SmallFileLimit</code></td><td>1 MB</td><td>Hasta qué tamaño un fichero es pequeño: entra en <code>SmallFileWriters</code> y se escribe con caché aunque el destino escriba sin ella (se asegura igual al final).</td></tr>
+<tr><td><code>TargetConfig.SmallFiles</code></td><td><code>Direct</code></td><td>Cómo copia un destino los ficheros pequeños. <code>Direct</code>, como la suite: el destino copia él mismo cada uno entero (el driver de disco deja copiar al sistema: <code>File.Copy</code>, en Windows <code>CopyFileEx</code>), de uno en uno y en orden, sin pasar por el lector ni ocupar RAM del engine; comprueba el tamaño y renombra, pero no asegura cada fichero en el disco (un apagón a mitad puede dejar el último con su nombre sin estar entero). Solo en discos compartidos: los teléfonos y las memorias aisladas leen y escriben siempre por su cuenta. <code>Shared</code>: por el lector, como los grandes, y asegurado en el disco antes de renombrar.</td></tr>
+<tr><td><code>TargetConfig.SmallFileLimit</code></td><td>1 MB</td><td>Hasta qué tamaño un fichero es pequeño: va según <code>SmallFiles</code> y, por el lector, se escribe con caché aunque el destino escriba sin ella.</td></tr>
 <tr><td>Escritura con <code>.xpart</code></td><td>activada</td><td>Un fichero con su nombre final siempre está completo.</td></tr>
 <tr><td><code>SlowTargetPolicy</code></td><td><code>Wait</code></td><td>El comportamiento actual, hasta que el benchmark demuestre otra cosa.</td></tr>
 <tr><td><code>CopyOptions.Structure</code></td><td><code>KeepFolder</code></td><td>Se copia la carpeta seleccionada con lo que contiene.</td></tr>
@@ -493,6 +493,7 @@ engine.Copy([<span class="s">@"D:\Fotos"</span>], [externo, usb], <span class="k
 </ul>
 
 <h2 id="tui">Primera UI: una TUI para probar</h2>
+<div class="note"><b>Retirada (8-dic-2026).</b> La app de escritorio la sustituye; para medir, las pruebas del motor o una copia real en la app.</div>
 <p>Antes de la interfaz real, una app de terminal sencilla y bonita, hecha con <b>Spectre.Console</b>. Funciona igual en Windows, macOS y Linux y sirve para probar el engine con discos reales y ver si hay cuellos de botella.</p>
 <div class="term">
 <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="tm" style="margin-left:10px">xcopy-tui</span></div>

@@ -44,54 +44,87 @@ internal sealed partial class SharedReader
 
             lane.Token.ThrowIfCancellationRequested();
             if (lane.Failure is { } failure) throw failure;
-            // Asegurado en el disco y verificado sin esperar a nadie; el nombre final, en el orden de la cola.
-            await lane.Writer!.SealAsync(lane.Token).ConfigureAwait(false);
-            if (!lane.Previous.IsCompleted)
-            {
-                lane.Stage = "esperando para renombrar";
-                await lane.Previous.WaitAsync(lane.Token).ConfigureAwait(false);
-            }
-            await lane.Writer.CompleteAsync(lane.Token).ConfigureAwait(false);
+            await lane.Writer!.CompleteAsync(lane.Token).ConfigureAwait(false);
             _engine.OnCompleted(t);
         }
         catch (Exception e)
         {
-            lane.MarkFailedIfAlive(e);
-            // Primero se cierra la cola (lo que el lector publique después se suelta allí) y luego se vacía.
-            lane.Channel.Writer.TryComplete();
-            while (lane.Channel.Reader.TryRead(out var block)) Release(lane, block);
-            if (lane.Writer is { } writer) _engine.NoteLeftover(t, writer, await writer.AbortAsync().ConfigureAwait(false));
-
-            if (lane.IsDetached) _engine.Requeue(t, ReasonCode.TargetPaused);
-            else if (t.IsCancelled || lane.EngineToken.IsCancellationRequested) _engine.OnCancelled(t);
-            else _engine.OnAttemptFailed(t, lane.Failure ?? e);
+            await FailLaneAsync(lane, e).ConfigureAwait(false);
         }
         finally
         {
-            lock (_engine.Sync) { _lanes.Remove(lane.Done.Task); _active.Remove(lane); }
-            lane.Dispose();
-            // Un destino escribe un fichero detrás de otro, también si este terminó antes que el anterior
-            // (cancelado mientras esperaba): el siguiente espera a los dos. Un driver como MTP no admite
-            // dos ficheros abiertos a la vez.
-            if (lane.Previous.IsCompleted) lane.Done.TrySetResult();
-            else _ = lane.Previous.ContinueWith(_ => lane.Done.TrySetResult(), CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            Kick();   // este destino tiene sitio otra vez: el lector puede darle lo siguiente
+            EndLane(lane);
         }
     }
 
+    /// <summary>Un pequeño copiado entero por su destino (<see cref="DirectCopy"/>), en su carril.</summary>
+    private async Task CopyDirectAsync(Lane lane)
+    {
+        try
+        {
+            await Task.Yield();
+            lane.Stage = "esperando turno";
+            await WaitTurnAsync(lane).ConfigureAwait(false);
+            lane.Token.ThrowIfCancellationRequested();
+            if (lane.Transfer.Target.IsPaused)
+            {
+                lane.Detach();   // pausado antes de empezar: vuelve a la cola
+                lane.Token.ThrowIfCancellationRequested();
+            }
+            lane.Stage = "copiando entero";
+            await DirectCopy.CopyAsync(_engine, lane.Transfer, part => lane.Writer = part, lane.Token).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            await FailLaneAsync(lane, e).ConfigureAwait(false);
+        }
+        finally
+        {
+            EndLane(lane);
+        }
+    }
+
+    /// <summary>El carril falló, se canceló o se soltó: vacía su cola, aborta el parcial y lo cuenta.</summary>
+    private async Task FailLaneAsync(Lane lane, Exception e)
+    {
+        var t = lane.Transfer;
+        lane.MarkFailedIfAlive(e);
+        // Primero se cierra la cola (lo que el lector publique después se suelta allí) y luego se vacía.
+        lane.Channel.Writer.TryComplete();
+        while (lane.Channel.Reader.TryRead(out var block)) Release(lane, block);
+        if (lane.Writer is { } writer) _engine.NoteLeftover(t, writer, await writer.AbortAsync().ConfigureAwait(false));
+
+        if (lane.IsDetached) _engine.Requeue(t, ReasonCode.TargetPaused);
+        else if (t.IsCancelled || lane.EngineToken.IsCancellationRequested) _engine.OnCancelled(t);
+        else _engine.OnAttemptFailed(t, lane.Failure ?? e);
+    }
+
+    /// <summary>Quita el carril y deja paso al siguiente fichero de su destino.</summary>
+    private void EndLane(Lane lane)
+    {
+        lock (_engine.Sync) { _lanes.Remove(lane.Done.Task); _active.Remove(lane); }
+        lane.Dispose();
+        // Un destino escribe un fichero detrás de otro, también si este terminó antes que el anterior
+        // (cancelado mientras esperaba): el siguiente espera a los dos. Un driver como MTP no admite
+        // dos ficheros abiertos a la vez.
+        if (lane.Previous.IsCompleted) lane.Done.TrySetResult();
+        else _ = lane.Previous.ContinueWith(_ => lane.Done.TrySetResult(), CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        Kick();   // este destino tiene sitio otra vez: el lector puede darle lo siguiente
+    }
+
     /// <summary>
-    /// Espera su turno para escribir: que el destino termine el fichero anterior (o, con varios
-    /// pequeños a la vez, que haya hueco). Si se pausa mientras, suelta el carril.
+    /// Espera su turno para escribir: que el destino termine el fichero anterior. Si se pausa
+    /// mientras, suelta el carril.
     /// </summary>
     private static async Task WaitTurnAsync(Lane lane)
     {
-        if (lane.OpenAfter.IsCompleted) return;
+        if (lane.Previous.IsCompleted) return;
         var target = lane.Transfer.Target;
         using var wake = CancellationTokenSource.CreateLinkedTokenSource(lane.Token, target.Gate.PausedToken);
         try
         {
-            await lane.OpenAfter.WaitAsync(wake.Token).ConfigureAwait(false);
+            await lane.Previous.WaitAsync(wake.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!lane.Token.IsCancellationRequested)
         {
@@ -141,11 +174,8 @@ internal sealed partial class SharedReader
 
         public volatile string Stage = "creado";
 
-        /// <summary>El fichero anterior de este destino: se renombra después de él.</summary>
+        /// <summary>El fichero anterior de este destino: este empieza a escribir cuando aquel termina.</summary>
         public Task Previous { get; set; } = Task.CompletedTask;
-
-        /// <summary>A qué espera para empezar a escribir: el anterior, o con varios pequeños a la vez, el que hace hueco.</summary>
-        public Task OpenAfter { get; set; } = Task.CompletedTask;
 
         /// <summary>Se completa cuando este carril y los anteriores de su destino terminan, pase lo que pase (para encadenar el siguiente).</summary>
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -43,9 +43,7 @@
 <p>En la app de escritorio, 10 020 ficheros (262 MB) a tres destinos en el mismo disco tardan unos 8 s, con la interfaz a 120 fotogramas por segundo. Medido en un Mac con SSD.</p>
 
 <h2>Medir en tu equipo</h2>
-<p>El copiador de terminal tiene un modo de banco de pruebas:</p>
-<pre><code class="plain">dotnet run -c Release --project samples/Xpress.Engine.Copy.Tui -- &lt;origen&gt; &lt;destino1&gt; &lt;destino2&gt; iso:&lt;destino3&gt; --bench</code></pre>
-<p>Copia sin interfaz y muestra el tiempo y la velocidad media de cada destino. <code>iso:</code> delante de un destino lo pone en lectura aislada.</p>
+<p>Con una copia real en la app: suelta una carpeta en tus destinos y mira, en cada uno, el tiempo y la velocidad media de la sesión. Las medidas de arriba salen de las pruebas del motor (<code>PerformanceTests</code>, <code>ListScaleTests</code>).</p>
 </div>
 
 <div lang="en">
@@ -80,9 +78,7 @@
 <p>In the desktop app, 10,020 files (262 MB) to three targets on the same disk take about 8 s, with the interface at 120 frames per second. Measured on a Mac with an SSD.</p>
 
 <h2>Measuring on your machine</h2>
-<p>The terminal copier has a benchmark mode:</p>
-<pre><code class="plain">dotnet run -c Release --project samples/Xpress.Engine.Copy.Tui -- &lt;source&gt; &lt;target1&gt; &lt;target2&gt; iso:&lt;target3&gt; --bench</code></pre>
-<p>It copies with no interface and shows the time and average speed of each target. <code>iso:</code> before a target makes it read in isolation.</p>
+<p>With a real copy in the app: drop a folder on your targets and look at each one's session time and average speed. The figures above come from the engine tests (<code>PerformanceTests</code>, <code>ListScaleTests</code>).</p>
 </div>
 </article></main>
 </body>

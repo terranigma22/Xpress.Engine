@@ -74,6 +74,12 @@ internal sealed class Transfer
     /// <summary>Ya abrió su fichero y escribe (los demás en curso son ficheros leídos que esperan turno).</summary>
     public volatile bool Writing;
 
+    /// <summary>
+    /// Va copiado entero por su destino (<see cref="PartFiles.IsDirect"/>), decidido al ponerlo en cola.
+    /// Bajo <see cref="CopyEngine.Sync"/>.
+    /// </summary>
+    public bool Direct;
+
     /// <summary>Está en la cola de su lector. Falso mientras espera un reintento.</summary>
     public bool Queued { get; set; }
 

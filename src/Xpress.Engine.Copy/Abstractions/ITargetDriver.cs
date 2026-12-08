@@ -49,6 +49,41 @@ public interface ITargetDriver
     /// </summary>
     ITargetPart OpenPart(TargetPartRequest request, Action<string>? abandoned = null);
 
+    /// <summary>
+    /// Copia entero <paramref name="sourcePath"/> (un fichero de este equipo) al parcial de
+    /// <see cref="TargetPartRequest.Path"/> y lo devuelve listo para <see cref="ITargetPart.CompleteAsync"/>,
+    /// que comprueba y renombra. Es como se copian los ficheros pequeños (<see cref="SmallFileCopy.Direct"/>).
+    /// Si falla, no deja el parcial abierto. Por defecto lee el origen y lo escribe con
+    /// <see cref="OpenPart"/>; un driver que sabe copiar mejor (el de disco: el sistema copia) lo cambia.
+    /// </summary>
+    async ValueTask<ITargetPart> CopyPartAsync(TargetPartRequest request, string sourcePath, Action<string>? abandoned, CancellationToken cancellationToken)
+    {
+        var part = OpenPart(request, abandoned);
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent((int)Math.Clamp(request.Length, 1, 1 << 20));
+        try
+        {
+            using var source = File.OpenHandle(sourcePath, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            long offset = 0;
+            int read;
+            while ((read = await RandomAccess.ReadAsync(source, buffer, offset, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                await part.WriteAsync(buffer.AsMemory(0, read), offset, cancellationToken).ConfigureAwait(false);
+                offset += read;
+            }
+            return part;
+        }
+        catch
+        {
+            await part.AbortAsync().ConfigureAwait(false);
+            throw;
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
     /// <summary>Borra un parcial que quedó de antes. Devuelve si ya no está. Nunca lanza.</summary>
     bool DeletePart(string path);
 
@@ -85,14 +120,6 @@ public interface ITargetPart
     ValueTask CompleteAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// Opcional: todo lo de <see cref="CompleteAsync"/> menos renombrar (volcar, cerrar, verificar y
-    /// poner la fecha). Con varios ficheros pequeños a la vez (<see cref="TargetConfig.SmallFileWriters"/>),
-    /// el engine lo llama sin esperar a los anteriores y luego, en el orden de la cola,
-    /// <see cref="CompleteAsync"/>, que ya solo renombra. Por defecto no hace nada.
-    /// </summary>
-    ValueTask SealAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
-
-    /// <summary>
     /// Cancelado o fallido: descarta el parcial. Devuelve si quedó borrado (si no, el engine lo
     /// borra cuando el dispositivo vuelva). Nunca lanza.
     /// </summary>
@@ -126,7 +153,6 @@ public sealed record TargetDriverCapabilities
         SetsDate = true,
         Unbuffered = true,
         FileSystem = true,
-        ManyOpenFiles = true,
     };
 
     /// <summary>
@@ -163,9 +189,4 @@ public sealed record TargetDriverCapabilities
     /// </summary>
     public bool FileSystem { get; init; }
 
-    /// <summary>
-    /// Admite varios ficheros abiertos a la vez (para <see cref="TargetConfig.SmallFileWriters"/> &gt; 1).
-    /// Un driver como MTP, no.
-    /// </summary>
-    public bool ManyOpenFiles { get; init; }
 }

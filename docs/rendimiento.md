@@ -113,32 +113,24 @@ Medido aparte (10 000 ficheros pequeños con `.xpart`, `fsync` y renombrado):
 `HistoryTests.The_history_does_not_slow_down_copying_many_small_files` lo vigila: con el código
 anterior, 4,7 s con historial frente a 0,6 s sin él.
 
-## Ficheros pequeños: varios a la vez sin perder la seguridad
+## Ficheros pequeños: como la suite
 
-**Problema** (prueba real en Windows): 10 900 ficheros pequeños tardaban 19:03 con la app y 7:29 con
-la suite. Unos 105 ms por fichero, casi todo esperando al disco: cada fichero se asegura en el disco
-antes de renombrarse, y el destino los escribía de uno en uno, así que las esperas se sumaban.
+**Problema** (prueba real en Windows, disco mecánico): 10 900 ficheros pequeños tardaban 19:03 con
+la app y 7:29 con la suite. El primer intento («varios a la vez», `SmallFileWriters`, 4 por destino)
+lo empeoró: más de 21 min. En un disco mecánico, escribir varios a la vez hace saltar el cabezal.
 
-**Qué se cambió** (se mantiene `.xpart`, volcado al disco y renombrado de cada fichero)
-- `TargetConfig.SmallFileWriters`: varios pequeños a la vez por destino. Lo que se solapa es la
-  escritura y la espera de asegurar (`ITargetPart.SealAsync`); el renombrado va en el orden de la
-  cola (cada fichero espera al anterior). Por defecto 1; la app pone 4 en discos compartidos que
-  no son FAT/exFAT. Los aislados, siempre 1.
-- Los pequeños (`SmallFileLimit`, 1 MB) se escriben con caché aunque el destino vaya sin ella: sin
-  abrir alineado, rellenar a 4 KB y reabrir para recortar.
-- Menos operaciones por fichero: las carpetas creadas se recuerdan; el tamaño y la fecha se toman y
-  se ponen con el fichero aún abierto.
+**Qué se hizo:** lo mismo que la suite (`docs/estudio-copier.html`). Los ficheros de hasta
+`SmallFileLimit` (1 MB) no pasan por el lector: cada destino copia él mismo los suyos, enteros, de
+uno en uno y en orden (`SmallFileCopy.Direct`, por defecto). El driver de disco deja copiar al
+sistema (`File.Copy`, en Windows `CopyFileEx`) al `.xpart`, comprueba el tamaño y renombra. Sin
+trozos, sin RAM del engine, sin turnos y sin asegurar cada fichero en el disco. Con
+`SmallFileCopy.Shared` se vuelve al camino anterior. Se quitó `SmallFileWriters`.
 
-**Medido en la Mac** (TUI `--bench --small 10900`, SSD interno, un destino):
+Además, la lista de trabajo ya no enseña «Copiando 0 %» en lo leído por adelantado que espera su
+turno: «Copiando» es solo lo que se escribe de verdad.
 
-| Caso | Antes | Después |
-|---|---|---|
-| Con caché | 4,5 s | 4,2 s (1 a la vez) · 4,0 s (`--writers 4`) |
-| Sin caché (`--unbuffered`) | 5,1 s | 4,2 s (1 a la vez) · 4,1 s (`--writers 4`) |
-
-El SSD de la Mac asegura cada fichero casi gratis (`fsync`), así que aquí la ganancia es pequeña.
-La que importa, la de discos lentos al asegurar, se mide en Windows con la misma prueba:
-`xpress-copy-tui <origen> <destino> --bench --small 10900 [--unbuffered] [--writers 4]`.
+**Medido:** ver la tabla de abajo (Mac). La prueba que cuenta es la de Windows con disco mecánico,
+en la app.
 
 ## Cientos de miles en cola: elegir el siguiente fichero sin recorrerla
 

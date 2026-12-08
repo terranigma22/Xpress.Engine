@@ -23,7 +23,8 @@ public sealed partial class CopyEngine
                 if (t.Target != target || t.IsTerminal || t.IsCancelled) continue;
                 live.Add(t.DestinationPath);
                 var relative = RelativeOf(t);
-                var running = t.State == TransferState.Running;
+                // «Copiando» solo lo que escribe de verdad: lo ya leído que espera su turno sigue en cola.
+                var running = t.State == TransferState.Running && t.Writing;
                 rows.Add((order.Of(relative, t.Id), long.MaxValue, new WorkItem(t.Id, relative, t.File.Length,
                     running ? WorkState.Copying : WorkState.Queued, running ? t.BytesWritten : 0, t.First)));
             }

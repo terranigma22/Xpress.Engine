@@ -97,6 +97,19 @@ public sealed class Target
     /// </summary>
     public IReadOnlyDictionary<string, string> Labels { get; set; } = new Dictionary<string, string>();
 
+    /// <summary>
+    /// Alias opcional del destino (Pepe, Ana…) que el cliente enseña en lugar del nombre del dispositivo.
+    /// Null o vacío: sin alias. Se puede cambiar en marcha, va en la foto y en el diario, y no cuenta
+    /// para reconocer el dispositivo.
+    /// </summary>
+    public string? Alias
+    {
+        get => _alias;
+        set => _alias = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
+    private volatile string? _alias;
+
     /// <summary>Id único de la sesión de este destino. Es el que se escribe en la marca del dispositivo.</summary>
     public Guid SessionId { get; }
 

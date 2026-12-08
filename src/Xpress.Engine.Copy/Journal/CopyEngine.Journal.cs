@@ -20,7 +20,7 @@ public sealed partial class CopyEngine
                 var noRoom = target.Work.NoRoom.All.Select(e => new JournalFile(e.File.FullPath, e.File.Length, e.File.LastWriteUtc, e.Relative)).ToList();
                 if (open.Count + failed.Count + noRoom.Count == 0) continue;
                 targets.Add(new JournalTarget(target.SessionId, target.Root, target.Identity.Values, JournalConfig.Of(target.Config),
-                    target.Marker.Failed, [.. target.Work.Deliveries.All], open, failed, target.Labels, noRoom.Count == 0 ? null : noRoom));
+                    target.Marker.Failed, [.. target.Work.Deliveries.All], open, failed, target.Labels, noRoom.Count == 0 ? null : noRoom, target.Alias));
             }
             if (targets.Count == 0) return null;
             var moves = _moves.Open.Select(MoveOf).ToList();
@@ -116,6 +116,7 @@ public sealed partial class CopyEngine
                     target = new Target(this, _state.NextTargetId(), driver, config, identity, entry.SessionId)
                     {
                         Labels = entry.Labels ?? new Dictionary<string, string>(),
+                        Alias = entry.Alias,
                     };
                     target.Marker.Failed = entry.MarkerFailed;
                     target.Marker.OnDisk = found is not null;   // su marca está ahí: se quita al terminar

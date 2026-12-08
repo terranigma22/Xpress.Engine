@@ -148,8 +148,8 @@ public sealed class PerformanceTests
             ProcessRam = 256 * 1024,
             ExtraRam = 64L * 1024 * 1024,
         }, new EngineServices { Io = io });
-        var ta = engine.AddTarget(a.Path);
-        var tb = engine.AddTarget(b.Path);
+        var ta = engine.AddTarget(a.Path, new TargetConfig { SmallFiles = SmallFileCopy.Shared });
+        var tb = engine.AddTarget(b.Path, new TargetConfig { SmallFiles = SmallFileCopy.Shared });
         io.OnRead = path => reads.AddOrUpdate(path, 1, (_, n) => n + 1);
         io.BeforeWrite = async (target, _) => { if (target == tb) await Task.Delay(2); };
 

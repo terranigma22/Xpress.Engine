@@ -112,15 +112,35 @@ public sealed record TargetConfig
     public bool AutoRequeueNoRoom { get; init; } = true;
 
     /// <summary>
-    /// Cuántos ficheros pequeños (hasta <see cref="SmallFileLimit"/>) escribe a la vez este destino. Cada
-    /// uno sigue yendo a su <c>.xpart</c>, se asegura en el disco y se renombra, y los nombres finales
-    /// aparecen en el orden de la cola: lo que se solapa es la espera del disco, no el orden. Por
-    /// defecto 1, uno tras otro. El orden de creación importa en las memorias (FAT, exFAT): ahí lo
-    /// decide el cliente. Solo vale para la lectura compartida: un destino aislado copia siempre de uno
-    /// en uno, y pedirle más da error al añadirlo.
+    /// Cómo copia este destino los ficheros pequeños (hasta <see cref="SmallFileLimit"/>). Por defecto
+    /// <see cref="SmallFileCopy.Direct"/>, como la suite: el destino copia él mismo cada uno, entero y de
+    /// uno en uno, sin pasar por el lector. Con <see cref="SmallFileCopy.Shared"/>, como los grandes.
+    /// Solo cuenta en discos compartidos: los teléfonos y las memorias aisladas leen y escriben siempre por
+    /// su cuenta, a trozos.
     /// </summary>
-    public int SmallFileWriters { get; init; } = 1;
+    public SmallFileCopy SmallFiles { get; init; } = SmallFileCopy.Direct;
 
-    /// <summary>Hasta qué tamaño un fichero es pequeño, para <see cref="SmallFileWriters"/> y para escribirse con caché. Por defecto 1 MB.</summary>
+    /// <summary>Hasta qué tamaño un fichero es pequeño, para <see cref="SmallFiles"/> y para escribirse con caché. Por defecto 1 MB.</summary>
     public long SmallFileLimit { get; init; } = 1.MB();
+}
+
+/// <summary>Cómo copia un destino los ficheros pequeños (<see cref="TargetConfig.SmallFiles"/>).</summary>
+public enum SmallFileCopy
+{
+    /// <summary>
+    /// Como la suite: el destino copia él mismo cada fichero pequeño del origen a su <c>.xpart</c> (el
+    /// sistema copia: en Windows, <c>CopyFileEx</c>), comprueba el tamaño y lo renombra. Uno tras otro,
+    /// en el orden de la cola. No pasa por el lector compartido ni ocupa RAM del engine, así que
+    /// varios destinos leen el mismo origen a la vez. No se asegura cada fichero en el disco antes de
+    /// renombrarlo: es lo que lo hace rápido en discos mecánicos, y un apagón a mitad puede dejar el
+    /// último con su nombre sin estar entero. Solo en destinos compartidos con driver de disco; los
+    /// teléfonos y las memorias aisladas copian siempre por su propio camino.
+    /// </summary>
+    Direct,
+
+    /// <summary>
+    /// Como los grandes: por el lector compartido (una lectura para todos los destinos), y cada fichero
+    /// se asegura en el disco antes de renombrarlo.
+    /// </summary>
+    Shared,
 }

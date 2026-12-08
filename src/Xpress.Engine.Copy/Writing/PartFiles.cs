@@ -32,4 +32,21 @@ internal static class PartFiles
 
     /// <summary>Es un fichero pequeño para su destino (<see cref="TargetConfig.SmallFileLimit"/>).</summary>
     public static bool IsSmall(Transfer t) => t.File.Length <= t.Target.Config.SmallFileLimit;
+
+    /// <summary>
+    /// Se copia entero por su destino, sin pasar por el lector (<see cref="SmallFileCopy.Direct"/>).
+    /// Solo en discos compartidos: los teléfonos y las memorias aisladas leen y escriben siempre por su cuenta.
+    /// </summary>
+    public static bool IsDirect(Transfer t) => t.Target.Config.SmallFiles == SmallFileCopy.Direct
+        && t.Target.Driver.Capabilities.FileSystem && t.Target.Config.Read is not IsolatedRead && IsSmall(t);
+
+    /// <summary>Copia entero <paramref name="source"/> al parcial de <paramref name="t"/> (ver <see cref="Open"/>).</summary>
+    public static ValueTask<ITargetPart> CopyAsync(Transfer t, string source, Action<string>? abandoned, CancellationToken ct)
+    {
+        var target = t.Target;
+        if (!target.RootExists) throw new ReasonIOException(ReasonCode.TargetUnavailable, target.Root);
+        return target.Driver.CopyPartAsync(
+            new TargetPartRequest(RelativePath(t), t.File.Length, t.File.LastWriteUtc, WriteMode.Buffered, target.Config.Verify),
+            source, abandoned, ct);
+    }
 }
