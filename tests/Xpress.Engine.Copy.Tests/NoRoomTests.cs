@@ -305,6 +305,50 @@ public sealed class NoRoomTests
     }
 
     [Fact]
+    public async Task The_snapshot_says_the_free_space_left_when_the_work_ends()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = MakeShow(src, 100_000, 300_000, 200_000);
+        var driver = new SpaceDriver(dst.Path, 2_000_000);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(driver);
+        target.Pause();
+
+        var job = engine.Copy([show], [target]);
+        await WaitUntilAsync(() => target.WorkCount == 3, "se encola todo");
+        var waiting = engine.GetSnapshot().Targets.Single();
+        // Mientras espera: falta todo, y al terminar quedará el libre de ahora menos eso.
+        Assert.Equal(600_000, waiting.BytesRemaining);
+        Assert.NotNull(waiting.FreeBytes);
+        Assert.Equal(waiting.FreeBytes - 600_000, waiting.FreeAfter);
+
+        target.Resume();
+        await job.Completion.WaitAsync(Timeout, Ct);
+        var done = engine.GetSnapshot().Targets.Single();
+        // Al terminar es el libre real (lo escrito ya salió de él): los dos cuadran con lo que hay en el disco.
+        Assert.Equal(0, done.BytesRemaining);
+        Assert.Equal(done.FreeBytes, done.FreeAfter);
+        Assert.InRange(done.FreeAfter!.Value, driver.FreeSpace()!.Value - 4_096, driver.FreeSpace()!.Value + 4_096);
+        Assert.InRange(done.FreeAfter.Value, waiting.FreeAfter!.Value - 4_096, waiting.FreeAfter.Value + 4_096);
+    }
+
+    [Fact]
+    public async Task Without_known_free_space_there_is_no_free_after()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var show = MakeShow(src, 100_000);
+        await using var engine = CopyEngine.Create();
+        var target = engine.AddTarget(new SpaceDriver(dst.Path, 1) { Unknown = true });
+        await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct);
+
+        var snap = engine.GetSnapshot().Targets.Single();
+        Assert.Null(snap.FreeBytes);
+        Assert.Null(snap.FreeAfter);
+    }
+
+    [Fact]
     public async Task The_list_survives_the_journal()
     {
         using var src = new TempDir("src");

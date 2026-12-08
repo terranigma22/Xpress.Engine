@@ -19,6 +19,9 @@ internal sealed class TargetSpeed(IClock clock)
     /// <summary>Lo escribe un escritor: suma bytes escritos en el dispositivo.</summary>
     public void AddWritten(long bytes) => Interlocked.Add(ref _written, bytes);
 
+    /// <summary>Todo lo escrito en el dispositivo en la sesión. Solo crece.</summary>
+    public long Written => Interlocked.Read(ref _written);
+
     /// <summary>Tiempo trabajando en la sesión (sin pausas ni ratos ociosos). Nunca se reinicia.</summary>
     public TimeSpan WorkingTime => _workingTime;
 

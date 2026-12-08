@@ -78,6 +78,8 @@ public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, Device
         FilesFailed = t.FilesFailed,
         FilesNoRoom = t.FilesNoRoom,
         BytesNoRoom = t.BytesNoRoom,
+        BytesRemaining = t.BytesRemaining,
+        FreeAfter = t.FreeAfter,
         FilesSkipped = t.FilesSkipped,
         FilesRecopied = t.FilesRecopied,
         Unbuffered = engine.FindTarget(t.Id)?.WriteMode == WriteMode.Unbuffered,

@@ -25,6 +25,10 @@ public sealed class TargetView
     /// <summary>La lista «No caben»: no cuenta en Files*/Bytes*.</summary>
     public int FilesNoRoom { get; init; }
     public long BytesNoRoom { get; init; }
+    /// <summary>Lo que aún falta por escribir en el dispositivo.</summary>
+    public long BytesRemaining { get; init; }
+    /// <summary>El libre que le quedará al terminar su trabajo; null si el dispositivo no dice su libre.</summary>
+    public long? FreeAfter { get; init; }
     public int FilesSkipped { get; init; }
     public int FilesRecopied { get; init; }
     public bool Unbuffered { get; init; }

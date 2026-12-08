@@ -26,6 +26,27 @@ internal sealed class TargetWork
     /// <summary>Llegó otro aviso de sitio nuevo mientras se comprobaba: se mira otra vez al acabar. Bajo Sync.</summary>
     internal bool NoRoomRecheck { get; set; }
 
+    /// <summary>
+    /// El último espacio libre que dijo el dispositivo (null si no se sabe) y lo escrito en él
+    /// (<see cref="TargetSpeed.Written"/>) en ese momento. Con eso se sabe el libre de ahora sin
+    /// preguntarle a cada momento: lo de la muestra menos lo escrito desde entonces. Bajo Sync.
+    /// </summary>
+    internal long? FreeSample { get; set; }
+    internal long FreeSampleWritten { get; set; }
+
+    /// <summary>Apunta lo que dijo el dispositivo de su espacio libre y lo escrito en ese momento. Bajo Sync.</summary>
+    internal void NoteFree(long? free, long written)
+    {
+        FreeSample = free;
+        FreeSampleWritten = written;
+    }
+
+    /// <summary>El libre de ahora: el de la última muestra menos lo escrito desde entonces. Null si no se sabe. Bajo Sync.</summary>
+    internal long? FreeNow(long written) => FreeSample is long free ? Math.Max(0, free - (written - FreeSampleWritten)) : null;
+
+    /// <summary>Hay una pregunta del espacio libre en marcha. Bajo Sync.</summary>
+    internal bool FreeSampling { get; set; }
+
     /// <summary>Parciales (.xpart) que no se pudieron borrar porque el dispositivo no estaba. Bajo Sync.</summary>
     internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);
 

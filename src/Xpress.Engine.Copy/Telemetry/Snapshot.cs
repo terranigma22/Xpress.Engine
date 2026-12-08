@@ -147,8 +147,15 @@ public sealed record TargetSnapshot(
     long RamLimit = 0,
     IndexInfo? Index = null,
     int FilesNoRoom = 0,
-    long BytesNoRoom = 0)
+    long BytesNoRoom = 0,
+    long BytesRemaining = 0,
+    long? FreeBytes = null,
+    long? FreeAfter = null)
 {
+    // BytesRemaining: lo que aún falta por escribir en el dispositivo (lo pendiente y las recopias, menos
+    // lo ya escrito de lo que está en curso). FreeBytes: su espacio libre ahora (la última vez que se le
+    // preguntó menos lo escrito desde entonces); null si no lo dice. FreeAfter: el libre que le quedará al
+    // terminar su trabajo (FreeBytes − BytesRemaining); null si no se sabe el libre.
     // FilesNoRoom/BytesNoRoom: la lista «No caben» (Target.GetNoRoom). No cuentan en Files*/Bytes*:
     // no están ni van a estar en el dispositivo hasta que se re-encolen.
     // RamInUse/RamLimit: lo leído que espera en RAM a escribirse en este destino, y su tope.

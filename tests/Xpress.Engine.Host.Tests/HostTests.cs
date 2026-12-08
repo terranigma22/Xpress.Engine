@@ -274,6 +274,9 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
         var mine = snapshot.GetProperty("targets").EnumerateArray().Single(t => t.GetProperty("id").GetInt32() == target.Id);
         Assert.Equal(2, mine.GetProperty("filesNoRoom").GetInt32());
         Assert.Equal(700_000, mine.GetProperty("bytesNoRoom").GetInt64());
+        // Sin trabajo pendiente, el libre al terminar es el de ahora: la capacidad menos lo copiado.
+        Assert.Equal(0, mine.GetProperty("bytesRemaining").GetInt64());
+        Assert.InRange(mine.GetProperty("freeAfter").GetInt64(), 450_000 - 100_000 - 4_096, 450_000 - 100_000);
 
         // Quitar uno (C) y re-encolar el resto (B) con sitio: B se copia.
         var c = noRoom.Single(w => w.GetProperty("path").GetString()!.EndsWith("3 c.bin", StringComparison.Ordinal)).GetProperty("id").GetInt64();
