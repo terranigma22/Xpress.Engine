@@ -95,6 +95,15 @@ export const deliveredTip = (t: TargetView) => table('En el dispositivo', [
   ['Cancelados', t.filesCancelled],
 ]);
 
+/**
+ * El libre que se enseña: mientras le queda trabajo, el que tendrá al terminar (lo que importa para
+ * saber cuánto margen queda); sin trabajo, el real.
+ */
+export function shownFree(t: TargetView): { bytes: number; after: boolean } | null {
+  if (t.bytesRemaining > 0 && t.freeAfter != null) return { bytes: Math.max(0, t.freeAfter), after: true };
+  return t.device ? { bytes: t.device.freeBytes, after: false } : null;
+}
+
 /** Espacio del dispositivo. */
 export const spaceTip = (d: { freeBytes: number; totalBytes: number }) => table('Espacio', [
   ['Ocupado', formatBytes(d.totalBytes - d.freeBytes)],
@@ -169,6 +178,7 @@ export function deviceTip(t: TargetView): string {
       ['Conexión', t.device?.bus],
       ['Formato', t.device?.format],
       ['Libre', t.device && t.device.totalBytes > 0 && `${formatBytes(t.device.freeBytes)} de ${formatBytes(t.device.totalBytes)}`],
+      ['Libre al terminar', shownFree(t)?.after && formatBytes(shownFree(t)!.bytes)],
       ['Lectura', t.mode === 'shared' ? 'Compartida' : 'Aislada'],
       ['Escritura', t.unbuffered ? 'Sin búfer' : 'Con búfer'],
       ['Prioridad', t.priority],
@@ -242,7 +252,7 @@ export function sortTargets(list: TargetView[], sort: DeviceSort, manual: readon
     manual: byArrival,
     name: (a: TargetView, b: TargetView) => name.compare(deviceName(a), deviceName(b)),
     kind: (a: TargetView, b: TargetView) => kindRank(a) - kindRank(b),
-    free: (a: TargetView, b: TargetView) => (a.device?.freeBytes ?? 0) - (b.device?.freeBytes ?? 0),
+    free: (a: TargetView, b: TargetView) => (shownFree(a)?.bytes ?? 0) - (shownFree(b)?.bytes ?? 0),
     capacity: (a: TargetView, b: TargetView) => (a.device?.totalBytes ?? 0) - (b.device?.totalBytes ?? 0),
     // De más a menos prioridad: lo natural es ver arriba lo que va primero.
     priority: (a: TargetView, b: TargetView) => b.priority - a.priority,

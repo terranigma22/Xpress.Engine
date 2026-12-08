@@ -25,6 +25,9 @@ internal sealed class EngineTimings
     /// <summary>Sin progreso durante este tiempo, se sondea el destino por si se desconectó.</summary>
     public TimeSpan StallProbeAfter { get; set; } = TimeSpan.FromSeconds(8);
 
+    /// <summary>Cada cuánto se pregunta el espacio libre a los destinos conectados (para el libre al terminar).</summary>
+    public TimeSpan FreeSpaceInterval { get; set; } = TimeSpan.FromSeconds(3);
+
     /// <summary>Espera mínima entre dos escrituras del diario.</summary>
     public TimeSpan JournalDelay { get; set; } = TimeSpan.FromSeconds(1);
 

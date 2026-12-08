@@ -30,6 +30,7 @@ public sealed partial class CopyEngine
                 var progressTotal = deliveries.TotalBytes + t.Work.CancelledRecentBytes;
                 var progressDone = Math.Clamp(done - t.Work.RepeatBytesOpen + repeatWritten, 0, progressTotal);
                 var remaining = RemainingBytes(t);
+                var freeNow = t.Work.FreeNow(t.Speed.Written);
                 // La ETA sale de la media, no de la instantánea: así no salta con la caché del sistema.
                 TimeSpan? eta = t.Speed.Average > 1 && remaining > 0 ? TimeSpan.FromSeconds(remaining / t.Speed.Average) : null;
                 return new TargetSnapshot(t.Id, t.Root, t.IsIsolated, t.IsPaused, t.IsConnected, t.Priority,
@@ -41,7 +42,10 @@ public sealed partial class CopyEngine
                     RamInUse: t.IsolatedBudget?.InUse ?? t.Work.SharedQueued,
                     RamLimit: t.IsolatedBudget?.Capacity ?? Memory.SharedRamWithExtraOf(t),
                     FilesNoRoom: t.Work.NoRoom.Count,
-                    BytesNoRoom: t.Work.NoRoom.Bytes);
+                    BytesNoRoom: t.Work.NoRoom.Bytes,
+                    BytesRemaining: remaining,
+                    FreeBytes: freeNow,
+                    FreeAfter: freeNow - remaining);
             }).ToList();
             // Lo que le queda a cada lector: cada fichero de origen una vez, aunque vaya a varios destinos.
             static ReaderSnapshot WithPending(ReaderStats stats, TransferQueue pending) => stats.Snapshot(pending.Bytes, pending.Files);

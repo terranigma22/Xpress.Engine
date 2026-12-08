@@ -22,6 +22,8 @@ internal sealed class TelemetryService(
     // Última devolución de RAM mientras había trabajo (cada MaintenanceInterval como máximo).
     private DateTime _lastMaintenanceUtc = clock.UtcNow;
     private DateTime _idleSince = clock.UtcNow;
+    // Última vez que se preguntó el espacio libre a los destinos (cada FreeSpaceInterval como máximo).
+    private DateTime _lastFreeUtc = DateTime.MinValue;
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -58,6 +60,46 @@ internal sealed class TelemetryService(
 
         lock (host.Sync)
             foreach (var target in host.RegisteredTargets) UpdateTarget(target);
+
+        if (clock.UtcNow - _lastFreeUtc >= timings.FreeSpaceInterval)
+        {
+            _lastFreeUtc = clock.UtcNow;
+            SampleFreeSpace();
+        }
+    }
+
+    /// <summary>
+    /// Pregunta de fondo el espacio libre de los destinos conectados, para el libre de ahora y al
+    /// terminar de la foto. Fuera del candado y sin frenar el pulso: el driver puede ser lento (red).
+    /// </summary>
+    private void SampleFreeSpace()
+    {
+        List<Target> targets;
+        lock (host.Sync)
+        {
+            targets = [.. host.RegisteredTargets.Where(t => t.IsConnected && !t.Work.FreeSampling)];
+            foreach (var t in targets) t.Work.FreeSampling = true;
+        }
+        if (targets.Count == 0) return;
+        background.Track(Task.Run(() =>
+        {
+            foreach (var target in targets)
+            {
+                try
+                {
+                    // Lo escrito antes de preguntar: lo que se escriba mientras tanto ya no cuenta dos veces.
+                    var written = target.Speed.Written;
+                    long? free;
+                    try { free = target.Driver.FreeSpace(); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { free = null; }
+                    lock (host.Sync) target.Work.NoteFree(free, written);
+                }
+                finally
+                {
+                    lock (host.Sync) target.Work.FreeSampling = false;
+                }
+            }
+        }));
     }
 
     private void MaintainMemory()

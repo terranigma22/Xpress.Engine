@@ -172,6 +172,10 @@ export interface TargetView {
   /** La lista «No caben»: no cuenta en los ficheros ni en los bytes del dispositivo. */
   filesNoRoom: number;
   bytesNoRoom: number;
+  /** Lo que aún falta por escribir en el dispositivo. */
+  bytesRemaining: number;
+  /** El libre que le quedará al terminar su trabajo; null si el dispositivo no dice su libre. */
+  freeAfter?: number | null;
   filesSkipped: number;
   filesRecopied: number;
   /** Escribe sin la caché del sistema (discos internos y red, como el Copier). */

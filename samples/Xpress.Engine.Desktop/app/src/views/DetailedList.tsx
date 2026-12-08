@@ -4,7 +4,7 @@ import { NowFile, RamRing } from '../FileRing';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
 import { revealTip } from '../platform';
-import { deliveredTip, ramTip, spaceTip, deviceDescription, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownBytes, shownFiles, stateColor, type ViewProps } from '../model';
+import { deliveredTip, ramTip, shownFree, spaceTip, deviceDescription, deviceIcon, deviceName, itemClass, itemProps, nowText, deviceTip, shownBytes, shownFiles, stateColor, type ViewProps } from '../model';
 
 /** Dos líneas por dispositivo, como el Copier y el Converter. */
 export function DetailedList(p: ViewProps) {
@@ -16,6 +16,7 @@ export function DetailedList(p: ViewProps) {
         const worked = t.bytesTotal > 0 || t.filesTotal > 0;   // sin trabajo aún: nada de ceros
         const bytes = shownBytes(t);
         const files = shownFiles(t);
+        const free = shownFree(t);
         return (
           <div key={t.id} role="option" className={itemClass(t, p, 'drow')} {...itemProps(t, p)}>
             <button className="dicon" style={{ color }} data-tip={revealTip} aria-label={revealTip}
@@ -25,7 +26,8 @@ export function DetailedList(p: ViewProps) {
             <div className="dmain">
               <div className="l1">
                 <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
-                {worked && t.device && <span className="mute">{[t.device.bus, t.device.format].filter(Boolean).join(' · ')} · {formatBytes(t.device.freeBytes)} libres</span>}
+                {worked && t.device && free && <span className="mute" data-tip={free.after ? `Lo que quedará libre al terminar lo que tiene en cola\nAhora: ${formatBytes(t.device.freeBytes)} libres` : undefined}>
+                  {[t.device.bus, t.device.format].filter(Boolean).join(' · ')} · {formatBytes(free.bytes)} {free.after ? 'libres al terminar' : 'libres'}</span>}
                 <PriorityTag t={t} />
                 <StructureTag t={t} p={p} />
               </div>

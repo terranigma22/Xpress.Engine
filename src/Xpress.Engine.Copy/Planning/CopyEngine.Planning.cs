@@ -133,6 +133,7 @@ public sealed partial class CopyEngine
                 }
                 var look = looks[target];
                 var free = look.Free;
+                if (free is not null) target.Work.NoteFree(free, look.Written);   // la foto lo usa ya
                 // Lo que aún falta por escribir en ese destino (lo ya escrito ya no está en el libre).
                 var reserved = RemainingBytes(target);
                 // Cortar en orden: desde el primero que no cabe, ese y lo que lo sigue va a «No caben».
@@ -211,6 +212,7 @@ public sealed partial class CopyEngine
         var relatives = files.Select(file => fixedRelative.TryGetValue(file, out var cloned) ? cloned
             : StructureResolver.Relative(file, structure, options.OnlyFiles)).ToList();
         var driver = target.Driver;
+        var written = target.Speed.Written;
         long? free;
         try { free = driver.FreeSpace(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -239,14 +241,14 @@ public sealed partial class CopyEngine
         }
         var looked = new bool[files.Count];
         if (known) foreach (var i in asked) looked[i] = true;
-        return new DeviceLook(relatives, free, known ? stats : null, looked);
+        return new DeviceLook(relatives, free, known ? stats : null, looked, written);
     }
 
     /// <summary>
     /// Lo que se sabe de un destino al planificar (ver <see cref="LookAt"/>). <see cref="Stats"/> es null
     /// si no se pudo mirar; <see cref="Looked"/> dice qué ficheros se miraron.
     /// </summary>
-    private sealed record DeviceLook(List<string> Relatives, long? Free, TargetFileStat?[]? Stats, bool[] Looked)
+    private sealed record DeviceLook(List<string> Relatives, long? Free, TargetFileStat?[]? Stats, bool[] Looked, long Written)
     {
         /// <summary>¿Sigue en el dispositivo? Si no se miró, se da por que sí (no se olvida nada).</summary>
         public bool Present(int i) => !Looked[i] || Stats![i] is not null;
