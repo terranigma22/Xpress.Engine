@@ -16,19 +16,19 @@ public sealed record AgentDeviceState(bool Exists, bool Responds, long? Free);
 /// El lado del agente al copiar desde otro equipo: escribe en los discos de este equipo con el
 /// driver de carpetas de siempre (<see cref="FileSystemTargetDriver"/>), así que vale todo lo de
 /// un disco local: <c>.xpart</c>, verificar, renombrar al final y la marca de sesión. Solo en
-/// discos que este equipo enseña, y nunca fuera de su raíz.
+/// discos que este equipo enseña (un disco oculto aquí no existe para los demás), y nunca fuera de su raíz.
 /// </summary>
 public sealed class AgentFiles(DeviceCatalog devices)
 {
     private static readonly TimeSpan IdlePart = TimeSpan.FromMinutes(10);
     private readonly ConcurrentDictionary<Guid, OpenPart> _parts = new();
 
-    /// <summary>El driver del disco de este equipo con ese id, o null si no lo enseña.</summary>
+    /// <summary>El driver del disco de este equipo con ese id, o null si no lo enseña (oculto aquí, o no está).</summary>
     public FileSystemTargetDriver? Driver(string? deviceId)
     {
         if (string.IsNullOrEmpty(deviceId) || deviceId.StartsWith("agent:", StringComparison.Ordinal)) return null;
         var device = devices.Cached().FirstOrDefault(d => d.Id == deviceId);
-        return device is null || !DevicePaths.IsFolder(device.Root) ? null : new FileSystemTargetDriver(device.Root);
+        return device is null || !device.Visible || !DevicePaths.IsFolder(device.Root) ? null : new FileSystemTargetDriver(device.Root);
     }
 
     /// <summary>¿Es una ruta relativa que no sale de la raíz?</summary>

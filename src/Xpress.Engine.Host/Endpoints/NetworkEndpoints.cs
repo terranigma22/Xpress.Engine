@@ -91,9 +91,9 @@ public static class NetworkEndpoints
         app.MapGet("/agent/devices", (HttpContext context) =>
         {
             if (network.Authenticate(context) is null) return Results.Unauthorized();
-            // Los de este equipo, nunca los que ve de otros (no se encadenan).
+            // Los de este equipo que se enseñan: nunca los ocultos aquí, ni los que ve de otros (no se encadenan).
             return Results.Ok(devices.Cached()
-                .Where(d => !d.Id.StartsWith("agent:", StringComparison.Ordinal))
+                .Where(d => d.Visible && !d.Id.StartsWith("agent:", StringComparison.Ordinal))
                 .Select(d => new RemoteDevice(d.Id, d.Name, d.Kind, d.TotalBytes, d.FreeBytes, d.Format, d.Model)));
         });
 

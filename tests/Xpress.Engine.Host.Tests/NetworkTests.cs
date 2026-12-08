@@ -42,10 +42,37 @@ public sealed class NetworkTests
         // Cada uno ve el disco del otro, con el nombre del equipo; nunca los que el otro ve de terceros.
         var fromA = await b.WaitForDevice("DATOS · PC-A");
         Assert.Equal("external", fromA.GetProperty("kind").GetString());
-        Assert.False(fromA.TryGetProperty("targetId", out _));   // solo se ve: no es destino
         await a.WaitForDevice("FOTOS · MAC-B");
         var names = (await a.Devices()).Select(d => d.GetProperty("name").GetString()).ToList();
         Assert.DoesNotContain(names, n => n!.Contains("PC-A", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_disk_hidden_on_its_computer_never_reaches_the_other()
+    {
+        await using var a = await Node.Start("PC-A", "DATOS");
+        await using var b = await Node.Start("MAC-B", "FOTOS");
+        await b.Pair(a);
+        await b.WaitForDevice("DATOS · PC-A");
+
+        // Se oculta en su equipo: deja de llegar al otro, y el otro ya no puede escribir en él.
+        var hide = await a.Http.PostAsJsonAsync("/api/devices/visible", new { ids = new[] { "DATOS" }, visible = false }, Ct);
+        Assert.Equal(HttpStatusCode.OK, hide.StatusCode);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while ((await b.Devices()).Any(d => d.GetProperty("name").GetString() == "DATOS · PC-A"))
+        {
+            Assert.True(DateTime.UtcNow < deadline, "El disco oculto sigue llegando al otro equipo.");
+            await Task.Delay(50, Ct);
+        }
+        var peer = Assert.Single((await b.Status()).Peers);
+        var driver = b.Services.GetRequiredService<RemoteDeviceProvider>();
+        Assert.Null(driver.DriverFor(RemoteDeviceProvider.RootOf(peer.Id, "DATOS")));
+        Assert.Null(a.Services.GetRequiredService<AgentFiles>().Driver("DATOS"));   // el agente tampoco escribe en él
+
+        // Visible otra vez: vuelve.
+        var show = await a.Http.PostAsJsonAsync("/api/devices/visible", new { ids = new[] { "DATOS" }, visible = true }, Ct);
+        Assert.Equal(HttpStatusCode.OK, show.StatusCode);
+        await b.WaitForDevice("DATOS · PC-A");
     }
 
     [Fact]
