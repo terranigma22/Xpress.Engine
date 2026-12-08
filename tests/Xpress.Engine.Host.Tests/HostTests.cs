@@ -171,7 +171,7 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
         }, TestContext.Current.CancellationToken)));
         await feed.FlushAsync();
         var file = feed.FileOf(DateOnly.FromDateTime(DateTime.Now))!;
-        string[] Lines() { using var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)); return r.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries); }
+        string[] Lines() { using var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)); return r.ReadToEnd().Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries); }   // \r\n en Windows
 
         var lines = Lines();
         Assert.Equal(4000, lines.Length);
@@ -200,19 +200,38 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
         }
         var target = engine.AddTarget(root);
 
-        var outcomes = await Task.WhenAll(
-            deletes.DeleteAsync(target, ["uno"]),
-            deletes.DeleteAsync(target, ["dos"]),
-            deletes.DeleteAsync(target, ["tres"]));
-
-        Assert.All(outcomes, o => Assert.Null(o.Error));
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
-        while (Directory.EnumerateDirectories(root).Any() || deletes.StatusOf(target.Id) is not null)
+        // En Windows la carpeta temporal está dentro de la del usuario, que es «Este equipo», y ahí
+        // borrar está desactivado por defecto. Lo que se prueba es la cola: se permite y se deja igual.
+        var catalog = host.Services.GetRequiredService<Services.DeviceCatalog>();
+        var settings = host.Services.GetRequiredService<Services.Settings>();
+        var device = catalog.DeviceOf(root);
+        if (device is { CanDelete: false }) SetCanDelete(true);
+        try
         {
-            Assert.True(DateTime.UtcNow < deadline, "Los borrados en cola no terminaron.");
-            await Task.Delay(50, Ct);
+            var outcomes = await Task.WhenAll(
+                deletes.DeleteAsync(target, ["uno"]),
+                deletes.DeleteAsync(target, ["dos"]),
+                deletes.DeleteAsync(target, ["tres"]));
+
+            Assert.All(outcomes, o => Assert.Null(o.Error));
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+            while (Directory.EnumerateDirectories(root).Any() || deletes.StatusOf(target.Id) is not null)
+            {
+                Assert.True(DateTime.UtcNow < deadline, "Los borrados en cola no terminaron.");
+                await Task.Delay(50, Ct);
+            }
+            Assert.Empty(Directory.EnumerateFileSystemEntries(root));
         }
-        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+        finally
+        {
+            if (device is { CanDelete: false }) SetCanDelete(false);
+        }
+
+        void SetCanDelete(bool allowed)
+        {
+            settings.SetCanDelete([(device!.Id, device.IsSystem)], allowed);
+            catalog.Invalidate();
+        }
     }
 
     [Fact]
