@@ -147,9 +147,16 @@ Perfil del cliente para un teléfono, como el Copier: `Read.Isolated(2 MB)`, `Bu
 ### Omitir idénticos
 
 `SkipIdentical` compara tamaño y fecha (±100 s). En un teléfono que no guarda la fecha, nunca habría
-dos ficheros iguales. El driver declara si guarda la fecha; si no, el cliente elige la regla para ese
-destino (por ejemplo, solo tamaño y nombre), igual que el Copier hace hoy con los celulares. El engine
-no la cambia por su cuenta.
+dos ficheros iguales.
+
+Hoy el Copier, en los celulares, solo mira que exista un fichero con ese nombre
+(`FileScanHelper.GetCellFilesToCopy`, un `FileExists` por fichero). Con el engine eso no basta: un
+fichero a medias que dejó otro programa con el nombre final se daría por copiado.
+
+Propuesta: el driver declara si guarda la fecha. Si no la guarda, el perfil «teléfono» del cliente
+usa **nombre y tamaño**. Es igual de rápido (sale del mismo listado de la carpeta, en lote, no un
+`FileExists` por fichero) y más seguro que solo el nombre. El engine no cambia la regla por su
+cuenta: la elige el cliente para ese destino.
 
 ### Escala
 
@@ -240,10 +247,11 @@ mente. Conviene empezar por el teléfono, que es el caso que ya existe en el Cop
 
 ## Preguntas abiertas
 
-1. ¿Qué velocidades da hoy el Copier por teléfono? Son la referencia del `--bench`.
-2. ¿El Copier compara fechas en los celulares, o solo tamaño y nombre?
+1. Respondida: el Copier copia bien de velocidad a los celulares, sin cifras anotadas. La referencia
+   del `--bench` se mide con el Copier y el mismo teléfono y set de ficheros antes de M2.
+2. Respondida: el Copier solo comprueba que exista el nombre. Propuesta: nombre y tamaño (sección 4).
 3. ¿La interop va en un paquete propio (`Xpress.Engine.Mtp`) o en `Xpress.Engine.Copy.Windows`?
 4. ¿Interesa M4 (reanudar desde un punto y leer del teléfono) o basta con copiar hacia él?
 5. ¿macOS y Linux con teléfonos son necesarios, o Windows basta para el uso real?
-6. ¿Algún dispositivo real del Copier no deja renombrar? Si existe, ¿se rechaza o se acepta copiar con
-   el nombre final para ese dispositivo, sabiendo que rompe un invariante?
+6. Respondida en parte: el teléfono que usas deja renombrar. Se confirma con la matriz de teléfonos en
+   M2. Si apareciera alguno que no deja, se rechaza con un error claro (sección 2).
