@@ -137,7 +137,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <p class="muted">El engine se maneja con estas cinco piezas.</p>
 <div class="grid">
 <div class="card"><span class="pill acc">Lector</span><p>No se registra ni es un dispositivo: es trabajo en curso. El engine crea un lector <b>temporal</b> por cada volumen de origen (<code>D:\</code>, <code>\\servidor\carpeta</code> o el punto de montaje) en cuanto le llega algo de ahí, y lo quita al quedarse sin trabajo. Todo lo que se tire desde D en modo compartido va a la cola del lector de D: nunca hay dos lecturas a la vez del mismo volumen. El trozo lo fija <code>EngineOptions.SharedChunk</code>.</p></div>
-<div class="card"><span class="pill acc">Target</span><p>Un destino. Se registra con un <code>TargetConfig</code> que dice cómo leer (compartido, o aislado con su propio trozo), cómo escribir, la verificación y el driver.</p></div>
+<div class="card"><span class="pill acc">Target</span><p>Un destino. Se registra con un <code>TargetConfig</code> que dice cómo leer (compartido, o aislado con su propio trozo), cómo escribir y la verificación. Un dispositivo que no es una carpeta se registra con su propio driver (<code>ITargetDriver</code>).</p></div>
 <div class="card"><span class="pill acc">CopyJob</span><p>"Estos ficheros, a estos destinos, con estas opciones" (estructura, omitir idénticos).</p></div>
 <div class="card"><span class="pill acc">Transfer</span><p>Un fichero hacia un destino. Tiene id estable, estado, bytes y reintentos.</p></div>
 <div class="card"><span class="pill acc">Events</span><p><code>FileStarted</code>, <code>FileCompleted</code>, <code>FileFailed</code>, <code>JobFinished</code>… y snapshots con la velocidad <b>media</b> real de cada destino (sin contar pausas) y su ETA.</p></div>
@@ -155,7 +155,7 @@ footer{margin-top:72px;color:var(--muted);font-size:13px}
 <div class="layer"><b>Writers</b><span>uno por destino; escribe en .part y renombra al terminar</span></div>
 <div class="layer"><b>Control</b><span>PauseGate, cancelación por nivel, reintentos y watchdog</span></div>
 <div class="layer"><b>Journal · Telemetry</b><span>reanudar tras un corte; velocidad media real y ETA</span></div>
-<div class="layer client"><b>Enchufables</b><span>hoy: ICopyEngine, IClock, IVolumeResolver, IDeviceProbe, IMemoryProbe, IPriorityStrategy, IFileFilter, IHistorySink, IJournalStore · más adelante: ITargetDriver (MTP…), ISourceReader, IVerifier</span></div>
+<div class="layer client"><b>Enchufables</b><span>hoy: ICopyEngine, IClock, IVolumeResolver, IDeviceProbe, IMemoryProbe, IPriorityStrategy, IFileFilter, IHistorySink, IJournalStore, ITargetDriver (de serie, el de carpetas) · más adelante: drivers MTP y remoto, ISourceReader, IVerifier</span></div>
 </div>
 
 <h2 id="decisiones">Cómo decide el engine</h2>
@@ -388,7 +388,8 @@ engine.SetParallelReads(<span class="s">@"N:\"</span>, <span class="s">4</span>)
 <tr><td><code>EngineServices.PriorityStrategy</code></td><td><code>XpressPriority</code></td><td>El orden de Xpress: lo pedido primero, la prioridad del destino, el fichero al que entran todos sus destinos, el que va a más destinos y el que llegó antes.</td></tr>
 <tr><td><code>EngineServices.Clock</code></td><td><code>SystemClock</code></td><td>La hora del sistema en UTC.</td></tr>
 <tr><td><code>EngineServices.VolumeResolver</code></td><td><code>MountVolumeResolver</code></td><td>La raíz de la ruta en Windows; el punto de montaje en macOS y Linux. Un lector por volumen.</td></tr>
-<tr><td><code>EngineServices.DeviceProbe</code></td><td><code>FileSystemDeviceProbe</code></td><td>Mira si la raíz del destino existe y se puede listar.</td></tr>
+<tr><td><code>EngineServices.DeviceProbe</code></td><td><code>FileSystemDeviceProbe</code></td><td>Pregunta al driver del destino si su raíz existe y responde (con el de carpetas: existe y se puede listar).</td></tr>
+<tr><td>Driver de destino (<code>Target.Driver</code>)</td><td><code>FileSystemTargetDriver</code></td><td>Lo usa <code>AddTarget(ruta)</code>: escribe en <code>.xpart</code> y renombra, vuelca cada 16 MB fuera de Windows, fija el tamaño al abrir en Windows y sabe escribir sin caché. Otro dispositivo (un teléfono, otro PC) se añade con <code>AddTarget(driver)</code>.</td></tr>
 <tr><td><code>EngineServices.FileFilter</code></td><td><code>HiddenAndSystemFilter</code></td><td>Se salta lo oculto y lo de sistema dentro de las carpetas tiradas. Un fichero tirado suelto siempre se copia.</td></tr>
 <tr><td><code>EngineServices.HistorySink</code></td><td><code>FileHistorySink</code> en <code>HistoryDir</code></td><td>Un fichero JSON Lines por día; sin carpeta, no hay historial.</td></tr>
 <tr><td><code>EngineServices.JournalStore</code></td><td><code>FileJournalStore</code> en <code>JournalPath</code></td><td>Escritura atómica; sin ruta, no hay diario.</td></tr>
@@ -428,7 +429,10 @@ usb.Pause();  usb.Resume();  externo.Priority = <span class="s">10</span>;  job.
 engine.AddFiles(job, <span class="s">@"D:\Pelis\Estreno.mkv"</span>);   <span class="c">// ficheros en vivo</span>
 
 <span class="c">// Mover: el origen se quita cuando externo y usb lo tienen completo</span>
-engine.Copy([<span class="s">@"D:\Fotos"</span>], [externo, usb], <span class="k">new</span> <span class="t">CopyOptions</span> { Move = <span class="k">new</span> <span class="t">MoveOptions</span>() });</pre>
+engine.Copy([<span class="s">@"D:\Fotos"</span>], [externo, usb], <span class="k">new</span> <span class="t">CopyOptions</span> { Move = <span class="k">new</span> <span class="t">MoveOptions</span>() });
+
+<span class="c">// Un dispositivo que no es una carpeta, con su propio driver (ITargetDriver):</span>
+<span class="k">var</span> telefono = engine.AddTarget(miDriverMtp, <span class="k">new</span> <span class="t">TargetConfig</span> { Read = <span class="t">Read</span>.Isolated() });</pre>
 
 <h2 id="enchufar">Enchufar piezas</h2>
 <p class="muted">Las piezas que el engine usa por dentro se pueden cambiar por las del cliente con <code>EngineServices</code>. Lo que no se indica usa la de serie (ver «Valores por defecto»): sin <code>EngineServices</code>, el engine funciona exactamente igual.</p>
@@ -443,6 +447,35 @@ engine.Copy([<span class="s">@"D:\Fotos"</span>], [externo, usb], <span class="k
 <span class="c">// La app depende de la interfaz y la simula en sus pruebas:</span>
 <span class="t">ICopyEngine</span> copiador = engine;</pre>
 <p class="muted">Reglas: <code>IPriorityStrategy.Pick</code> y <code>IHistorySink.Write</code> se llaman en mitad de la copia y deben volver al instante; la sonda de dispositivo siempre se llama con un plazo, así que una colgada no bloquea el engine.</p>
+
+<h3>El driver de un destino: <code>ITargetDriver</code></h3>
+<p class="muted">Cada destino habla con su dispositivo por un driver. <code>AddTarget(ruta)</code> usa el de serie, <code>FileSystemTargetDriver</code>, que hace exactamente lo de siempre. Un dispositivo que no es una carpeta (un teléfono por MTP, otro PC) trae el suyo y se añade con <code>AddTarget(driver)</code>: las mismas reglas de siempre (la raíz nunca se crea, <code>.xpart</code> y renombrar, marca de sesión, desconexión sin gastar reintentos y reenganche solo con certeza) pasan por él.</p>
+<pre><span class="k">public interface</span> <span class="t">ITargetDriver</span>
+{
+    <span class="k">string</span> Root { <span class="k">get</span>; }                               <span class="c">// ruta absoluta que lo identifica</span>
+    <span class="t">TargetDriverCapabilities</span> Capabilities { <span class="k">get</span>; }   <span class="c">// lo que sabe hacer</span>
+    <span class="k">bool</span> RootExists();  <span class="k">bool</span> Responds();               <span class="c">// la sonda: ¿está?, ¿contesta?</span>
+    <span class="k">long</span>? FreeSpace();
+    <span class="t">IReadOnlyList</span>&lt;<span class="t">TargetFileStat</span>?&gt; Stat(<span class="t">IReadOnlyList</span>&lt;<span class="k">string</span>&gt; paths);   <span class="c">// en lote</span>
+    <span class="t">ITargetPart</span> OpenPart(<span class="t">TargetPartRequest</span> request, <span class="t">Action</span>&lt;<span class="k">string</span>&gt;? abandoned = <span class="k">null</span>);
+    <span class="k">bool</span> DeletePart(<span class="k">string</span> path);
+    <span class="t">Guid</span>? ReadMarker();  <span class="k">void</span> WriteMarker(<span class="t">Guid</span> sessionId);  <span class="k">void</span> DeleteMarker();
+}
+
+<span class="k">public interface</span> <span class="t">ITargetPart</span>   <span class="c">// un .xpart abierto: se escribe en orden y se completa o se aborta</span>
+{
+    <span class="t">ValueTask</span> WriteAsync(<span class="t">ReadOnlyMemory</span>&lt;<span class="k">byte</span>&gt; data, <span class="k">long</span> offset, <span class="t">CancellationToken</span> ct);
+    <span class="t">ValueTask</span> CompleteAsync(<span class="t">CancellationToken</span> ct);   <span class="c">// volcar, verificar, fecha, renombrar</span>
+    <span class="t">ValueTask</span>&lt;<span class="k">bool</span>&gt; AbortAsync();                 <span class="c">// descartar (Revert en MTP); nunca lanza</span>
+}</pre>
+<ul>
+<li><b>Rutas</b> relativas a la raíz y con <code>/</code>. El engine llama al driver fuera de su candado; las sondas, con plazo.</li>
+<li><b>Escritura</b>: cada fichero en orden, sin huecos, un bloque tras otro, y un fichero detrás de otro por destino (nunca dos parciales abiertos a la vez). El tamaño final llega al abrir (<code>TargetPartRequest.Length</code>), como necesita MTP.</li>
+<li><b>Errores</b>: una excepción es un error del fichero; con <code>EngineErrors.Reason(código)</code> lleva su motivo. Si además <code>RootExists</code> da false, es una desconexión: sin gastar reintentos.</li>
+<li><b>Capacidades</b> (<code>TargetDriverCapabilities</code>): escribe a trozos, escribe en una posición, renombra, guarda la fecha, sin caché y si la raíz es una carpeta de este equipo (<code>FileSystem</code>). Lo imposible se rechaza en <code>AddTarget</code> con su <code>MessageCode</code>: sin trozos (<code>DriverNoChunks</code>), sin renombrar (<code>DriverCannotRename</code>), <code>Unbuffered</code> sin saberlo (<code>DriverNoUnbuffered</code>, también en <code>SetWriteMode</code>).</li>
+<li><b>Sin <code>FileSystem</code></b>, de momento: el explorador y su índice, mover, quitar tirando y los modos que borran (Diferencias, Espejo, Sincronizar) no están para ese destino (<code>DriverNoFileSystem</code>); el diario lo restaura solo si el cliente vuelve a registrar el driver. Pasarán por el driver en las fases siguientes (M3 / R4).</li>
+<li><b>Reenganche</b>: un dispositivo que vuelve con otro driver (otra conexión) se reconoce por su marca al hacer <code>AddTarget(driver)</code>, y desde entonces se escribe por el nuevo.</li>
+</ul>
 
 <h2 id="tui">Primera UI: una TUI para probar</h2>
 <p>Antes de la interfaz real, una app de terminal sencilla y bonita, hecha con <b>Spectre.Console</b>. Funciona igual en Windows, macOS y Linux y sirve para probar el engine con discos reales y ver si hay cuellos de botella.</p>

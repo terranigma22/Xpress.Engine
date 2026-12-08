@@ -45,7 +45,7 @@ internal sealed partial class ExplorerService
                 entries[name] = new BrowseEntry(name, Rel(file), true, 0, e.LastWriteUtc, EntryState.None, 0, 0, 0, items, size);
                 continue;
             }
-            if (file.EndsWith(FileWriter.PartialExtension, PathCase))
+            if (file.EndsWith(PartFiles.Extension, PathCase))
             {
                 // El .xpart de una copia viva se ve como su fichero; el que quedó huérfano, aparte.
                 if (live.Any(l => file.StartsWith(l.Path + ".", PathCase))) continue;
@@ -139,7 +139,7 @@ internal sealed partial class ExplorerService
                 long length;
                 try { length = ((FileInfo)item).Length; }
                 catch (IOException) { continue; }
-                if (full.EndsWith(FileWriter.PartialExtension, PathCase))
+                if (full.EndsWith(PartFiles.Extension, PathCase))
                 {
                     if (live.Any(l => full.StartsWith(l.Path + ".", PathCase))) continue;
                     found[full] = new BrowseEntry(name, Rel(full), false, length, item.LastWriteTimeUtc, EntryState.Partial, 0, 0, 0);

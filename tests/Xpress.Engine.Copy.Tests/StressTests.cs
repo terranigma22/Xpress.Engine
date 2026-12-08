@@ -40,6 +40,8 @@ public sealed class StressTests
         {
             await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 1.MB(), SharedChunk = 64.KB() });
             await using var log = await EventLog.StartAsync(engine);
+            // Dos teléfonos de mentira (MTP: solo en orden, tamaño declarado, id que cambia al renombrar).
+            var phones = new[] { new FakeMtpDriver(), new FakeMtpDriver() };
 
             var targets = new List<Target>
             {
@@ -48,6 +50,8 @@ public sealed class StressTests
                 engine.AddTarget(dirs[2].Path),
                 engine.AddTarget(dirs[3].Path, new TargetConfig { Read = Read.Isolated(chunk: 32.KB(), maxRam: 128.KB()) }),
                 engine.AddTarget(dirs[4].Path, new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 64.KB()) }),
+                engine.AddTarget(phones[0], new TargetConfig { Read = Read.Isolated(chunk: 64.KB(), maxRam: 128.KB()) }),
+                engine.AddTarget(phones[1], new TargetConfig { Read = Read.Shared(maxRam: 128.KB()) }),
             };
             var jobs = new List<CopyJob> { engine.Copy([show], targets) };
 
@@ -109,8 +113,26 @@ public sealed class StressTests
                     Assertions.SameFile(original, copied);
                 }
             }
+            foreach (var phone in phones)
+            {
+                Assert.Empty(phone.Violations);   // en orden, sin pasarse, una subida a la vez
+                foreach (var (relative, data) in phone.Files)
+                {
+                    Assert.False(relative.EndsWith(".xpart", StringComparison.Ordinal), $"Parcial en el teléfono: {relative}");
+                    var original = relative.StartsWith("Show/", StringComparison.Ordinal)
+                        ? Path.Combine(src.Path, relative)
+                        : allFiles.Single(f => Path.GetFileName(f) == relative);
+                    Assert.Equal(File.ReadAllBytes(original), data);
+                }
+            }
             foreach (var completed in log.Of<FileCompleted>())
-                Assert.True(File.Exists(completed.Transfer.DestinationPath), $"Falta {completed.Transfer.DestinationPath}");
+            {
+                var phone = phones.FirstOrDefault(p => completed.Transfer.DestinationPath.StartsWith(p.Root, StringComparison.Ordinal));
+                var there = phone is null
+                    ? File.Exists(completed.Transfer.DestinationPath)
+                    : phone.Files.ContainsKey(Path.GetRelativePath(phone.Root, completed.Transfer.DestinationPath).Replace('\\', '/'));
+                Assert.True(there, $"Falta {completed.Transfer.DestinationPath}");
+            }
 
             var snapshot = engine.GetSnapshot();
             Assert.Equal(0, snapshot.SharedRamInUse);
@@ -121,7 +143,7 @@ public sealed class StressTests
             // Lectores y escritores son temporales: al terminar todo, no queda ninguno.
             await WaitUntilAsync(() => engine.ActiveReaderCount == 0 && engine.ActiveIsolatedWriterCount == 0, ct);
             // Sin trabajo, ningún dispositivo conserva la marca de sesión.
-            await WaitUntilAsync(() => dirs.All(d => !File.Exists(Internal.SessionMarker.PathIn(d.Path))), ct);
+            await WaitUntilAsync(() => dirs.All(d => !File.Exists(Internal.SessionMarker.PathIn(d.Path))) && phones.All(p => !p.HasMarker), ct);
         }
         finally
         {

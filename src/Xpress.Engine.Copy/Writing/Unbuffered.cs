@@ -20,7 +20,7 @@ internal static partial class Unbuffered
     /// <summary>Abre (crea o trunca) el fichero para escribir sin caché.</summary>
     public static SafeFileHandle Open(string path, long length)
     {
-        // El tamaño se fija con SetLength, como el Copier (ver FileWriter): nunca preasignación.
+        // El tamaño se fija con SetLength, como el Copier (ver FileSystemTargetDriver): nunca preasignación.
         if (OperatingSystem.IsWindows())
             return WithLength(File.OpenHandle(path, FileMode.Create, FileAccess.Write, FileShare.None,
                 FileOptions.Asynchronous | WindowsNoBuffering), RoundUp(length));
@@ -45,8 +45,8 @@ internal static partial class Unbuffered
 
     private static SafeFileHandle WithLength(SafeFileHandle handle, long length)
     {
-        // Fuera de Windows no se fija (ver FileWriter.SetsLengthFirst): el fichero crece al escribir.
-        if (!FileWriter.SetsLengthFirst) return handle;
+        // Fuera de Windows no se fija (ver FileSystemTargetDriver.SetsLengthFirst): el fichero crece al escribir.
+        if (!FileSystemTargetDriver.SetsLengthFirst) return handle;
         try
         {
             RandomAccess.SetLength(handle, length);

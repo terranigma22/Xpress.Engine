@@ -96,7 +96,7 @@ internal static class SyncPlanner
 
     /// <summary>Ficheros del propio engine: el .xpart de una copia a medias y la marca de sesión.</summary>
     private static bool IsOwn(string path) =>
-        path.EndsWith(FileWriter.PartialExtension, StringComparison.OrdinalIgnoreCase)
+        path.EndsWith(PartFiles.Extension, StringComparison.OrdinalIgnoreCase)
         || Planner.PathComparer.Equals(Path.GetFileName(path), SessionMarker.FileName);
 
     /// <summary>Mueve y borra. Devuelve lo hecho y lo que falló (ruta completa y motivo).</summary>

@@ -15,10 +15,11 @@ internal sealed partial class SharedReader
             // se suelta (se copiará entero al continuar) para no retener RAM.
             lane.Stage = "esperando turno";
             await WaitTurnAsync(lane).ConfigureAwait(false);
+            lane.Token.ThrowIfCancellationRequested();   // cancelado mientras esperaba: ni se abre
             lane.Stage = "escribiendo";
 
             _engine.Markers.Ensure(t.Target);   // marca de sesión antes de escribir nada
-            lane.Writer = FileWriter.Open(t, partial => _engine.NoteLeftover(t, partial));
+            lane.Writer = PartFiles.Open(t, partial => _engine.NoteLeftover(t, partial));
             _engine.OnStarted(t);
 
             await foreach (var block in lane.Channel.Reader.ReadAllAsync(lane.Token).ConfigureAwait(false))
@@ -43,7 +44,7 @@ internal sealed partial class SharedReader
 
             lane.Token.ThrowIfCancellationRequested();
             if (lane.Failure is { } failure) throw failure;
-            lane.Writer!.Complete(t);
+            await lane.Writer!.CompleteAsync(lane.Token).ConfigureAwait(false);
             _engine.OnCompleted(t);
         }
         catch (Exception e)
@@ -52,7 +53,7 @@ internal sealed partial class SharedReader
             // Primero se cierra la cola (lo que el lector publique después se suelta allí) y luego se vacía.
             lane.Channel.Writer.TryComplete();
             while (lane.Channel.Reader.TryRead(out var block)) Release(lane, block);
-            if (lane.Writer is { } writer) _engine.NoteLeftover(t, writer, writer.Abort());
+            if (lane.Writer is { } writer) _engine.NoteLeftover(t, writer, await writer.AbortAsync().ConfigureAwait(false));
 
             if (lane.IsDetached) _engine.Requeue(t, ReasonCode.TargetPaused);
             else if (t.IsCancelled || lane.EngineToken.IsCancellationRequested) _engine.OnCancelled(t);
@@ -62,7 +63,12 @@ internal sealed partial class SharedReader
         {
             lock (_engine.Sync) { _lanes.Remove(lane.Done.Task); _active.Remove(lane); }
             lane.Dispose();
-            lane.Done.TrySetResult();
+            // Un destino escribe un fichero detrás de otro, también si este terminó antes que el anterior
+            // (cancelado mientras esperaba): el siguiente espera a los dos. Un driver como MTP no admite
+            // dos ficheros abiertos a la vez.
+            if (lane.Previous.IsCompleted) lane.Done.TrySetResult();
+            else _ = lane.Previous.ContinueWith(_ => lane.Done.TrySetResult(), CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             Kick();   // este destino tiene sitio otra vez: el lector puede darle lo siguiente
         }
     }
@@ -128,7 +134,7 @@ internal sealed partial class SharedReader
         /// <summary>El fichero anterior de este destino: se escribe después de él.</summary>
         public Task Previous { get; set; } = Task.CompletedTask;
 
-        /// <summary>Se completa cuando este carril termina, pase lo que pase (para encadenar el siguiente).</summary>
+        /// <summary>Se completa cuando este carril y los anteriores de su destino terminan, pase lo que pase (para encadenar el siguiente).</summary>
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Transfer Transfer { get; }
@@ -136,7 +142,7 @@ internal sealed partial class SharedReader
         public Channel<Block> Channel { get; }
         /// <summary>La cola está acotada (Bounded): el lector espera a que este destino tenga sitio.</summary>
         public bool Bounded { get; }
-        public FileWriter? Writer { get; set; }
+        public ITargetPart? Writer { get; set; }
         public Task Task { get; set; } = Task.CompletedTask;
         public Exception? Failure { get; private set; }
         public CancellationToken Token { get; }

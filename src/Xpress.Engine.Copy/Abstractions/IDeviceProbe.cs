@@ -18,7 +18,7 @@ public interface IDeviceProbe
     bool Responds(Target target);
 }
 
-/// <summary>La pieza de serie: mira la raíz del destino en el sistema de ficheros.</summary>
+/// <summary>La pieza de serie: pregunta al driver del destino (<see cref="Target.Driver"/>).</summary>
 public sealed class FileSystemDeviceProbe : IDeviceProbe
 {
     /// <summary>La instancia única: no tiene estado.</summary>
@@ -28,20 +28,7 @@ public sealed class FileSystemDeviceProbe : IDeviceProbe
     {
     }
 
-    public bool RootExists(Target target) => Directory.Exists(target.Root);
+    public bool RootExists(Target target) => target.Driver.RootExists();
 
-    public bool Responds(Target target)
-    {
-        if (!RootExists(target)) return false;
-        try
-        {
-            using var entries = Directory.EnumerateFileSystemEntries(target.Root).GetEnumerator();
-            entries.MoveNext();
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return e is UnauthorizedAccessException;   // sin permiso para listar, pero está
-        }
-    }
+    public bool Responds(Target target) => target.Driver.Responds();
 }

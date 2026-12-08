@@ -140,6 +140,6 @@ public sealed partial class CopyEngine : IExplorerHost
         return _state.Transfers.Values.Any(t => t.Target == target && !t.IsTerminal
             && (Planner.PathComparer.Equals(t.DestinationPath, full)
                 || t.DestinationPath.StartsWith(inside, PathCase)
-                || full.StartsWith(t.DestinationPath + ".", PathCase) && full.EndsWith(FileWriter.PartialExtension, PathCase)));
+                || full.StartsWith(t.DestinationPath + ".", PathCase) && full.EndsWith(PartFiles.Extension, PathCase)));
     }
 }

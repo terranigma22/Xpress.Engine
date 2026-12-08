@@ -94,6 +94,12 @@ public sealed partial class CopyEngine
                 ? (Work: SyncRefused(t, Texts.Reason(ReasonCode.SourceIncomplete)), Done: default)
                 : SyncTarget(t, request.Paths, files, job.Options, VolumeFor));
 
+        // Lo que hay que preguntar a cada dispositivo (espacio libre, tamaño y fecha de lo que ya
+        // tiene), en lote y fuera del candado: el driver puede ser lento.
+        // Diferencias no copia nada: no hace falta.
+        var looks = mode == CopyMode.Differences ? []
+            : job.Targets.ToDictionary(t => t, t => LookAt(t, files, fixedRelative, job.Options));
+
         var move = job.Options.Move is not null;
         var touched = new HashSet<MoveEntry>();
         lock (Sync)
@@ -119,15 +125,14 @@ public sealed partial class CopyEngine
                     moved = PublishSync(job, target, done);
                     if (mode == CopyMode.Differences) continue;
                 }
-                var free = Planner.FreeSpace(target.Root);
+                var look = looks[target];
+                var free = look.Free;
                 var reserved = target.Work.Deliveries.TotalBytes - target.Work.Deliveries.CompletedBytes;
-                // Cada destino con su estructura: el cliente puede dar una distinta a cada uno.
-                var structure = StructureFor(job.Options, target);
 
-                foreach (var file in files)
+                for (var i = 0; i < files.Count; i++)
                 {
-                    var relative = fixedRelative.TryGetValue(file, out var cloned) ? cloned
-                        : StructureResolver.Relative(file, structure, job.Options.OnlyFiles);
+                    var file = files[i];
+                    var relative = look.Relatives[i];
                     var destination = Path.GetFullPath(Path.Combine(target.Root, relative));
                     var volume = file.VolumeRoot;
                     var t = new Transfer(_state.NextTransferId(), job, target, volume, file, destination);
@@ -143,7 +148,7 @@ public sealed partial class CopyEngine
                         Skip(t, ReasonCode.AlreadyQueued);
                     else if (moved is not null && moved.Contains(destination))
                         Skip(t, ReasonCode.MovedInPlace);
-                    else if ((job.Options.SkipIdentical || mode != CopyMode.Copy) && Planner.IsIdentical(file, destination, job.Options.IdenticalTolerance))
+                    else if ((job.Options.SkipIdentical || mode != CopyMode.Copy) && look.Stats?[i] is { } there && Planner.IsIdentical(file, there, job.Options.IdenticalTolerance))
                         Skip(t, ReasonCode.AlreadyThere);
                     else if (free is long available && reserved + file.Length > available)
                         FailForGood(t, Texts.Reason(ReasonCode.NotEnoughSpace), countAsOpen: false);
@@ -153,7 +158,7 @@ public sealed partial class CopyEngine
                         t.Repeat = IsDelivered(target, relative);
                         // Entregado pero ya no está (borrado fuera y aún sin aviso): deja de contar ya,
                         // y el total vuelve a sumarlo desde ahora como pendiente, no al terminar.
-                        if (t.Repeat && target.Work.Deliveries.Contains(relative) && !File.Exists(destination))
+                        if (t.Repeat && target.Work.Deliveries.Contains(relative) && !look.Present(i))
                             target.Work.Deliveries.Forget(relative);
                         t.Returning = t.Repeat && !target.Work.Deliveries.Contains(relative);
                         // Una tirada nueva: lo cancelado antes deja de pesar en el progreso.
@@ -176,6 +181,59 @@ public sealed partial class CopyEngine
             _journal.MarkDirty();
         }
         Kick();
+    }
+
+    /// <summary>
+    /// Lo que se pregunta a un destino para planificar, de una vez y fuera del candado: la ruta de
+    /// cada fichero en él (su estructura), el espacio libre y, para omitir idénticos o lo entregado
+    /// que se haya borrado, el tamaño y la fecha de lo que ya tiene.
+    /// </summary>
+    private DeviceLook LookAt(Target target, List<SourceFile> files, Dictionary<SourceFile, string> fixedRelative, CopyOptions options)
+    {
+        // Cada destino con su estructura: el cliente puede dar una distinta a cada uno.
+        var structure = StructureFor(options, target);
+        var relatives = files.Select(file => fixedRelative.TryGetValue(file, out var cloned) ? cloned
+            : StructureResolver.Relative(file, structure, options.OnlyFiles)).ToList();
+        var driver = target.Driver;
+        long? free;
+        try { free = driver.FreeSpace(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            free = null;   // no se sabe: no se comprueba (como cuando el sistema no lo dice)
+        }
+
+        // Para omitir idénticos hace falta todo; si no, solo lo ya entregado (por si se borró).
+        IReadOnlyList<int> asked;
+        if (options.SkipIdentical || options.Mode != CopyMode.Copy) asked = [.. Enumerable.Range(0, files.Count)];
+        else lock (Sync) asked = [.. Enumerable.Range(0, files.Count).Where(i => target.Work.Deliveries.Contains(relatives[i]))];
+
+        var stats = new TargetFileStat?[files.Count];
+        var known = asked.Count > 0;
+        if (known)
+        {
+            try
+            {
+                var answer = driver.Stat([.. asked.Select(i => PartFiles.Normalize(relatives[i]))]);
+                for (var k = 0; k < asked.Count; k++) stats[asked[k]] = answer[k];
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                known = false;   // no se sabe qué hay: nada se da por idéntico ni por borrado
+            }
+        }
+        var looked = new bool[files.Count];
+        if (known) foreach (var i in asked) looked[i] = true;
+        return new DeviceLook(relatives, free, known ? stats : null, looked);
+    }
+
+    /// <summary>
+    /// Lo que se sabe de un destino al planificar (ver <see cref="LookAt"/>). <see cref="Stats"/> es null
+    /// si no se pudo mirar; <see cref="Looked"/> dice qué ficheros se miraron.
+    /// </summary>
+    private sealed record DeviceLook(List<string> Relatives, long? Free, TargetFileStat?[]? Stats, bool[] Looked)
+    {
+        /// <summary>¿Sigue en el dispositivo? Si no se miró, se da por que sí (no se olvida nada).</summary>
+        public bool Present(int i) => !Looked[i] || Stats![i] is not null;
     }
 
     private void PlanDropped(CopyJob job)

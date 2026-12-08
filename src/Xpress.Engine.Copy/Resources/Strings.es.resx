@@ -109,4 +109,8 @@
   <data name="MoveOnlyCopy" xml:space="preserve"><value>Mover solo funciona con el modo Copy.</value></data>
   <data name="MoveNeedsRecycleBin" xml:space="preserve"><value>Mover a la papelera necesita EngineServices.RecycleBin.</value></data>
   <data name="CloneNoMove" xml:space="preserve"><value>Clonar solo copia: no puede mover.</value></data>
+  <data name="DriverNoChunks" xml:space="preserve"><value>Este dispositivo no se puede escribir a trozos: no puede ser destino.</value></data>
+  <data name="DriverCannotRename" xml:space="preserve"><value>Este dispositivo no permite renombrar ficheros: no se puede copiar de forma segura.</value></data>
+  <data name="DriverNoUnbuffered" xml:space="preserve"><value>WriteMode.Unbuffered: este dispositivo no se puede escribir sin la caché del sistema.</value></data>
+  <data name="DriverNoFileSystem" xml:space="preserve"><value>{0} no es una carpeta de este equipo: explorar, mover, quitar y los modos que borran no están disponibles ahí.</value></data>
 </root>

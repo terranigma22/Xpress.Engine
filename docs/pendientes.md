@@ -42,3 +42,28 @@ rellene con ceros el resto: **falta medirlo en Windows**.
 Aparcado a propósito: el límite (~1–2 MB/s con `fsync`) está en el camino de escritura de macOS,
 no en el disco; en Windows con el mismo bloque se obtienen ~12 MB/s. No bloquea. Se retomará si
 molesta en uso real.
+
+## Drivers de destino: lo que aún no pasa por `ITargetDriver`
+
+`ITargetDriver` ya lleva la escritura (`.xpart`, volcado, verificar, fecha, renombrar, abortar), la
+sonda, la marca de sesión, el espacio libre, omitir idénticos al planificar (`Stat` en lote, fuera
+del candado), la prueba de identidad al reenganchar, los parciales que quedaron y lo restaurado del
+diario que ya está completo. Lo demás sigue en el sistema de ficheros y solo está disponible si el
+driver declara `FileSystem` (si no, se rechaza con `DriverNoFileSystem`):
+
+- **Explorador e índice** (`Explorer/*`): listar, buscar, vigilar, crear, renombrar y borrar; el
+  índice de fondo, los borrados y copias hechos fuera, y el espacio total del dispositivo
+  (`ExplorerService.Browse` usa `DriveInfo`). Fase M3 (móviles) / R4 (remoto): `List`, `Rename`,
+  `Delete` en el driver.
+- **Mover** (`Jobs/CopyEngine.Move.cs`): comprueba en disco que cada destino tiene el fichero completo
+  antes de quitar el origen (`IsComplete` con rutas completas). Debe pasar a `Stat` del driver de
+  cada pierna (`MoveLeg` ya guarda el destino y la ruta relativa).
+- **Diferencias, Espejo y Sincronizar** (`Planning/SyncPlanner.cs`) y **quitar tirando**
+  (`Planning/CopyEngine.Remove.cs`): recorren y borran en el destino.
+- **Diario**: guarda la raíz como texto; al restaurar crea drivers de carpeta. Un destino con otro
+  driver vuelve cuando el cliente lo registra (`AddTarget(driver)`, por su marca).
+- **Raíz como URI**: hoy la raíz de un driver tiene que ser una ruta absoluta (el engine compone las
+  rutas de destino con `Path.Combine` y las usa como clave). Un `mtp://serie/almacenamiento` necesita
+  que `Transfer` guarde la ruta relativa y que la clave de destino no pase por `Path.GetFullPath`.
+- **`Resume.Checkpoint`**: no existe aún en `TargetConfig`. Cuando llegue, exigirá
+  `WritesAtOffset` y se rechazará en `AddTarget` igual que `Unbuffered`.

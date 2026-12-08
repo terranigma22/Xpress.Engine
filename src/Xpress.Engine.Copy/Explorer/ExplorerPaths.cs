@@ -16,9 +16,11 @@ internal static class ExplorerPaths
         AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
     };
 
-    /// <summary>Lanza si el dispositivo no está.</summary>
+    /// <summary>Lanza si el dispositivo no está, o si no es una carpeta de este equipo (de momento, el explorador solo sabe de carpetas).</summary>
     public static void EnsureConnected(Target target, Texts texts)
     {
+        if (!target.Driver.Capabilities.FileSystem)
+            throw texts.Error(m => new NotSupportedException(m), MessageCode.DriverNoFileSystem, target.Root);
         if (!target.IsConnected || !target.RootExists) throw texts.Error(m => new InvalidOperationException(m), MessageCode.DeviceNotConnected);
     }
 

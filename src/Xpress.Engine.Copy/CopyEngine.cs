@@ -203,6 +203,10 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         if (options.RetryDelays is null || options.RetryDelays.Any(d => d < TimeSpan.Zero))
             throw Texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.RetryDelaysNegative);
         ValidateMove(options);
+        // Mover y los modos que borran miran y tocan el destino como carpeta: solo con un driver de carpetas.
+        if ((options.Move is not null || options.Mode != CopyMode.Copy)
+            && targets.FirstOrDefault(t => !t.Driver.Capabilities.FileSystem) is { } other)
+            throw Texts.Error(m => new NotSupportedException(m), MessageCode.DriverNoFileSystem, other.Root);
 
         var job = new CopyJob(this, _state.NextJobId(), targets, options);
         Enqueue(job, paths, fixedItems);

@@ -93,7 +93,7 @@ internal sealed class IsolatedWorker
         });
 
         Microsoft.Win32.SafeHandles.SafeFileHandle? source = null;
-        FileWriter? writer = null;
+        ITargetPart? writer = null;
         Task writeTask = Task.CompletedTask;
         try
         {
@@ -102,7 +102,7 @@ internal sealed class IsolatedWorker
             source = File.OpenHandle(file.FullPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
             _engine.Markers.Ensure(t.Target);   // marca de sesión antes de escribir nada
-            writer = FileWriter.Open(t, partial => _engine.NoteLeftover(t, partial));
+            writer = PartFiles.Open(t, partial => _engine.NoteLeftover(t, partial));
             _engine.OnStarted(t);
 
             writeTask = WriteAsync(t, writer, channel.Reader, cts);
@@ -130,7 +130,7 @@ internal sealed class IsolatedWorker
             Planner.EnsureUnchanged(file);
             channel.Writer.Complete();
             await writeTask.ConfigureAwait(false);
-            writer.Complete(t);
+            await writer.CompleteAsync(token).ConfigureAwait(false);
             _engine.OnCompleted(t);
         }
         catch (Exception e)
@@ -143,7 +143,7 @@ internal sealed class IsolatedWorker
             catch (Exception we) when (we is not OperationCanceledException) { writeFailure = we; }
             catch (OperationCanceledException) { /* el escritor se detuvo por la cancelación de arriba */ }
             while (channel.Reader.TryRead(out var block)) block.Release();
-            if (writer is not null) _engine.NoteLeftover(t, writer, writer.Abort());
+            if (writer is not null) _engine.NoteLeftover(t, writer, await writer.AbortAsync().ConfigureAwait(false));
 
             if (t.IsCancelled || engineToken.IsCancellationRequested) _engine.OnCancelled(t);
             else _engine.OnAttemptFailed(t, writeFailure ?? e);
@@ -154,7 +154,7 @@ internal sealed class IsolatedWorker
         }
     }
 
-    private async Task WriteAsync(Transfer t, FileWriter writer, ChannelReader<Block> reader, CancellationTokenSource cts)
+    private async Task WriteAsync(Transfer t, ITargetPart writer, ChannelReader<Block> reader, CancellationTokenSource cts)
     {
         try
         {
