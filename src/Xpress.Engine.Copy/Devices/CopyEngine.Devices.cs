@@ -115,6 +115,7 @@ public sealed partial class CopyEngine
         target.Marker.OnDisk = how == "marca";
         target.Offline = new CancellationTokenSource();   // la vieja no se libera: puede estar cancelándose
         target.SetConnected(true);
+        target.Work.FreeStale = true;   // vuelve: pudo cambiar estando fuera
         _hub.Publish(new TargetReconnected(target.Id, oldRoot, newRoot, how));
         RetryFailed(target);
     }

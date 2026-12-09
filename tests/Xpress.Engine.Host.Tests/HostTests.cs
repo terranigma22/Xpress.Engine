@@ -386,6 +386,8 @@ public sealed class HostTests(HostFixture host) : IClassFixture<HostFixture>
         // Sin trabajo pendiente, el libre al terminar es el de ahora: la capacidad menos lo copiado.
         Assert.Equal(0, mine.GetProperty("bytesRemaining").GetInt64());
         Assert.InRange(mine.GetProperty("freeAfter").GetInt64(), 450_000 - 100_000 - 4_096, 450_000 - 100_000);
+        // El libre de ahora es el que mide el engine (no el del sistema leído en vivo).
+        Assert.Equal(mine.GetProperty("freeAfter").GetInt64(), mine.GetProperty("freeBytes").GetInt64());
 
         // Quitar uno (C) y re-encolar el resto (B) con sitio: B se copia.
         var c = noRoom.Single(w => w.GetProperty("path").GetString()!.EndsWith("3 c.bin", StringComparison.Ordinal)).GetProperty("id").GetInt64();

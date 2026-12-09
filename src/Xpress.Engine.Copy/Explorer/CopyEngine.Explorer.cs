@@ -86,6 +86,8 @@ public sealed partial class CopyEngine : IExplorerHost
             TaskCompletionSource? done = null;
             lock (Sync)
             {
+                // Borrar deja sitio: el libre se pregunta otra vez en cuanto esté quieto.
+                target.Work.FreeStale = true;
                 if (--target.Work.DeletesRunning == 0)
                 {
                     done = target.Work.DeletesDone;

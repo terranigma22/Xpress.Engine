@@ -133,7 +133,14 @@ public sealed partial class CopyEngine
                 }
                 var look = looks[target];
                 var free = look.Free;
-                if (free is not null) target.Work.NoteFree(free, look.Written);   // la foto lo usa ya
+                // Con ficheros escribiéndose el libre del sistema no es fiable (parcial ya reservado o
+                // caché sin soltar): vale la cuenta de la última muestra en quieto, si la hay.
+                if (!target.Work.IsQuiet && target.Work.FreeNow(target.Speed.Written) is long counted) free = counted;
+                else if (free is not null)
+                {
+                    target.Work.NoteFree(free, look.Written);   // la foto lo usa ya
+                    target.Work.LastFreeUtc = Clock.UtcNow;
+                }
                 // Lo que aún falta por escribir en ese destino (lo ya escrito ya no está en el libre).
                 var reserved = RemainingBytes(target);
                 // Cortar en orden: desde el primero que no cabe, ese y lo que lo sigue va a «No caben».

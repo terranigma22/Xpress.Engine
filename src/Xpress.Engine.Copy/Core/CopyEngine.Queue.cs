@@ -132,11 +132,14 @@ public sealed partial class CopyEngine
             _state.ActiveDestinations.Remove(t.DestinationPath);
     }
 
-    private void LeaveRunning(Transfer t)
+    private void LeaveRunning(Transfer t, bool completed = false)
     {
         t.Writing = false;
         t.Target.Work.Running.Remove(t);
         var written = t.ResetBytes();
         if (t.CountsAsNew) t.Target.Work.AddRunningBytes(-written);
+        // Un parcial que no llega a completarse se borra: lo escrito ya no ocupa, la cuenta del libre
+        // se pasa. Se vuelve a preguntar en cuanto el destino esté quieto.
+        if (!completed && written > 0) t.Target.Work.FreeStale = true;
     }
 }

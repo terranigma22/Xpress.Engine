@@ -99,6 +99,7 @@ public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, Device
         FilesNoRoom = t.FilesNoRoom,
         BytesNoRoom = t.BytesNoRoom,
         BytesRemaining = t.BytesRemaining,
+        FreeBytes = t.FreeBytes,
         FreeAfter = t.FreeAfter,
         FilesSkipped = t.FilesSkipped,
         FilesRecopied = t.FilesRecopied,

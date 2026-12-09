@@ -55,7 +55,7 @@ public sealed partial class CopyEngine
         bool idle;
         lock (Sync)
         {
-            LeaveRunning(t);
+            LeaveRunning(t, completed: true);
             t.State = TransferState.Completed;
             var deliveries = t.Target.Work.Deliveries;
             Deliver(t);
@@ -69,6 +69,8 @@ public sealed partial class CopyEngine
             _history.File(t, HistoryEvent.Copied);
             _hub.Publish(new FileCompleted(t.Info, t.Repeat));
             idle = !t.Target.Work.HasOpenWork;
+            // Terminó su trabajo: el libre de verdad, ya con todo en el disco.
+            if (idle) t.Target.Work.FreeStale = true;
             if (!idle) t.Job.TryFinish(_hub);
         }
         if (!idle) return;

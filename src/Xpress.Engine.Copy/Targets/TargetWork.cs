@@ -50,6 +50,23 @@ internal sealed class TargetWork
     /// <summary>Hay una pregunta del espacio libre en marcha. Bajo Sync.</summary>
     internal bool FreeSampling { get; set; }
 
+    /// <summary>
+    /// La última muestra del libre ya no vale (se borró, se canceló a medias, terminó el trabajo,
+    /// volvió el dispositivo): se pregunta otra vez en cuanto esté quieto, sin esperar al intervalo.
+    /// Bajo Sync.
+    /// </summary>
+    internal bool FreeStale { get; set; }
+
+    /// <summary>Cuándo se le preguntó el libre por última vez. Bajo Sync.</summary>
+    internal DateTime LastFreeUtc { get; set; } = DateTime.MinValue;
+
+    /// <summary>
+    /// Quieto: ningún fichero abierto escribiéndose en él. Solo así el libre que da el sistema es
+    /// fiable: con un parcial abierto, el disco ya reservó el fichero entero o aún no soltó la caché.
+    /// Bajo Sync.
+    /// </summary>
+    internal bool IsQuiet => Running.Count == 0;
+
     /// <summary>Parciales (.xpart) que no se pudieron borrar porque el dispositivo no estaba. Bajo Sync.</summary>
     internal HashSet<string> Leftovers { get; } = new(StringComparer.OrdinalIgnoreCase);
 

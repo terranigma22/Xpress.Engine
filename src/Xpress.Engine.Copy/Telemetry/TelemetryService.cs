@@ -22,8 +22,6 @@ internal sealed class TelemetryService(
     // Última devolución de RAM mientras había trabajo (cada MaintenanceInterval como máximo).
     private DateTime _lastMaintenanceUtc = clock.UtcNow;
     private DateTime _idleSince = clock.UtcNow;
-    // Última vez que se preguntó el espacio libre a los destinos (cada FreeSpaceInterval como máximo).
-    private DateTime _lastFreeUtc = DateTime.MinValue;
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -61,24 +59,31 @@ internal sealed class TelemetryService(
         lock (host.Sync)
             foreach (var target in host.RegisteredTargets) UpdateTarget(target);
 
-        if (clock.UtcNow - _lastFreeUtc >= timings.FreeSpaceInterval)
-        {
-            _lastFreeUtc = clock.UtcNow;
-            SampleFreeSpace();
-        }
+        SampleFreeSpace();
     }
 
     /// <summary>
     /// Pregunta de fondo el espacio libre de los destinos conectados, para el libre de ahora y al
-    /// terminar de la foto. Fuera del candado y sin frenar el pulso: el driver puede ser lento (red).
+    /// terminar de la foto. Como la suite, no en continuo: solo a un destino quieto (sin ficheros
+    /// escribiéndose, si no el sistema da un libre falso) y como mucho cada
+    /// <see cref="EngineTimings.FreeSpaceInterval"/>, salvo que un suceso dejara vieja la muestra.
+    /// Entre medias, el libre sale de la cuenta (muestra menos lo escrito) y no baila.
+    /// Fuera del candado y sin frenar el pulso: el driver puede ser lento (red).
     /// </summary>
     private void SampleFreeSpace()
     {
         List<Target> targets;
         lock (host.Sync)
         {
-            targets = [.. host.RegisteredTargets.Where(t => t.IsConnected && !t.Work.FreeSampling)];
-            foreach (var t in targets) t.Work.FreeSampling = true;
+            var now = clock.UtcNow;
+            targets = [.. host.RegisteredTargets.Where(t => t.IsConnected && !t.Work.FreeSampling && t.Work.IsQuiet
+                && (t.Work.FreeStale || now - t.Work.LastFreeUtc >= timings.FreeSpaceInterval))];
+            foreach (var t in targets)
+            {
+                t.Work.FreeSampling = true;
+                t.Work.FreeStale = false;
+                t.Work.LastFreeUtc = now;
+            }
         }
         if (targets.Count == 0) return;
         background.Track(Task.Run(() =>

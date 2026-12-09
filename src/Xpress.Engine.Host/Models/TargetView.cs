@@ -32,6 +32,11 @@ public sealed class TargetView
     public long BytesNoRoom { get; init; }
     /// <summary>Lo que aún falta por escribir en el dispositivo.</summary>
     public long BytesRemaining { get; init; }
+    /// <summary>
+    /// El libre de ahora según el engine: medido con el destino quieto y, entre muestras, esa medida
+    /// menos lo escrito. No baila mientras copia; null si el dispositivo no dice su libre.
+    /// </summary>
+    public long? FreeBytes { get; init; }
     /// <summary>El libre que le quedará al terminar su trabajo; null si el dispositivo no dice su libre.</summary>
     public long? FreeAfter { get; init; }
     public int FilesSkipped { get; init; }
