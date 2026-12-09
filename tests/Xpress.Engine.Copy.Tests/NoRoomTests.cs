@@ -83,6 +83,8 @@ public sealed class NoRoomTests
 
         target.Resume();
         await job.Completion.WaitAsync(Timeout, Ct);
+        // Los eventos viajan por un canal: el último puede llegar después de Completion.
+        await log.WaitForAsync(_ => log.Of<FileCompleted>().Count() >= 3);
         Assert.Equal(["Cap 1.bin", "Cap 2.bin", "Cap 10.bin"],
             log.Of<FileCompleted>().Select(e => Path.GetFileName(e.Transfer.DestinationPath)));
     }
