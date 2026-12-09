@@ -148,16 +148,18 @@ public sealed class MemoryModeTests
         var io = new FakeEngineIo();
         await using var engine = CopyEngine.Create(new EngineOptions { SharedRam = 8L * Chunk, SharedChunk = Chunk }, new EngineServices { Io = io });
         engine.Timings.MaintainMinRetained = 0;   // en el test los búferes son pequeños; no esperamos a 64 MB
+        // Solo el mantenimiento que llama el test: el de fondo podría vaciar el pool antes de mirarlo.
+        engine.Timings.MaintenanceInterval = TimeSpan.FromHours(1);
         var target = engine.AddTarget(dst.Path);
         io.BeforeRead = async (_, _) =>
         {
-            // Tras cuatro bloques el lector se para: lo ya escrito vuelve al pool.
-            if (Interlocked.Increment(ref reads) == 5) await holdReader.Task;
+            // Tras seis bloques el lector se para: lo ya escrito vuelve al pool.
+            if (Interlocked.Increment(ref reads) == 7) await holdReader.Task;
         };
         io.BeforeWrite = async (_, _) =>
         {
-            // El cuarto bloque se queda en el escritor: hay RAM en uso mientras los demás ya volvieron.
-            if (Interlocked.Increment(ref writes) == 4)
+            // El sexto bloque se queda en el escritor: hay RAM en uso mientras los demás ya volvieron.
+            if (Interlocked.Increment(ref writes) == 6)
             {
                 writerHolding.TrySetResult();
                 await holdWriter.Task;
@@ -168,8 +170,9 @@ public sealed class MemoryModeTests
         try
         {
             await writerHolding.Task.WaitAsync(Timeout, Ct);
-            // Maintain solo vacía si el pool retiene más de lo que está en uso (bloques 4 y 5): hay que
-            // esperar a que vuelvan los bloques 1 a 3. Con solo 2 retenidos, en Windows no hacía nada.
+            // Maintain solo vacía si el pool retiene más de lo que está en uso (bloques 6 y 7): hay que
+            // esperar a que vuelvan los bloques 1 a 5. Con solo 3 devueltos, el lector podía reutilizar
+            // uno y quedar 2 contra 2 (en Windows, a veces): con 5 sobra.
             await WaitUntilAsync(() => engine.Memory.Shared.Pool.RetainedBytes > engine.Memory.Shared.InUse, "el pool retiene más de lo que está en uso");
             Assert.True(engine.Memory.Shared.InUse > 0, "hay trabajo en curso");
             Assert.False(job.Completion.IsCompleted, "la copia sigue viva");
