@@ -110,7 +110,7 @@ con todo, venga de donde venga: el dueño del equipo manda.
 ## Lo que ve quien pide
 
 - **Página Red → un equipo:** se abre su vista con las mismas piezas que la propia: sus destinos (con
-  la vista de casilleros, lista o detalle que se use aquí), sus lectores, su cola y su «Hoy». Lleva el
+  la vista compacta o detallada que se use aquí), sus lectores, su cola y su «Hoy». Lleva el
   nombre del equipo arriba y un color de acento distinto, para no confundirlo nunca con el propio.
 - **Copiar desde otro equipo:** en el diálogo de copia, el origen se puede elegir «en ALEX-PC»; se
   recorren sus discos marcados como origen con el explorador. Los destinos se eligen como hoy, los de

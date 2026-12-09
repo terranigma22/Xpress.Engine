@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import type { ViewKind } from './model';
 
-const views: { kind: ViewKind; icon: 'rows' | 'list' | 'grid'; label: string; hint: string }[] = [
+const views: { kind: ViewKind; icon: 'rows' | 'list'; label: string; hint: string }[] = [
   { kind: 'detailed', icon: 'rows', label: 'Detallada', hint: 'Dos líneas por dispositivo' },
   { kind: 'compact', icon: 'list', label: 'Compacta', hint: 'Una línea: caben más' },
-  { kind: 'tiles', icon: 'grid', label: 'Casilleros', hint: 'Un recuadro por dispositivo' },
 ];
 
 /** Vista de la lista: un icono, el de la vista actual; al pulsarlo, las demás. */

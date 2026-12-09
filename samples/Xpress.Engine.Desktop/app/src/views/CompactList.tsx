@@ -3,6 +3,7 @@ import { formatEta, formatSpeed, shownSpeed, speedTip } from '../api';
 import { StructureTag } from './StructureTag';
 import { PriorityTag } from './PriorityTag';
 import { RemoteTag } from './RemoteTag';
+import { IndexPulse, iconTip } from './IndexPulse';
 import { NoRoomCount } from './NoRoomCount';
 import { Icon } from '../icons';
 import { revealTip } from '../platform';
@@ -22,9 +23,9 @@ export function CompactList(p: ViewProps) {
               <tr key={t.id} className={itemClass(t, p, '')} {...itemProps(t, p)}>
                 <td>
                   <div className="cname">
-                    <button className="sicon" style={{ color: stateColor[t.state] }} data-tip={revealTip} aria-label={revealTip}
+                    <button className="sicon" style={{ color: stateColor[t.state] }} data-tip={iconTip(t, revealTip)} aria-label={iconTip(t, revealTip)}
                     onClick={e => { e.stopPropagation(); p.onReveal(t.id); }} onDoubleClick={e => e.stopPropagation()}>
-                    <Icon name={deviceIcon(t)} size={15} />
+                    <IndexPulse t={t} /><Icon name={deviceIcon(t)} size={15} />
                   </button>
                     <span className="name" data-tip={deviceTip(t)}>{deviceName(t)}</span>
                 <RemoteTag t={t} />

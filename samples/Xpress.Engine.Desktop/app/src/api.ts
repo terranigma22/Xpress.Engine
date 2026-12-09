@@ -226,6 +226,8 @@ export interface TargetView {
   bytesNoRoom: number;
   /** Lo que aún falta por escribir en el dispositivo. */
   bytesRemaining: number;
+  /** El libre de ahora medido por el engine (estable mientras copia); null si no se sabe. */
+  freeBytes?: number | null;
   /** El libre que le quedará al terminar su trabajo; null si el dispositivo no dice su libre. */
   freeAfter?: number | null;
   filesSkipped: number;
@@ -254,6 +256,8 @@ export interface TargetView {
   queued: number;
   /** Borrando en segundo plano (desde el explorador): ficheros hechos de cuántos. */
   deleting?: { files: number; total: number; queued: number } | null;
+  /** Cómo va el indexado del explorador en su dispositivo (null si no indexa). */
+  index?: DeviceIndexView | null;
   /** Ficheros en su lista de trabajo (copiados, por copiar, con error y cancelados). */
   workCount: number;
 }

@@ -22,7 +22,7 @@ export const counters: { state: TargetState; icon: IconName }[] = [
   { state: 'cancelled', icon: 'x' },
 ];
 
-export type ViewKind = 'detailed' | 'compact' | 'tiles';
+export type ViewKind = 'detailed' | 'compact';
 
 /** Solo el dispositivo: la carpeta de trabajo es la misma en todos y se ve en el detalle. */
 export const deviceName = (t: TargetView) => t.alias || t.name.split(' · ')[0];
@@ -101,8 +101,18 @@ export const deliveredTip = (t: TargetView) => table('En el dispositivo', [
  */
 export function shownFree(t: TargetView): { bytes: number; after: boolean } | null {
   if (t.bytesRemaining > 0 && t.freeAfter != null) return { bytes: Math.max(0, t.freeAfter), after: true };
-  return t.device ? { bytes: t.device.freeBytes, after: false } : null;
+  const free = targetFree(t);
+  return free != null ? { bytes: free, after: false } : null;
 }
+
+/**
+ * El libre de ahora de un destino: el que mide el engine (con el disco quieto, sin bailar mientras
+ * copia); si aún no lo sabe, el que da el sistema.
+ */
+export const targetFree = (t: TargetView): number | null => t.freeBytes ?? t.device?.freeBytes ?? null;
+
+/** Espacio de un destino, con el libre del engine. */
+export const targetSpace = (t: TargetView) => t.device ? { freeBytes: targetFree(t) ?? t.device.freeBytes, totalBytes: t.device.totalBytes } : null;
 
 /** Espacio del dispositivo. */
 export const spaceTip = (d: { freeBytes: number; totalBytes: number }) => table('Espacio', [
@@ -178,7 +188,7 @@ export function deviceTip(t: TargetView): string {
       ['Tipo', t.device && (kindName(t.device.kind) + (t.device.kind !== t.device.detectedKind ? ` (detectado: ${kindName(t.device.detectedKind).toLowerCase()})` : ''))],
       ['Conexión', t.device?.bus],
       ['Formato', t.device?.format],
-      ['Libre', t.device && t.device.totalBytes > 0 && `${formatBytes(t.device.freeBytes)} de ${formatBytes(t.device.totalBytes)}`],
+      ['Libre', t.device && t.device.totalBytes > 0 && `${formatBytes(targetFree(t) ?? t.device.freeBytes)} de ${formatBytes(t.device.totalBytes)}`],
       ['Libre al terminar', shownFree(t)?.after && formatBytes(shownFree(t)!.bytes)],
       ['Lectura', t.mode === 'shared' ? 'Compartida' : 'Aislada'],
       ['Escritura', t.unbuffered ? 'Sin búfer' : 'Con búfer'],

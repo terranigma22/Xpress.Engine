@@ -158,7 +158,9 @@ button.chip:hover{border-color:var(--accent)}
 .l1 .mute{overflow:hidden;text-overflow:ellipsis;font-size:11px}
 .l2{color:var(--mute);margin-top:2px;font-variant-numeric:tabular-nums;overflow:hidden}
 .l1 > *,.l2 > *{flex:none}
-.l1 > .name,.l1 > .mute,.l2 > .now{flex:0 1 auto;min-width:0}
+.l1 > .mute,.l2 > .now{flex:0 1 auto;min-width:0}
+/* El nombre es lo importante: no encoge mientras quepa; se recorta antes lo de al lado (bus, formato, libre). */
+.l1 > .name{flex:0 0 auto;max-width:75%;min-width:0}
 .l2 .pct{font-weight:600}
 .dside{min-width:0}
 .nums{display:flex;justify-content:flex-end;height:16px;line-height:16px;gap:clamp(4px,0.9vw,10px);overflow:hidden;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap;margin-bottom:4px}
@@ -176,21 +178,13 @@ button.chip:hover{border-color:var(--accent)}
 .clist .r{text-align:right}.clist th.c{text-align:center}
 .clist td:first-child,.clist th:first-child{padding-left:12px}.clist td:last-child,.clist th:last-child{padding-right:16px}
 .cname{display:flex;align-items:center;gap:7px;min-width:0}
-.cname .name{flex:none;max-width:55%}
+.cname .name{flex:0 0 auto;max-width:80%}
 .clist td.cnow,.clist th.cnow{text-align:right;padding-left:4px;padding-right:4px}
 .cnow .nowslot{display:inline-flex;align-items:center;justify-content:flex-end;gap:3px;vertical-align:middle}
 .pbar{position:relative;height:16px;border-radius:4px;background:color-mix(in srgb,var(--ink) 9%,transparent);overflow:hidden}
 .pbar i{position:absolute;inset:0 auto 0 0;border-radius:4px;transition:width .35s linear}
 .pbar b{position:relative;display:block;text-align:center;line-height:16px;font-size:11px;font-weight:600;color:var(--ink);text-shadow:0 0 3px var(--win),0 0 2px var(--win)}
 
-/* casilleros */
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;padding:8px}
-.tile{display:flex;flex-direction:column;gap:5px;border:1px solid var(--line-2);border-radius:8px;padding:7px 9px;min-width:0}
-.thead{display:flex;align-items:center;gap:6px;min-width:0}
-.thead .name{flex:1}
-.thead b{font-weight:600;font-variant-numeric:tabular-nums}
-.tfoot{display:flex;justify-content:space-between;gap:6px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
-.tnow{color:var(--mute);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* configuración en pestañas */
 .config{display:flex;flex-direction:column;min-height:100%}
@@ -295,7 +289,7 @@ button.chip:hover{border-color:var(--accent)}
 .prio{flex:none;display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:5px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:700;line-height:16px;font-variant-numeric:tabular-nums}
 .nroom{color:var(--warn);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 .rtag{flex:none;display:inline-flex;align-items:center;gap:3px;height:16px;padding:0 5px;border-radius:5px;background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--mute);font-size:11px;font-weight:600;line-height:16px;white-space:nowrap}
-.stag{display:inline-flex;align-items:center;gap:3px;color:var(--accent);font-size:11px;flex:none}
+.stag{display:inline-flex;align-items:center;gap:3px;height:16px;color:var(--accent);font-size:11px;flex:none;align-self:center}
 .stag .ic{color:var(--accent)}
 .smenu{position:absolute;z-index:30;bottom:calc(100% + 6px);right:0;width:330px;background:var(--pop);border-radius:9px;box-shadow:var(--shadow);padding:6px}
 .srow{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 10px;padding:7px 8px;border-radius:6px}
@@ -540,8 +534,6 @@ button.folder:hover{border-color:var(--accent)}
 .list [data-moving]{opacity:.45}
 .list [data-insert=before]{box-shadow:inset 0 2px 0 var(--accent)}
 .list [data-insert=after]{box-shadow:inset 0 -2px 0 var(--accent)}
-.list .tile[data-insert=before]{box-shadow:inset 2px 0 0 var(--accent)}
-.list .tile[data-insert=after]{box-shadow:inset -2px 0 0 var(--accent)}
 .fmenu .fnote{font-size:11px;color:var(--mute);padding:6px 7px 4px;max-width:210px;line-height:1.35}
 .fsel .chip > span{font-size:12px}
 
@@ -551,3 +543,10 @@ button.folder:hover{border-color:var(--accent)}
 .removehint{position:absolute;z-index:40;top:8px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:5px 11px;border-radius:7px;background:var(--bad);color:#fff;font-size:12px;font-weight:600;box-shadow:var(--shadow);pointer-events:none;white-space:nowrap}
 .main.removing .etable tr.dropon .ename > span[data-folder]:not(.eicon){background:var(--bad);box-shadow:0 0 0 3px var(--bad)}
 .main.removing .etable tr.dropon .eicon, .main.removing .etable tr.dropon .eicon svg{color:var(--bad);fill:var(--bad);stroke:var(--bad)}
+
+/* Indexando: una onda que sale del centro del icono del dispositivo. */
+.dicon,.sicon{position:relative}
+.ipulse{position:absolute;inset:0;margin:auto;border-radius:50%;border:2px solid var(--info);
+  pointer-events:none;animation:ipulse 1.6s ease-out infinite}
+@keyframes ipulse{0%{transform:scale(.35);opacity:.9}100%{transform:scale(1.35);opacity:0}}
+@media (prefers-reduced-motion: reduce){.ipulse{animation:none;opacity:.6}}

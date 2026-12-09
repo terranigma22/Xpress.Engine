@@ -28,7 +28,6 @@ const altName = isMac ? '⌥' : 'Alt';
 const removeName = isMac ? '⌘' : 'Ctrl';
 const removeKey = (k: Keys) => (isMac ? k.meta : k.ctrl);
 import { RecoveryBar } from './Recovery';
-import { TileGrid } from './views/TileGrid';
 import { TodayView } from './views/TodayView';
 import { ExplorerView } from './views/ExplorerView';
 import { useMarquee } from './useMarquee';
@@ -67,12 +66,11 @@ export default function App() {
   const [devices] = usePoll<Device[]>(api.devices, 1500);
   const [feed, setFeed] = useState<FeedItem[]>([]);
   const [network] = usePoll(api.network, 3000);
-  // Se abre en la página en que se dejó.
-  const [page, setPage] = useState<Page>(() => {
-    const saved = localStorage.getItem('page') as Page | null;
-    return saved && ['targets', 'today', 'log', 'settings', 'network', 'config'].includes(saved) ? saved : 'targets';
-  });
-  const [view, setView] = useState<ViewKind>(() => (localStorage.getItem('view') as ViewKind) || 'detailed');
+  // Siempre se abre en Destinos, no donde se dejó.
+  const [page, setPage] = useState<Page>('targets');
+  // Claves de cuando se recordaba dónde se cerró: ya no se usan.
+  useEffect(() => { for (const k of ['page', 'explore', 'peer']) localStorage.removeItem(k); }, []);
+  const [view, setView] = useState<ViewKind>(() => localStorage.getItem('view') === 'compact' ? 'compact' : 'detailed');
   const [selection, setSelection] = useState<number[]>([]);
   // Lector elegido: uno a la vez. Los botones de lector actúan sobre él.
   const [pickedReader, setReaderSel] = useState<string | null>(null);
@@ -110,19 +108,17 @@ export default function App() {
   const [error, setError] = useState<string>();
   const [ask, setAsk] = useState<{ ids: number[] } | null>(null);
   const [recovery, setRecovery] = useState<SessionView>();
-  // Explorador interno abierto (sustituye a la lista): el destino y la carpeta. Se recuerda.
-  // Con la raíz: tras reiniciar, el mismo número puede ser otro dispositivo. `peer`: el equipo de ese disco.
-  const [explore, setExplore] = useState<{ id: number; root: string; path: string; peer?: string } | null>(() => {
-    try { return JSON.parse(localStorage.getItem('explore') ?? 'null'); } catch { return null; }
-  });
+  // Explorador interno abierto (sustituye a la lista): el destino y la carpeta. Al abrir la app, cerrado:
+  // se empieza en la lista de Destinos. Con la raíz: el mismo número puede ser otro dispositivo.
+  // `peer`: el equipo de ese disco.
+  const [explore, setExplore] = useState<{ id: number; root: string; path: string; peer?: string } | null>(null);
   const exploreRef = useRef(explore);
   // En Dispositivos, lo que se suelta no se copia: son carpetas de red que se registran.
   const pageRef = useRef(page);
   pageRef.current = page;
   const [sessions, setSessions] = useState<SessionView[]>([]);
-  // El equipo emparejado en cuya página de Destinos se está (null: la de este). Se recuerda.
-  const [peer, setPeer] = useState<string | null>(() => localStorage.getItem('peer'));
-  useEffect(() => { if (peer) localStorage.setItem('peer', peer); else localStorage.removeItem('peer'); }, [peer]);
+  // El equipo emparejado en cuya página de Destinos se está (null: la de este). Al abrir, la de este.
+  const [peer, setPeer] = useState<string | null>(null);
   const peers = network?.peers ?? [];
   const peerInfo = peers.find(p => p.id === peer);
   // Mientras no llega la lista de equipos, se da por bueno (así no parpadea la propia al abrir).
@@ -202,8 +198,7 @@ export default function App() {
   useEffect(() => { localStorage.setItem('filter', JSON.stringify(filter)); }, [filter]);
   useEffect(() => { localStorage.setItem('sort', JSON.stringify(sort)); }, [sort]);
   useEffect(() => { localStorage.setItem('manualOrder', JSON.stringify(manual)); }, [manual]);
-  useEffect(() => { localStorage.setItem('page', page); }, [page]);
-  useEffect(() => { localStorage.setItem('explore', JSON.stringify(explore)); exploreRef.current = explore; }, [explore]);
+  useEffect(() => { exploreRef.current = explore; }, [explore]);
 
   const fail = useCallback((e: unknown) => {
     setError(e instanceof Error ? e.message : String(e));
@@ -342,7 +337,7 @@ export default function App() {
       const over = document.elementFromPoint(m.clientX, m.clientY)?.closest('[data-id]');
       if (!over || !list.contains(over)) return;
       const r = over.getBoundingClientRect();
-      after = over.classList.contains('tile') ? m.clientX > r.left + r.width / 2 : m.clientY > r.top + r.height / 2;
+      after = m.clientY > r.top + r.height / 2;
       if (mark !== over) unmark();
       mark = over;
       over.setAttribute('data-insert', after ? 'after' : 'before');
@@ -667,7 +662,6 @@ export default function App() {
             )}
             {view === 'detailed' && <DetailedList {...viewProps} />}
             {view === 'compact' && <CompactList {...viewProps} />}
-            {view === 'tiles' && <TileGrid {...viewProps} />}
             {targets.length > 0 && visible.length === 0 && !query && (
               <div className="blank"><Icon name="filter" size={22} />
                 <b>Ningún destino con este filtro</b>
