@@ -20,6 +20,7 @@ interface Choice {
   key: string;
   icon: IconName;
   label: string;
+  short: string;
   hint: string;
   mode: DropMode;
   only: boolean;
@@ -36,16 +37,23 @@ export function DropChoice({ ask, onClose }: { ask: DropAsk; onClose: () => void
   const root = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: ask.x, top: ask.y });
   const mode = (m: DropMode) => modes.find(x => x.mode === m)!;
+  // Una línea corta bajo cada opción; lo largo, al pasar el ratón.
+  const short: Record<string, string> = {
+    copy: 'No borra nada', 'copy-only': 'Sin carpetas',
+    move: 'Quita el origen al terminar', 'move-only': 'Sin carpetas; quita el origen',
+    differences: 'Borra lo que sobra', mirror: 'Borra lo que sobra y copia lo que falta',
+    sync: 'Como Espejo, moviendo lo cambiado de sitio',
+  };
   const plain = (m: DropMode, only: boolean): Choice => {
     const d = mode(m);
     return only
-      ? { key: `${m}-only`, icon: 'file', label: `${d.label} solo ficheros`, hint: 'Todo suelto, sin sus carpetas', mode: m, only: true, cur: ask.mode === m && ask.only }
-      : { key: m, icon: d.icon, label: d.label, hint: d.hint, mode: m, only: false, cur: ask.mode === m && !ask.only };
+      ? { key: `${m}-only`, icon: 'file', label: `${d.label} solo ficheros`, short: short[`${m}-only`], hint: 'Todo suelto, sin sus carpetas', mode: m, only: true, cur: ask.mode === m && ask.only }
+      : { key: m, icon: d.icon, label: d.label, short: short[m], hint: d.hint, mode: m, only: false, cur: ask.mode === m && !ask.only };
   };
   const top: Choice[] = ask.peer
     ? [plain('copy', false), plain('copy', true)]
     : [plain('copy', false), plain('copy', true), plain('move', false), plain('move', true),
-      { key: 'remove', icon: 'trash', label: 'Quitar lo tirado', hint: 'Como soltar con ⌘/Ctrl: quita del dispositivo lo que es el mismo fichero (se confirma)', mode: 'copy', only: ask.only, remove: true, cur: false }];
+      { key: 'remove', icon: 'trash', label: 'Quitar lo tirado', short: 'Lo borra del destino', hint: 'Como soltar con ⌘/Ctrl: quita del dispositivo lo que es el mismo fichero (se confirma)', mode: 'copy', only: ask.only, remove: true, cur: false }];
   const erase: Choice[] = ask.peer ? [] : (['differences', 'mirror', 'sync'] as DropMode[])
     .map(m => ({ ...plain(m, false), only: ask.only, cur: ask.mode === m }));
   // Si lo puesto no está entre las opciones (otro equipo), sale marcado Copiar.
@@ -71,10 +79,10 @@ export function DropChoice({ ask, onClose }: { ask: DropAsk; onClose: () => void
   }, [onClose]);
 
   const item = (c: Choice) => (
-    <button key={c.key} role="menuitem" className={c.cur ? 'cur' : ''}
+    <button key={c.key} role="menuitem" className={c.cur ? 'cur' : ''} data-tip={c.hint}
       onClick={() => { onClose(); ask.run(c.mode, c.only, c.remove); }}>
       <Icon name={c.icon} size={14} />
-      <span><b>{c.label}</b><small>{c.hint}</small></span>
+      <span><b>{c.label}</b><small>{c.short}</small></span>
     </button>
   );
   return (
