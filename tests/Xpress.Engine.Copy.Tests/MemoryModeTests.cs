@@ -139,7 +139,9 @@ public sealed class MemoryModeTests
         using var src = new TempDir("src");
         using var dst = new TempDir("dst");
         var file = src.File("grande.bin", 20 * Chunk, seed: 3);
+        var readerHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var holdReader = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var startWriter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var holdWriter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var writerHolding = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var reads = 0;
@@ -153,12 +155,20 @@ public sealed class MemoryModeTests
         var target = engine.AddTarget(dst.Path);
         io.BeforeRead = async (_, _) =>
         {
-            // Tras seis bloques el lector se para: lo ya escrito vuelve al pool.
-            if (Interlocked.Increment(ref reads) == 7) await holdReader.Task;
+            // Tras seis bloques el lector se para: sin leer más, no reutiliza los búferes que el
+            // escritor devuelve y el reparto retenido/en uso deja de moverse.
+            if (Interlocked.Increment(ref reads) == 7)
+            {
+                readerHeld.TrySetResult();
+                await holdReader.Task;
+            }
         };
         io.BeforeWrite = async (_, _) =>
         {
-            // El sexto bloque se queda en el escritor: hay RAM en uso mientras los demás ya volvieron.
+            // Nada se escribe hasta que el lector está parado (6 bloques publicados): así los búferes
+            // del pool no se reutilizan a mitad de la prueba.
+            await startWriter.Task;
+            // El sexto bloque se queda en el escritor: hay RAM en uso mientras los cinco anteriores volvieron.
             if (Interlocked.Increment(ref writes) == 6)
             {
                 writerHolding.TrySetResult();
@@ -169,11 +179,15 @@ public sealed class MemoryModeTests
         var job = engine.Copy([file], [target]);
         try
         {
+            await readerHeld.Task.WaitAsync(Timeout, Ct);   // lector parado con 6 bloques publicados
+            startWriter.TrySetResult();                     // el escritor escribe 1..5 y se para en el 6
             await writerHolding.Task.WaitAsync(Timeout, Ct);
-            // Maintain solo vacía si el pool retiene más de lo que está en uso (bloques 6 y 7): hay que
-            // esperar a que vuelvan los bloques 1 a 5. Con solo 3 devueltos, el lector podía reutilizar
-            // uno y quedar 2 contra 2 (en Windows, a veces): con 5 sobra.
-            await WaitUntilAsync(() => engine.Memory.Shared.Pool.RetainedBytes > engine.Memory.Shared.InUse, "el pool retiene más de lo que está en uso");
+
+            // 5 búferes devueltos y no reutilizados; 2 trozos en uso: el bloque 6 (lo retiene el
+            // escritor) y la reserva del 7 (el lector está parado antes de leerlo).
+            Assert.True(
+                engine.Memory.Shared.Pool.RetainedBytes > engine.Memory.Shared.InUse,
+                $"el pool retiene más de lo que está en uso (retenido={engine.Memory.Shared.Pool.RetainedBytes}, en uso={engine.Memory.Shared.InUse})");
             Assert.True(engine.Memory.Shared.InUse > 0, "hay trabajo en curso");
             Assert.False(job.Completion.IsCompleted, "la copia sigue viva");
 
@@ -186,22 +200,13 @@ public sealed class MemoryModeTests
         }
         finally
         {
+            startWriter.TrySetResult();
             holdWriter.TrySetResult();
             holdReader.TrySetResult();
         }
 
         await job.Completion.WaitAsync(Timeout, Ct);
         Assertions.SameFile(file, Path.Combine(dst.Path, "grande.bin"));
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition, string what)
-    {
-        var until = DateTime.UtcNow + Timeout;
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < until, what);
-            await Task.Delay(10, Ct);
-        }
     }
 
     /// <summary>RAM libre fija: 0 bytes (el fichero nunca «cabe» en la libre).</summary>
