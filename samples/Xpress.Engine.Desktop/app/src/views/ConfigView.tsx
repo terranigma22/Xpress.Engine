@@ -5,6 +5,7 @@ import { Dropdown } from '../Dropdown';
 import { Icon, type IconName } from '../icons';
 import { structureCategories, structureOf, structures } from '../model';
 import { savedTheme, setTheme, type Theme } from '../theme';
+import { TelegramTab } from './TelegramTab';
 
 type BoolKey = 'unbufferedInternal' | 'unbufferedNetwork' | 'unbufferedExternal' | 'unbufferedMemory';
 
@@ -22,6 +23,7 @@ const tabs = [
   { id: 'write', icon: 'hdd', label: 'Escritura', hint: 'Cómo se escribe en cada tipo de dispositivo' },
   { id: 'ram', icon: 'stack', label: 'Memoria', hint: 'Cuánta RAM usa la copia' },
   { id: 'index', icon: 'search', label: 'Indexado', hint: 'Cuánto recuerda el explorador de cada dispositivo' },
+  { id: 'telegram', icon: 'send', label: 'Telegram', hint: 'Publicar en tu canal cómo va cada dispositivo' },
 ] as const;
 type Tab = typeof tabs[number]['id'];
 
@@ -49,6 +51,7 @@ export function ConfigView({ settings, onSave, snapshot }: {
         : tab === 'structure' ? <StructureTab settings={settings} onSave={onSave} />
         : tab === 'write' ? <WriteTab settings={settings} onSave={onSave} />
         : tab === 'ram' ? <RamTab settings={settings} onSave={onSave} snapshot={snapshot} />
+        : tab === 'telegram' ? <TelegramTab />
         : <IndexTab settings={settings} onSave={onSave} />}
     </div>
   );

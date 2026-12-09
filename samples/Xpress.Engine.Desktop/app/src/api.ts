@@ -182,6 +182,23 @@ export interface NetworkStatus {
 }
 
 /** La página en vivo para los clientes: solo lectura, en su propio puerto (5202), apagada de fábrica. */
+/** Telegram: publicar en un canal cómo va cada dispositivo. El token nunca vuelve del servidor. */
+export interface TelegramStatus {
+  /** Este servidor puede publicar en Telegram. */
+  available: boolean;
+  enabled: boolean;
+  hasToken: boolean;
+  /** El @usuario del bot (sin la arroba), si hay token. */
+  bot?: string | null;
+  /** @canal o el número del chat. */
+  chat: string;
+  /** Cada cuántos segundos se actualiza el canal. */
+  interval: number;
+  /** El último error de Telegram, en claro. */
+  error?: string | null;
+  lastSent?: string | null;
+}
+
 export interface LiveStatus {
   /** Este servidor puede abrirla (arrancado con red). */
   available: boolean;
@@ -488,6 +505,12 @@ export const api = {
   /** Abre la página en vivo en el navegador de este equipo (la enciende si está apagada). */
   /** Abre la página en vivo en el navegador por esa dirección (o la más a mano); la enciende si hace falta. */
   openLive: (address?: string) => call<LiveStatus>('/live/open', { method: 'POST', body: JSON.stringify({ address: address ?? null }) }),
+  telegram: () => call<TelegramStatus>('/telegram'),
+  /** Token vacío lo borra; uno nuevo se comprueba con Telegram antes de guardarlo. */
+  setTelegram: (change: { token?: string; chat?: string; enabled?: boolean; interval?: number }) =>
+    call<TelegramStatus>('/telegram', { method: 'POST', body: JSON.stringify(change) }),
+  /** Manda un mensaje de prueba al canal. */
+  testTelegram: () => call<TelegramStatus>('/telegram/test', { method: 'POST' }),
   /** Crea un código para que otro equipo se empareje con este. */
   networkCode: () => call<NetworkStatus>('/network/code', { method: 'POST' }),
   /** Busca la app en esa IP y la añade a la lista. */

@@ -57,6 +57,7 @@ const paths = {
   trash: <><path d="M4 7h16M10 11v6M14 11v6" /><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></>,
   chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   theme: <><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" /></>,
+  send: <><path d="M21 3L3 10.5l7 2.5 2.5 7z" /><path d="M10 13l5-5" /></>,
   files: <><path d="M15 3H8a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V6z" /><path d="M15 3v3h3M3 8v11a2 2 0 0 0 2 2h9" /></>,
 };
 

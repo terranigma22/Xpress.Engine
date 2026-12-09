@@ -27,7 +27,7 @@ public class HostFixture : IAsyncLifetime
     public string DataDir => _dataDir;
     public IServiceProvider Services => _app!.Services;
 
-    public async ValueTask InitializeAsync()
+    public virtual async ValueTask InitializeAsync()
     {
         Directory.CreateDirectory(DeviceRoot);
         // Los ajustes (y con ellos el diario, el historial y el registro) van a la carpeta temporal.
@@ -49,7 +49,7 @@ public class HostFixture : IAsyncLifetime
     /// <summary>Cómo se registra el host: por defecto, solo con los dispositivos falsos.</summary>
     protected virtual void Configure(XpressEngineHostOptions o) => o.Devices = Devices;
 
-    public async ValueTask DisposeAsync()
+    public virtual async ValueTask DisposeAsync()
     {
         Http.Dispose();
         if (_app is not null)

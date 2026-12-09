@@ -27,6 +27,8 @@ builder.Services.AddXpressEngine(o =>
     o.EngineServices = DemoMode.Services();
     o.Network = network;
     o.Live = options.LivePort is { } livePort ? new XpressLiveOptions { Port = livePort } : null;
+    // Telegram solo sale a internet si el usuario lo enciende con su bot y su canal.
+    o.Telegram = new Xpress.Engine.Host.Services.Telegram.XpressTelegramOptions();
 });
 
 var app = builder.Build();
