@@ -16,6 +16,8 @@ public sealed class AutoAttach
     {
         _attacher = new DeviceAttacher<Device>(engine, new Policy(engine, settings, scanner, options));
         _attacher.ScanFailed += e => feed.Note($"Error al revisar dispositivos: {e.Message}", "bad");
+        if (DeviceProvider.Phones is { } phones)
+            phones.ReadFailed += (device, e) => feed.Note($"No se pudo leer el celular ({device}): {e.Message}", "warn");
         _attacher.Attached += (device, target) =>
             feed.Note($"{device.Name} conectado: listo como destino ({(target.Config.Read is IsolatedRead ? "aislado" : "compartido")}, {(target.WriteMode == WriteMode.Unbuffered ? "sin búfer" : "con búfer")})", "acc");
         _attacher.AttachFailed += (device, e) => feed.Note($"{device.Name}: no se puede usar como destino ({e.Message})", "bad");
