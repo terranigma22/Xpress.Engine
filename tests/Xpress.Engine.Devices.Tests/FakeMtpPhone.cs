@@ -33,6 +33,15 @@ internal sealed class FakeMtpPhone : IWpd, IMtpConnector
     public List<string> Violations { get; } = [];
 
     public int Reverts { get; private set; }
+
+    /// <summary>Veces que se le preguntó por sus datos (la lista) mientras subía un fichero.</summary>
+    public int ReadsWhileBusy { get; private set; }
+
+    /// <summary>Cuántas veces más contestará «ocupado» al renombrar (otro programa usándolo).</summary>
+    public int BusyRenames { get; set; }
+
+    /// <summary>El «ocupado» de WPD (ERROR_BUSY).</summary>
+    public static IOException Busy() => new("Ya se está usando el recurso solicitado. (0x800700AA)", unchecked((int)0x800700AA));
     public int IdChanges { get; private set; }
 
     /// <summary>Antes de cada escritura (ruta del objeto, bytes ya escritos): para cortar en un momento exacto.</summary>
@@ -89,9 +98,18 @@ internal sealed class FakeMtpPhone : IWpd, IMtpConnector
 
     IReadOnlyList<string> IWpd.Devices() => _plugged ? [PnpId] : [];
 
-    WpdDevice IWpd.Read(string pnpId) =>
-        new("MTP: 1.00", "R58N123", "samsung", "SM-G991B", "Galaxy S21",
+    WpdDevice IWpd.Read(string pnpId)
+    {
+        // Como el Redmi: abrirlo mientras sube un fichero contesta «ocupado».
+        lock (_sync)
+            if (_objects.Values.Any(o => o.Upload is not null) || _inCall > 0)
+            {
+                ReadsWhileBusy++;
+                throw Busy();
+            }
+        return new("MTP: 1.00", "R58N123", "samsung", "SM-G991B", "Galaxy S21",
             [new WpdStorage(StorageId, "{storage-int}", "Interno", null, 1L << 40, 1L << 39)]);
+    }
 
     // ───────── IMtpConnector ─────────
 
@@ -155,6 +173,11 @@ internal sealed class FakeMtpPhone : IWpd, IMtpConnector
 
         public void Rename(string objectId, string name) => Call(() =>
         {
+            if (phone.BusyRenames > 0)
+            {
+                phone.BusyRenames--;
+                throw Busy();
+            }
             var o = phone._objects[objectId];
             phone._objects.Remove(objectId);
             o.Name = name;

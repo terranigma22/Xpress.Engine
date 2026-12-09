@@ -190,7 +190,7 @@ public sealed class MtpTargetDriver : ITargetDriver
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var piece = data.Slice(done, Math.Min(slice, data.Length - done));
-                lease.Run(_ => upload.Write(piece.Span));
+                lease.Once(_ => upload.Write(piece.Span));
             }
             _written += data.Length;
             return ValueTask.CompletedTask;
@@ -203,10 +203,10 @@ public sealed class MtpTargetDriver : ITargetDriver
                 if (_written != request.Length)
                 {
                     // MTP no confirma un objeto incompleto: se descarta.
-                    lease.Run(_ => upload.Revert());
+                    lease.Once(_ => upload.Revert());
                     throw EngineErrors.Reason(ReasonCode.WrongSize, _written, request.Length);
                 }
-                lease.Run(_ => upload.Commit());
+                lease.Once(_ => upload.Commit());
                 _committed = true;
                 CloseUpload();
                 lease.Forget(folder);
@@ -237,7 +237,7 @@ public sealed class MtpTargetDriver : ITargetDriver
         {
             try
             {
-                if (!_committed && _uploadOpen) lease.Run(_ => upload.Revert());   // el teléfono descarta el objeto
+                if (!_committed && _uploadOpen) lease.Once(_ => upload.Revert());   // el teléfono descarta el objeto
                 CloseUpload();
                 // Hay teléfonos que dejan algo pese a Revert, o ya se confirmó: se borra.
                 lease.Forget(folder);

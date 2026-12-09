@@ -81,6 +81,36 @@ public sealed class MtpDeviceProviderTests
     }
 
     [Fact]
+    public void A_failed_read_keeps_what_was_known_until_wpd_stops_listing_the_phone()
+    {
+        var wpd = new FakeWpd();
+        wpd.Devices["redmi"] = Phone("R1", "Redmi", new WpdStorage("s1", "{a}", "Interno", null, 10 * GB, 5 * GB));
+        var provider = new MtpDeviceProvider(wpd) { RetryInterval = TimeSpan.Zero, InfoInterval = TimeSpan.Zero };
+        provider.Refresh();
+        Assert.Single(provider.List());
+
+        // «Ocupado» (otro programa lo usa): un fallo al leer no es que se fuera.
+        wpd.Failing["redmi"] = new IOException("Ya se está usando el recurso solicitado.");
+        provider.Refresh();
+        provider.Refresh();
+        Assert.Single(provider.List());
+
+        // Bloqueado: la lectura contesta bien, sin almacenamientos. Eso sí lo quita.
+        wpd.Failing.Remove("redmi");
+        wpd.Devices["redmi"] = Phone("R1", "Redmi");
+        provider.Refresh();
+        Assert.Empty(provider.List());
+
+        // Vuelve y luego WPD deja de listarlo (cable fuera): se quita.
+        wpd.Devices["redmi"] = Phone("R1", "Redmi", new WpdStorage("s1", "{a}", "Interno", null, 10 * GB, 5 * GB));
+        provider.Refresh();
+        Assert.Single(provider.List());
+        wpd.Devices.Remove("redmi");
+        provider.Refresh();
+        Assert.Empty(provider.List());
+    }
+
+    [Fact]
     public void Without_wpd_the_list_is_empty_and_the_error_is_reported_once()
     {
         var wpd = new FakeWpd { ListError = new InvalidOperationException("Sin WPD") };

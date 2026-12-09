@@ -59,6 +59,15 @@ internal sealed class MtpPhone(IMtpConnector connector)
         return new Lease(this, pnpId);
     }
 
+    /// <summary>«Ocupado» de WPD (ERROR_BUSY, 0x800700AA): otro está usando el teléfono ahora.</summary>
+    internal static bool IsBusy(Exception e) => e.HResult == unchecked((int)0x800700AA) || e.InnerException is { } inner && IsBusy(inner);
+
+    private const int BusyAttempts = 5;
+    private static readonly TimeSpan BusyPause = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Lo coge solo si está libre ahora mismo; si no, null (está copiando).</summary>
+    public Lease? TryEnter(string pnpId) => _gate.Wait(0) ? new Lease(this, pnpId) : null;
+
     /// <summary>El teléfono cogido: solo quien lo tiene habla con él, y lo suelta una vez.</summary>
     public sealed class Lease : IDisposable
     {
@@ -72,12 +81,38 @@ internal sealed class MtpPhone(IMtpConnector connector)
             _pnpId = pnpId;
         }
 
-        /// <summary>Hace una operación con plazo. Si falla, la conexión se cierra y se reabre la próxima vez.</summary>
+        /// <summary>
+        /// Hace una operación que se puede repetir (mirar, crear carpeta, abrir subida, renombrar,
+        /// borrar, leer). Si el teléfono contesta «ocupado» (otro programa lo está usando), espera un
+        /// poco y la repite unas veces antes de darla por fallida.
+        /// </summary>
         public T Run<T>(Func<IMtpSession, T> operation)
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try { return Once(operation); }
+                catch (Exception e) when (IsBusy(e) && attempt < BusyAttempts)
+                {
+                    Thread.Sleep(BusyPause * attempt);   // breve: el otro suelta el teléfono enseguida
+                }
+            }
+        }
+
+        public void Run(Action<IMtpSession> operation) => Run(s => { operation(s); return true; });
+
+        /// <summary>
+        /// Hace una operación una sola vez, con plazo: las de una subida en curso (escribir, confirmar,
+        /// descartar), que no se pueden repetir. Si falla, la conexión se cierra y se reabre la próxima vez.
+        /// </summary>
+        public T Once<T>(Func<IMtpSession, T> operation)
         {
             var session = _phone.Session(_pnpId);
             using var watch = new Timer(_ => _phone.OnHang(session), null, _phone.Watchdog, Timeout.InfiniteTimeSpan);
             try { return operation(session); }
+            catch (Exception e) when (IsBusy(e))
+            {
+                throw;   // ocupado no es un fallo de la conexión: se queda abierta
+            }
             catch (OperationCanceledException e)
             {
                 // Cancel (teléfono colgado) no es cancelar la copia: es un fallo del teléfono.
@@ -93,7 +128,7 @@ internal sealed class MtpPhone(IMtpConnector connector)
             }
         }
 
-        public void Run(Action<IMtpSession> operation) => Run(s => { operation(s); return true; });
+        public void Once(Action<IMtpSession> operation) => Once(s => { operation(s); return true; });
 
         /// <summary>Lo que hay en una carpeta, por nombre (de la caché si ya se miró).</summary>
         public Dictionary<string, MtpEntry> List(string folderId)

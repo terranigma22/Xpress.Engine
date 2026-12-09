@@ -20,6 +20,8 @@ public sealed class MtpTargetDriverTests
         {
             Watchdog = watchdog ?? TimeSpan.FromSeconds(60),
             HungPause = TimeSpan.FromMilliseconds(500),
+            InfoInterval = TimeSpan.Zero,    // cada repaso vuelve a leerlo (si puede)
+            RetryInterval = TimeSpan.Zero,
         };
         provider.Refresh();
         var root = Assert.Single(provider.List()).Root;
@@ -80,6 +82,54 @@ public sealed class MtpTargetDriverTests
         SameTree(show, phone);
         Assert.Equal(6, phone.IdChanges);   // cada renombrado cambió el id: el driver lo volvió a buscar
         await WaitUntilAsync(() => !phone.HasMarker, "la marca se quita al terminar");
+    }
+
+    [Fact]
+    public async Task The_device_list_never_asks_the_phone_while_it_copies_and_it_never_shows_disconnected()
+    {
+        using var src = new TempDir();
+        var show = MakeShow(src, files: 6, size: 400_000);
+        var phone = new FakeMtpPhone();
+        var (provider, driver) = Connect(phone);
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var target = engine.AddTarget(driver, Config);
+        var job = engine.Copy([show], [target]);
+        var everDisconnected = false;
+        // La lista se repasa sin parar mientras copia (en la app, cada 2 s; aquí, sin pausa).
+        var refresher = Task.Run(async () =>
+        {
+            while (!job.Completion.IsCompleted)
+            {
+                provider.Refresh();
+                if (!target.IsConnected) everDisconnected = true;
+                await Task.Delay(5);
+            }
+        }, Ct);
+
+        Assert.Equal(new JobResult(6, 0, 0, 0), await job.Completion.WaitAsync(Timeout, Ct));
+        await refresher;
+        Assert.False(everDisconnected, "nunca sale desconectado mientras copia");
+        Assert.Equal(0, phone.ReadsWhileBusy);   // nunca se le preguntó mientras trabajaba
+        Assert.Single(provider.List());
+        SameTree(show, phone);
+    }
+
+    [Fact]
+    public async Task A_phone_busy_for_a_moment_is_asked_again_and_nothing_fails()
+    {
+        using var src = new TempDir();
+        var show = MakeShow(src, files: 3, size: 100_000);
+        var phone = new FakeMtpPhone { BusyRenames = 2 };
+        var (_, driver) = Connect(phone);
+
+        await using var engine = CopyEngine.Create(new EngineOptions { SharedChunk = 64.KB() });
+        var target = engine.AddTarget(driver, Config);
+        var result = await engine.Copy([show], [target]).Completion.WaitAsync(Timeout, Ct);
+
+        Assert.Equal(new JobResult(3, 0, 0, 0), result);
+        Assert.Equal(0, phone.BusyRenames);
+        SameTree(show, phone);
     }
 
     [Fact]

@@ -124,8 +124,18 @@ public sealed class MtpDeviceProvider : IDeviceProvider
         }
     }
 
-    /// <summary>Una vuelta completa, en el hilo que llama (los tests la usan directamente).</summary>
+    /// <summary>
+    /// Una vuelta completa, en el hilo que llama (los tests la usan directamente). Nunca dos a la vez:
+    /// una lectura vieja que terminara tarde pisaría a una más nueva.
+    /// </summary>
     internal void Refresh()
+    {
+        lock (_refreshing) RefreshOnce();
+    }
+
+    private readonly Lock _refreshing = new();
+
+    private void RefreshOnce()
     {
         IReadOnlyList<string> ids;
         try { ids = _wpd.Devices(); }
@@ -149,28 +159,40 @@ public sealed class MtpDeviceProvider : IDeviceProvider
 
         foreach (var id in due)
         {
-            IReadOnlyList<DeviceInfo> devices;
-            Dictionary<string, MtpLocation> locations;
-            Exception? error = null;
-            try
+            // Un teléfono con driver se lee por su mismo candado: abrirlo mientras sube un fichero
+            // le quita el turno (MTP hace una cosa a la vez: «ocupado», 0x800700AA). Si está
+            // copiando, no se le pregunta: vale lo último que se supo.
+            MtpPhone? phone;
+            lock (_sync) phone = _entries.TryGetValue(id, out var known) && known.PhoneKey is { } key ? _phones.GetValueOrDefault(key) : null;
+            MtpPhone.Lease? lease = null;
+            if (phone is not null && (lease = phone.TryEnter(id)) is null)
             {
-                var read = _wpd.Read(id);
-                devices = Describe(id, read);
-                locations = Locations(id, read);
+                lock (_sync) if (_entries.TryGetValue(id, out var busy)) busy.NextUtc = DateTime.UtcNow + RetryInterval;
+                continue;
             }
+
+            WpdDevice? read = null;
+            Exception? error = null;
+            try { read = _wpd.Read(id); }
             catch (Exception e)   // un teléfono que no responde no frena a los demás: se reintenta
             {
-                devices = [];
-                locations = [];
                 error = e;
             }
+            finally { lease?.Dispose(); }
+
             Entry? entry;
             lock (_sync)
             {
                 if (!_entries.TryGetValue(id, out entry)) continue;   // se quitó mientras se leía
-                entry.Devices = devices;
-                entry.Locations = locations;
-                entry.NextUtc = DateTime.UtcNow + (devices.Count == 0 ? RetryInterval : InfoInterval);
+                // Un fallo al leer no es «se fue»: sigue en la lista de WPD, así que vale lo último
+                // bueno. Solo una lectura buena sin almacenamientos (bloqueado, «Solo cargar») lo quita.
+                if (read is not null)
+                {
+                    entry.Devices = Describe(id, read);
+                    entry.Locations = Locations(id, read);
+                    entry.PhoneKey ??= PhoneKey(id, read);
+                }
+                entry.NextUtc = DateTime.UtcNow + (error is not null || entry.Devices.Count == 0 ? RetryInterval : InfoInterval);
             }
             if (error is null) entry.Error = null;
             else Report(id, ref entry.Error, error);
@@ -227,7 +249,10 @@ public sealed class MtpDeviceProvider : IDeviceProvider
     private static string StorageKey(WpdStorage storage) => Clean(storage.PersistentId) ?? storage.ObjectId;
 
     private static string RootFor(string pnpId, WpdDevice device, WpdStorage storage) =>
-        $"{Scheme}{Uri.EscapeDataString(Clean(device.Serial) ?? pnpId)}/{Uri.EscapeDataString(StorageKey(storage))}/";
+        $"{Scheme}{PhoneKey(pnpId, device)}/{Uri.EscapeDataString(StorageKey(storage))}/";
+
+    /// <summary>La clave del teléfono en sus raíces (y en <see cref="DriverFor"/>): su serie, o su id PnP.</summary>
+    private static string PhoneKey(string pnpId, WpdDevice device) => Uri.EscapeDataString(Clean(device.Serial) ?? pnpId);
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
@@ -235,6 +260,8 @@ public sealed class MtpDeviceProvider : IDeviceProvider
     {
         public IReadOnlyList<DeviceInfo> Devices = [];
         public Dictionary<string, MtpLocation> Locations = [];
+        /// <summary>La clave de su teléfono (para leerlo por el candado de su driver), en cuanto se sabe.</summary>
+        public string? PhoneKey;
         public DateTime NextUtc;
         public string? Error;
     }
