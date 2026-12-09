@@ -42,6 +42,15 @@ public sealed class TelegramClient(XpressTelegramOptions options) : IDisposable
         return r.Ok ? TelegramResult<bool>.Success(true) : TelegramResult<bool>.From(r);
     }
 
+    /// <summary>Borra un mensaje ya publicado (el de progreso al terminar). Que ya no esté cuenta como bien.</summary>
+    public async Task<TelegramResult<bool>> DeleteAsync(string token, string chat, long messageId, CancellationToken ct)
+    {
+        var r = await CallAsync(token, "deleteMessage", new { chat_id = chat, message_id = messageId }, ct);
+        var gone = r.Description?.Contains("message to delete not found", StringComparison.OrdinalIgnoreCase) == true
+            || r.Description?.Contains("message can't be deleted", StringComparison.OrdinalIgnoreCase) == true;
+        return r.Ok || gone ? TelegramResult<bool>.Success(true) : TelegramResult<bool>.From(r);
+    }
+
     private async Task<Reply> CallAsync(string token, string method, object body, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(token)) return new Reply(false, null, "Falta el token del bot.", null, null);

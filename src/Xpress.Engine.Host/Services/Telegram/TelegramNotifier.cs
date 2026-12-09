@@ -9,8 +9,9 @@ public sealed record TelegramStatus(
 
 /// <summary>
 /// Cada <see cref="Settings.TelegramInterval"/> segundos mira lo que enseña la página en vivo y lo
-/// publica en el canal (<see cref="TelegramPublisher"/>). Apagado, o sin bot o sin canal, no llama a
-/// nadie. Un fallo de Telegram se anota en el registro (una vez, hasta que cambie) y nunca toca la copia.
+/// publica en el canal (<see cref="TelegramPublisher"/>), sin el fichero en curso ni rutas. Apagado,
+/// o sin bot o sin canal, no llama a nadie. Un fallo de Telegram se anota en el registro (una vez,
+/// hasta que cambie) y nunca toca la copia.
 /// </summary>
 public sealed class TelegramNotifier(
     XpressTelegramOptions options, TelegramClient client, Settings settings,
@@ -59,7 +60,8 @@ public sealed class TelegramNotifier(
                 Publisher.Reset();
                 return;
             }
-            var state = LiveStates.Build(snapshots, devices, settings.Live().ShowFiles);
+            // Nunca el fichero en curso: el canal no publica nombres de fichero, aunque la página en vivo los enseñe.
+            var state = LiveStates.Build(snapshots, devices, showFiles: false);
             var budget = Math.Max(2, options.CallsPerMinute * t.Interval / 60);
             try
             {

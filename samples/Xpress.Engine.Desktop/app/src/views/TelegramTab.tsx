@@ -6,8 +6,9 @@ import { Icon } from '../icons';
 const intervals = [10, 15, 30, 60];
 
 /**
- * Telegram: la app publica en el canal del usuario lo mismo que la página en vivo (un mensaje por
- * dispositivo que se va actualizando y un aviso al terminar). Cada uno usa su propio bot.
+ * Telegram: la app publica en el canal del usuario un mensaje por dispositivo que se actualiza
+ * mientras copia y, al terminar, lo borra y manda un aviso con los ficheros y lo que pesan. Cada uno
+ * usa su propio bot.
  */
 export function TelegramTab() {
   const [status, setStatus] = useState<TelegramStatus | null>(null);
@@ -50,7 +51,7 @@ export function TelegramTab() {
   return (
     <div className="page wide" role="tabpanel">
       <h2>Telegram</h2>
-      <p className="mute">Publica en tu canal lo mismo que enseña la página en vivo: un mensaje por dispositivo que se va actualizando mientras copia (sin sonar) y un aviso cuando termina, para que tus clientes sepan por dónde va el suyo. Nunca se publican rutas del equipo.</p>
+      <p className="mute">Publica en tu canal cómo va cada dispositivo: un mensaje que se actualiza mientras copia (sin sonar) y, al terminar, un aviso con los ficheros copiados y lo que pesan. El mensaje de progreso se borra al acabar. Nunca se publican rutas del equipo ni nombres de fichero.</p>
       <div className="devlist">
         <label className="dev">
           <Icon name="send" size={16} />

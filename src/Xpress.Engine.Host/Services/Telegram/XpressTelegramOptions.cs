@@ -1,8 +1,8 @@
 namespace Xpress.Engine.Host.Services.Telegram;
 
 /// <summary>
-/// Publicar en un canal de Telegram cómo va la copia de cada dispositivo (lo mismo que la página en
-/// vivo). Sin esto (<see cref="Hosting.XpressEngineHostOptions.Telegram"/> a null) no se puede
+/// Publicar en un canal de Telegram cómo va la copia de cada dispositivo (como la página en vivo,
+/// pero sin el fichero en curso ni rutas). Sin esto (<see cref="Hosting.XpressEngineHostOptions.Telegram"/> a null) no se puede
 /// encender. Con opciones, el usuario pone su bot y su canal desde la app (apagado de fábrica).
 /// </summary>
 public sealed class XpressTelegramOptions

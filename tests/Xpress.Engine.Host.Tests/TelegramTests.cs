@@ -81,6 +81,7 @@ public sealed class FakeTelegram : IAsyncDisposable
             "getMe" => Results.Json(new { ok = true, result = new { id = 123456, is_bot = true, username = "prueba_bot" } }),
             "sendMessage" => Results.Json(new { ok = true, result = new { message_id = Interlocked.Increment(ref _nextId) } }),
             "editMessageText" => Results.Json(new { ok = true, result = new { message_id = body.GetProperty("message_id").GetInt64() } }),
+            "deleteMessage" => Results.Json(new { ok = true, result = true }),
             _ => Results.Json(new { ok = false, error_code = 404, description = "Not Found" }, statusCode: 404),
         };
     }
@@ -365,18 +366,19 @@ public sealed class TelegramPublisherTests : IAsyncLifetime
         Assert.Equal("editMessageText", edit.Method);
         Assert.Equal(101, edit.Body.GetProperty("message_id").GetInt64());
         Assert.Contains("7 de 10 ficheros", edit.Text, StringComparison.Ordinal);
-        Assert.Contains("1 con error", edit.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("con error", edit.Text, StringComparison.Ordinal);
 
         _clock.Now = _clock.Now.AddMinutes(3);
         _telegram.Clear();
         await publisher.PublishAsync(State(Target("errors", 9, failed: 1)), FakeTelegram.GoodToken, Chat, 10, Ct);
         var calls = _telegram.Calls.ToList();
-        Assert.Equal(["editMessageText", "sendMessage"], calls.Select(c => c.Method));
-        Assert.Contains("Terminado con errores", calls[0].Text, StringComparison.Ordinal);
+        Assert.Equal(["deleteMessage", "sendMessage"], calls.Select(c => c.Method));
+        Assert.Equal(101, calls[0].Body.GetProperty("message_id").GetInt64());
         Assert.False(calls[1].Silent);
-        Assert.StartsWith("⚠️ Pendrive Juan terminó: 9 ficheros, ", calls[1].Text, StringComparison.Ordinal);
-        Assert.Contains(" en 6 min.", calls[1].Text, StringComparison.Ordinal);
-        Assert.Contains("1 con error", calls[1].Text, StringComparison.Ordinal);
+        Assert.StartsWith("✅ Pendrive Juan terminó: 9 ficheros, ", calls[1].Text, StringComparison.Ordinal);
+        Assert.EndsWith(".", calls[1].Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("error", calls[1].Text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(" en ", calls[1].Text, StringComparison.Ordinal);
 
         // Acabado, no se repite; si vuelve a copiar, mensaje nuevo.
         await publisher.PublishAsync(State(Target("errors", 9, failed: 1)), FakeTelegram.GoodToken, Chat, 10, Ct);
@@ -395,14 +397,122 @@ public sealed class TelegramPublisherTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_file_name_only_while_copying_and_only_if_the_live_page_shows_it()
+    public async Task What_was_already_finished_and_disconnected_is_not_announced_when_it_returns()
+    {
+        var publisher = Publisher();
+        await publisher.PublishAsync(State(Target("off", 10)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("done", 10)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        Assert.Empty(_telegram.Calls);
+    }
+
+    [Fact]
+    public async Task A_finished_device_that_disappears_and_returns_is_not_announced_again()
+    {
+        var publisher = Publisher();
+        await publisher.PublishAsync(State(), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("copy", 2)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("done", 10)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        _telegram.Clear();
+
+        // Se cae de la lista (desconectado) y vuelve igual: mismo final, sin otro aviso.
+        await publisher.PublishAsync(State(), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("done", 10)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        Assert.Empty(_telegram.Calls);
+    }
+
+    [Fact]
+    public async Task A_finished_device_that_disconnects_and_reconnects_is_not_announced_again()
+    {
+        var publisher = Publisher();
+        await publisher.PublishAsync(State(), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("copy", 2)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("done", 10)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        _telegram.Clear();
+
+        // Desconectado con todo entregado: ni «Desconectado» ni otro «terminó».
+        await publisher.PublishAsync(State(Target("off", 10)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("done", 10)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        Assert.Empty(_telegram.Calls);
+    }
+
+    [Fact]
+    public async Task A_finished_device_with_failures_does_not_repeat_after_a_reconnect()
+    {
+        var publisher = Publisher();
+        await publisher.PublishAsync(State(), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("copy", 2)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("errors", 9, failed: 1)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        _telegram.Clear();
+
+        // Se desconecta con trabajo pendiente y vuelve a terminar igual: no se repite el aviso.
+        await publisher.PublishAsync(State(Target("off", 9, failed: 1)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("errors", 9, failed: 1)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        Assert.Empty(_telegram.Calls);
+    }
+
+    [Fact]
+    public async Task A_new_copy_with_the_same_result_does_not_repeat_the_notice()
+    {
+        var publisher = Publisher();
+        await publisher.PublishAsync(State(), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("copy", 2)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("done", 10)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        _telegram.Clear();
+
+        // Vuelve a copiar lo mismo: habrá mensaje de progreso, pero no otro aviso igual.
+        await publisher.PublishAsync(State(Target("copy", 3)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("done", 10)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        Assert.Equal(2, _telegram.Calls.Count);
+        Assert.DoesNotContain(_telegram.Calls, c => c.Text.Contains("terminó", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_new_copy_with_different_numbers_gets_a_new_notice()
+    {
+        var publisher = Publisher();
+        await publisher.PublishAsync(State(), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("copy", 2)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("done", 10)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        _telegram.Clear();
+
+        await publisher.PublishAsync(State(Target("copy", 3, total: 12)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("done", 12, total: 12)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        Assert.Equal(3, _telegram.Calls.Count);
+        Assert.Contains("terminó", _telegram.Calls.Last().Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_file_name_is_never_published()
     {
         var publisher = Publisher();
         await publisher.PublishAsync(State(), FakeTelegram.GoodToken, Chat, 10, Ct);
         await publisher.PublishAsync(State(Target("copy", 1, file: new CurrentFile("IMG_0001.jpg", 40))), FakeTelegram.GoodToken, Chat, 10, Ct);
-        Assert.Contains("📄 IMG_0001.jpg", _telegram.Calls.Last().Text, StringComparison.Ordinal);
-        await publisher.PublishAsync(State(Target("copy", 2)), FakeTelegram.GoodToken, Chat, 10, Ct);
-        Assert.DoesNotContain("📄", _telegram.Calls.Last().Text, StringComparison.Ordinal);
+        var sent = _telegram.Calls.Last();
+        Assert.DoesNotContain("📄", sent.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("IMG_0001.jpg", sent.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Progress_never_shows_pause_disconnected_or_problems()
+    {
+        var publisher = Publisher();
+        await publisher.PublishAsync(State(), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("copy", 2, failed: 1, noRoom: 1)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        var text = _telegram.Calls.Last().Text;
+        Assert.DoesNotContain("pausa", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("desconectado", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("con error", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("no caben", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Paused_and_disconnected_devices_are_not_published()
+    {
+        var publisher = Publisher();
+        await publisher.PublishAsync(State(), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("paused", 2)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        await publisher.PublishAsync(State(Target("off", 2)), FakeTelegram.GoodToken, Chat, 10, Ct);
+        Assert.Empty(_telegram.Calls);
     }
 
     [Fact]
@@ -440,7 +550,7 @@ public sealed class TelegramPublisherTests : IAsyncLifetime
         _telegram.Clear();
         var next = Enumerable.Range(1, 6).Select(i => i == 4 ? Target("done", 10, id: 4) : Target("copy", 5, id: i)).ToArray();
         await publisher.PublishAsync(State(next), FakeTelegram.GoodToken, Chat, 2, Ct);
-        Assert.Equal(["editMessageText", "sendMessage"], _telegram.Calls.Select(c => c.Method));
+        Assert.Equal(["deleteMessage", "sendMessage"], _telegram.Calls.Select(c => c.Method));
         Assert.Contains("terminó", _telegram.Calls.Last().Text, StringComparison.Ordinal);
     }
 
