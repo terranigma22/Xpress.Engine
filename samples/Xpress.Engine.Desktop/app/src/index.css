@@ -367,8 +367,6 @@ button.folder:hover{border-color:var(--accent)}
 .mmenu.ctx{position:fixed;bottom:auto;right:auto}
 .mmenu.dropchoice{position:fixed;bottom:auto;right:auto;z-index:60;width:290px}
 .mmenu.dropchoice hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
-.mmenu .dcheck{display:flex;align-items:center;gap:8px;padding:6px 8px;font-size:12px;cursor:pointer;border-radius:6px}
-.mmenu .dcheck:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
 .mhead{padding:4px 8px 6px;font-size:11px;color:var(--mute);font-weight:500}
 .mempty{padding:4px 8px 8px;font-size:12px;color:var(--mute)}
 .ib.paused{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}

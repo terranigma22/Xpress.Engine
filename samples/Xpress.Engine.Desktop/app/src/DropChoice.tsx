@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DropMode } from './api';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { modes } from './ModeButton';
 
 /** Lo soltado con el botón derecho: dónde, cómo estaba la próxima tirada y qué hacer al elegir. */
@@ -12,20 +12,44 @@ export interface DropAsk {
   peer?: string;
   mode: DropMode;
   only: boolean;
-  run: (mode: DropMode, only: boolean) => void;
+  /** `remove`: quitar del dispositivo lo tirado, como al soltar con ⌘/Ctrl. */
+  run: (mode: DropMode, only: boolean, remove?: boolean) => void;
+}
+
+interface Choice {
+  key: string;
+  icon: IconName;
+  label: string;
+  hint: string;
+  mode: DropMode;
+  only: boolean;
+  remove?: boolean;
+  cur: boolean;
 }
 
 /**
- * La ventanita junto al cursor al soltar con el botón derecho: qué hacer con esta tirada (Copiar,
- * Mover, Eliminar diferencias, Espejo o Sincronizar) y «Solo ficheros». Sale marcado lo puesto para
- * la próxima tirada. Escape o un clic fuera la cierran sin hacer nada.
+ * La ventanita junto al cursor al soltar con el botón derecho: qué hacer con esta tirada. Arriba,
+ * Copiar y Mover (con y sin carpetas) y Quitar lo tirado; debajo, los modos que borran. Sale
+ * marcado lo puesto para la próxima tirada. Escape o un clic fuera la cierran sin hacer nada.
  */
 export function DropChoice({ ask, onClose }: { ask: DropAsk; onClose: () => void }) {
-  const [only, setOnly] = useState(ask.only);
   const root = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: ask.x, top: ask.y });
-  const offered = ask.peer ? modes.filter(m => m.mode === 'copy') : modes;
-  const current = offered.some(m => m.mode === ask.mode) ? ask.mode : 'copy';
+  const mode = (m: DropMode) => modes.find(x => x.mode === m)!;
+  const plain = (m: DropMode, only: boolean): Choice => {
+    const d = mode(m);
+    return only
+      ? { key: `${m}-only`, icon: 'file', label: `${d.label} solo ficheros`, hint: 'Todo suelto, sin sus carpetas', mode: m, only: true, cur: ask.mode === m && ask.only }
+      : { key: m, icon: d.icon, label: d.label, hint: d.hint, mode: m, only: false, cur: ask.mode === m && !ask.only };
+  };
+  const top: Choice[] = ask.peer
+    ? [plain('copy', false), plain('copy', true)]
+    : [plain('copy', false), plain('copy', true), plain('move', false), plain('move', true),
+      { key: 'remove', icon: 'trash', label: 'Quitar lo tirado', hint: 'Como soltar con ⌘/Ctrl: quita del dispositivo lo que es el mismo fichero (se confirma)', mode: 'copy', only: ask.only, remove: true, cur: false }];
+  const erase: Choice[] = ask.peer ? [] : (['differences', 'mirror', 'sync'] as DropMode[])
+    .map(m => ({ ...plain(m, false), only: ask.only, cur: ask.mode === m }));
+  // Si lo puesto no está entre las opciones (otro equipo), sale marcado Copiar.
+  if (![...top, ...erase].some(c => c.cur)) top[0].cur = true;
 
   // Que quepa en la ventana.
   useEffect(() => {
@@ -46,22 +70,20 @@ export function DropChoice({ ask, onClose }: { ask: DropAsk; onClose: () => void
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc, true); };
   }, [onClose]);
 
-  const pick = (mode: DropMode) => { onClose(); ask.run(mode, only); };
+  const item = (c: Choice) => (
+    <button key={c.key} role="menuitem" className={c.cur ? 'cur' : ''}
+      onClick={() => { onClose(); ask.run(c.mode, c.only, c.remove); }}>
+      <Icon name={c.icon} size={14} />
+      <span><b>{c.label}</b><small>{c.hint}</small></span>
+    </button>
+  );
   return (
     <div className="mmenu dropchoice" role="menu" ref={root} style={{ left: pos.left, top: pos.top }}
       aria-label={`Qué hacer con ${ask.count === 1 ? 'lo soltado' : `los ${ask.count} soltados`}`}>
       <div className="mhead">{ask.peer ? `A ${ask.peer}: ` : ''}{ask.count === 1 ? 'Lo soltado' : `${ask.count} elementos`}</div>
-      {offered.map(m => (
-        <button key={m.mode} role="menuitem" className={m.mode === current ? 'cur' : ''} onClick={() => pick(m.mode)}>
-          <Icon name={m.icon} size={14} />
-          <span><b>{m.label}</b><small>{m.hint}</small></span>
-        </button>
-      ))}
-      <hr />
-      <label className="dcheck" data-tip="Copia solo los ficheros, sin sus carpetas">
-        <input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)} />Solo ficheros
-      </label>
-      <button role="menuitem" onClick={onClose}><Icon name="x" size={14} /><span><b>Cancelar</b></span></button>
+      {top.map(item)}
+      {erase.length > 0 && <hr />}
+      {erase.map(item)}
     </div>
   );
 }

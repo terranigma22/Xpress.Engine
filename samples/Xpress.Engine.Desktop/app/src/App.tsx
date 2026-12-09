@@ -434,7 +434,7 @@ export default function App() {
     };
     // Hace una tirada: `at`, lo que había bajo el cursor al soltar; `m` y `only`, cómo (la próxima
     // tirada, o lo elegido en la ventanita del botón derecho). Los dos valen para una sola tirada.
-    const drop = (paths: string[], keys: Keys, at: { over?: number; folder?: string }, m: DropMode, only: boolean) => {
+    const drop = (paths: string[], keys: Keys, at: { over?: number; folder?: string }, m: DropMode, only: boolean, remove = false) => {
       const done = () => {
         if (modeRef.current !== 'copy') setMode('copy');
         if (onlyNextRef.current) setOnlyNext(false);
@@ -442,7 +442,7 @@ export default function App() {
       // En la página de otro equipo: este equipo copia por la red a sus discos (solo copiar, de momento).
       const remote = peerDrop.current;
       if (remote) {
-        if (removeKey(keys) || m !== 'copy') { fail(new Error(`En ${remote.name}, de momento solo se copia.`)); done(); return; }
+        if (remove || removeKey(keys) || m !== 'copy') { fail(new Error(`En ${remote.name}, de momento solo se copia.`)); done(); return; }
         const into = exploreRef.current;
         if (into && remote.explorer != null) {
           api.copy(paths, [remote.explorer], only, 'copy', (at.folder ?? into.path) || undefined, true).catch(fail);
@@ -457,8 +457,8 @@ export default function App() {
       }
       const into = exploreRef.current;
       const inExplorer = !!into && targetsRef.current.some(t => t.id === into.id && t.root === into.root);
-      // ⌘/Ctrl al soltar: quitar del dispositivo lo que se tira (solo lo que es el mismo fichero), siempre confirmado.
-      if (removeKey(keys)) {
+      // ⌘/Ctrl al soltar (o «Quitar lo tirado» en el menú del botón derecho): quitar del dispositivo lo que se tira (solo lo que es el mismo fichero), siempre confirmado.
+      if (remove || removeKey(keys)) {
         const ids = inExplorer ? [into!.id] : dropTargets(at.over, selectionRef.current);
         const folder = inExplorer ? (at.folder ?? into!.path) || undefined : undefined;
         api.removePreview(paths, ids, only, folder, inExplorer ? true : undefined)
@@ -517,7 +517,7 @@ export default function App() {
             setDropAsk({
               x: p.position.x / ratio, y: p.position.y / ratio, count: p.paths.length,
               peer: peerDrop.current?.name, mode: modeRef.current, only: onlyNextRef.current,
-              run: (mode, only) => drop(p.paths, keys, at, mode, only),
+              run: (mode, only, remove) => drop(p.paths, keys, at, mode, only, remove),
             });
             return;
           }
