@@ -17,11 +17,17 @@ mkdir -p app/src-tauri/binaries
 cp "$out/xpress-engine-server" "app/src-tauri/binaries/xpress-engine-server-$triple"
 rm -rf "${out:?}"
 
+echo "── Publicador de Telegram de la demo ($rid)"
+tg="$(mktemp -d)"
+dotnet publish ../Xpress.Engine.Desktop.Telegram -c Release -r "$rid" --self-contained -p:PublishSingleFile=true -o "$tg" -v q -nologo
+cp "$tg/xpress-copy-telegram" "app/src-tauri/binaries/xpress-copy-telegram-$triple"
+rm -rf "${tg:?}"
+
 echo "── App ($triple)"
 cd app
 [[ -d node_modules ]] || npm ci --silent   # sin tocar los de la app en desarrollo
-# El servidor solo se mete al construir (en tauri.macos.conf.json, «tauri dev» lo exigiría en cada clon).
-npx tauri build --target "$triple" --config '{"bundle":{"externalBin":["binaries/xpress-engine-server"]}}'
+# Los dos procesos solo se meten al construir (en tauri.macos.conf.json, «tauri dev» los exigiría en cada clon).
+npx tauri build --target "$triple" --config '{"bundle":{"externalBin":["binaries/xpress-engine-server","binaries/xpress-copy-telegram"]}}'
 
 echo "── Listo:"
 ls -1d "src-tauri/target/$triple/release/bundle/macos/"*.app "src-tauri/target/$triple/release/bundle/dmg/"*.dmg

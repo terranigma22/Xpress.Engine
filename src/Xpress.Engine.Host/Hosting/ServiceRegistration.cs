@@ -73,12 +73,6 @@ public sealed class XpressEngineHostOptions
     /// </summary>
     public Services.Live.XpressLiveOptions? Live { get; set; }
 
-    /// <summary>
-    /// Publicar en un canal de Telegram cómo va cada dispositivo (lo de la página en vivo). Null por
-    /// defecto: no se puede encender. Con opciones, el usuario pone su bot y su canal (apagado de fábrica).
-    /// </summary>
-    public Services.Telegram.XpressTelegramOptions? Telegram { get; set; }
-
     /// <summary>Los discos de otros equipos (con <see cref="Network"/>): para engancharlos con su driver.</summary>
     internal Services.Network.RemoteDeviceProvider? Remote { get; set; }
 
@@ -148,13 +142,6 @@ public static class ServiceRegistration
             services.AddSingleton(live);
             services.AddSingleton<Services.Live.LiveServer>();
             services.AddHostedService(sp => sp.GetRequiredService<Services.Live.LiveServer>());
-        }
-        if (options.Telegram is { } telegram)
-        {
-            services.AddSingleton(telegram);
-            services.AddSingleton<Services.Telegram.TelegramClient>();
-            services.AddSingleton<Services.Telegram.TelegramNotifier>();
-            services.AddHostedService(sp => sp.GetRequiredService<Services.Telegram.TelegramNotifier>());
         }
         services.AddSingleton(sp => new DeviceScanner(options.DevicesWith(
             sp.GetRequiredService<NetworkShareProvider>(), sp.GetService<Services.Network.RemoteDeviceProvider>())));

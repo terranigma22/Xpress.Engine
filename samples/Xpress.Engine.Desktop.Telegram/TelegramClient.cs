@@ -2,13 +2,13 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Xpress.Engine.Host.Services.Telegram;
+namespace Xpress.Engine.Desktop.Telegram;
 
 /// <summary>
 /// Lo que se pide a la Bot API de Telegram: solo lo justo para publicar en un canal. Sin librerías:
 /// <c>POST {base}/bot{token}/{método}</c> con JSON y una respuesta <c>{ ok, result | description }</c>.
 /// </summary>
-public sealed class TelegramClient(XpressTelegramOptions options) : IDisposable
+public sealed class TelegramClient(TelegramHostOptions options) : IDisposable
 {
     private readonly HttpClient _http = new() { Timeout = options.Timeout };
 

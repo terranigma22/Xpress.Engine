@@ -13,5 +13,7 @@
     <Project Path="tests/Xpress.Engine.Platform.Tests/Xpress.Engine.Platform.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
+    <Project Path="samples/Xpress.Engine.Desktop.Telegram/Xpress.Engine.Desktop.Telegram.csproj" />
+    <Project Path="samples/Xpress.Engine.Desktop.Telegram.Tests/Xpress.Engine.Desktop.Telegram.Tests.csproj" />
   </Folder>
 </Solution>

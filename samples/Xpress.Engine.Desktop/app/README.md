@@ -3,6 +3,10 @@
 Tauri v2 + React. La interfaz habla con `xpress-engine-server` (`src/Xpress.Engine.Server`, sobre la librería `src/Xpress.Engine.Host`), un proceso .NET local
 (127.0.0.1:5199) que aloja el engine. Tauri lo arranca al abrir la app y lo cierra al salir.
 
+La pestaña de Telegram es cosa de la demo: `xpress-copy-telegram` (`samples/Xpress.Engine.Desktop.Telegram`,
+127.0.0.1:5201) es otro proceso .NET que lee `/api/snapshot` y publica en el canal. **No forma parte del
+motor ni de sus librerías**: se arranca y se cierra con la app, igual que el servidor.
+
 ```bash
 npm install
 npx tauri dev

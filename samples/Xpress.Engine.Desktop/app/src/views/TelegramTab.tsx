@@ -12,6 +12,7 @@ const intervals = [10, 15, 30, 60];
  */
 export function TelegramTab() {
   const [status, setStatus] = useState<TelegramStatus | null>(null);
+  const [failed, setFailed] = useState(false);
   const [token, setToken] = useState('');
   const [editingToken, setEditingToken] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -19,7 +20,9 @@ export function TelegramTab() {
 
   useEffect(() => {
     let alive = true;
-    const load = () => api.telegram().then(s => { if (alive) setStatus(s); }).catch(() => { /* el servidor ya avisa en el registro */ });
+    const load = () => api.telegram()
+      .then(s => { if (alive) { setStatus(s); setFailed(false); } })
+      .catch(() => { if (alive) setFailed(true); /* el publicador avisa en su propio estado */ });
     load();
     // El último error o envío cambia solo, mientras se copia.
     const timer = window.setInterval(load, 5000);
@@ -41,7 +44,12 @@ export function TelegramTab() {
     run(() => api.setTelegram({ token: t }).then(s => { setToken(''); setEditingToken(false); return s; }), 'Bot conectado.');
   };
 
-  if (!status) return <div className="page wide" role="tabpanel"><p className="mute">Cargando…</p></div>;
+  if (!status) return (
+    <div className="page wide" role="tabpanel">
+      <h2>Telegram</h2>
+      <p className="mute">{failed ? 'No se pudo hablar con el publicador de Telegram de la app.' : 'Cargando…'}</p>
+    </div>
+  );
   if (!status.available)
     return <div className="page wide" role="tabpanel"><h2>Telegram</h2><p className="mute">Este servidor no puede publicar en Telegram.</p></div>;
 

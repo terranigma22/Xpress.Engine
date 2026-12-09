@@ -1,13 +1,11 @@
-using Xpress.Engine.Host.Services.Live;
-
-namespace Xpress.Engine.Host.Services.Telegram;
+namespace Xpress.Engine.Desktop.Telegram;
 
 /// <summary>
 /// Decide qué se publica en el canal a partir de lo que ve la página en vivo: un mensaje por
 /// dispositivo que se edita mientras copia (las ediciones no suenan) y, al acabar, se borra ese
 /// mensaje y se publica un aviso nuevo, que sí suena. Un mismo final (mismos ficheros y bytes) no se
 /// repite aunque el dispositivo se desconecte y vuelva a aparecer. Lo llama un solo bucle
-/// (<see cref="TelegramNotifier"/>), nunca a la vez.
+/// (<see cref="TelegramService"/>), nunca a la vez.
 /// </summary>
 internal sealed class TelegramPublisher(TelegramClient client, TimeProvider time)
 {

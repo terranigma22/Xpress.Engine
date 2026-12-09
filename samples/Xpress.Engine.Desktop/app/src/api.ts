@@ -1,5 +1,8 @@
 // Cliente de la API local del engine (proceso .NET en 127.0.0.1:5199).
 const BASE = 'http://127.0.0.1:5199/api';
+// El publicador de Telegram de la demo es otro proceso .NET (xpress-copy-telegram, 127.0.0.1:5201):
+// no forma parte del motor y solo existe en esta app.
+const TELEGRAM_BASE = 'http://127.0.0.1:5201/api';
 
 /** Tipo de dispositivo, como en el Copier (lo decide la app, no el engine). */
 export type DeviceKind = 'boot' | 'hdd' | 'external' | 'memory' | 'cell' | 'network';
@@ -182,9 +185,12 @@ export interface NetworkStatus {
 }
 
 /** La página en vivo para los clientes: solo lectura, en su propio puerto (5202), apagada de fábrica. */
-/** Telegram: publicar en un canal cómo va cada dispositivo. El token nunca vuelve del servidor. */
+/**
+ * Telegram: publicar en un canal cómo va cada dispositivo. Lo lleva el proceso de la demo
+ * (xpress-copy-telegram), no el engine; el token nunca vuelve del proceso.
+ */
 export interface TelegramStatus {
-  /** Este servidor puede publicar en Telegram. */
+  /** El publicador está en marcha y puede hablar con Telegram. */
   available: boolean;
   enabled: boolean;
   hasToken: boolean;
@@ -419,8 +425,8 @@ export class ApiError extends Error {
   constructor(message: string, status: number) { super(message); this.status = status; }
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(BASE + path, {
+async function callAt<T>(base: string, path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(base + path, {
     ...init,
     headers: init?.body ? { 'content-type': 'application/json' } : undefined,
   });
@@ -431,6 +437,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const text = await response.text();
   return (text ? JSON.parse(text) : undefined) as T;
 }
+
+const call = <T,>(path: string, init?: RequestInit): Promise<T> => callAt(BASE, path, init);
+const callTelegram = <T,>(path: string, init?: RequestInit): Promise<T> => callAt(TELEGRAM_BASE, path, init);
 
 /** Estado de un fichero del destino para el engine en esta sesión. */
 export type EntryState = 'none' | 'delivered' | 'copying' | 'queued' | 'failed' | 'partial';
@@ -505,12 +514,12 @@ export const api = {
   /** Abre la página en vivo en el navegador de este equipo (la enciende si está apagada). */
   /** Abre la página en vivo en el navegador por esa dirección (o la más a mano); la enciende si hace falta. */
   openLive: (address?: string) => call<LiveStatus>('/live/open', { method: 'POST', body: JSON.stringify({ address: address ?? null }) }),
-  telegram: () => call<TelegramStatus>('/telegram'),
+  telegram: () => callTelegram<TelegramStatus>('/telegram'),
   /** Token vacío lo borra; uno nuevo se comprueba con Telegram antes de guardarlo. */
   setTelegram: (change: { token?: string; chat?: string; enabled?: boolean; interval?: number }) =>
-    call<TelegramStatus>('/telegram', { method: 'POST', body: JSON.stringify(change) }),
+    callTelegram<TelegramStatus>('/telegram', { method: 'POST', body: JSON.stringify(change) }),
   /** Manda un mensaje de prueba al canal. */
-  testTelegram: () => call<TelegramStatus>('/telegram/test', { method: 'POST' }),
+  testTelegram: () => callTelegram<TelegramStatus>('/telegram/test', { method: 'POST' }),
   /** Crea un código para que otro equipo se empareje con este. */
   networkCode: () => call<NetworkStatus>('/network/code', { method: 'POST' }),
   /** Busca la app en esa IP y la añade a la lista. */

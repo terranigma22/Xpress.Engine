@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>xpress-copy-telegram</AssemblyName>
+    <RootNamespace>Xpress.Engine.Desktop.Telegram</RootNamespace>
+    <Description>Publica en un canal de Telegram cómo va la copia. Solo para la demo de escritorio: no forma parte del motor.</Description>
+    <IsPackable>false</IsPackable>
+    <!-- Como el servidor: sin globalización de verdad, pero con la cultura «es» disponible para los textos. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PredefinedCulturesOnly>false</PredefinedCulturesOnly>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Xpress.Engine.Desktop.Telegram.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,7 +1,7 @@
+using System.Globalization;
 using System.Text;
-using Xpress.Engine.Host.Services.Live;
 
-namespace Xpress.Engine.Host.Services.Telegram;
+namespace Xpress.Engine.Desktop.Telegram;
 
 /// <summary>
 /// Los textos del canal. Salen de <see cref="LiveTarget"/>, con el nombre del dispositivo sin rutas
@@ -9,7 +9,7 @@ namespace Xpress.Engine.Host.Services.Telegram;
 /// </summary>
 internal static class TelegramTexts
 {
-    private static readonly IFormatProvider Es = Hosting.ServerCulture.Spanish;
+    private static readonly IFormatProvider Es = CultureInfo.GetCultureInfo("es");
 
     /// <summary>Copiando o en cola: el mensaje que se va editando. Pausado o desconectado no se publica.</summary>
     public static bool IsActive(LiveTarget t) =>
@@ -39,18 +39,18 @@ internal static class TelegramTexts
 
     /// <summary>El aviso nuevo (este sí suena) de que el dispositivo acabó.</summary>
     public static string Finished(LiveTarget t) =>
-        $"✅ {t.Name} terminó: {Files(t.FilesDone)}, {Format.Size(t.BytesDone)}.";
+        $"✅ {t.Name} terminó: {Files(t.FilesDone)}, {FormatSize.Size(t.BytesDone)}.";
 
     public const string Test = "✅ Xpress está conectado a este canal. Aquí se publicará cómo va la copia de cada dispositivo.";
 
     private static string Counts(LiveTarget t) =>
-        $"{t.FilesDone.ToString("N0", Es)} de {Files(t.FilesTotal)} · {Format.Size(t.BytesDone)} de {Format.Size(t.BytesTotal)}";
+        $"{t.FilesDone.ToString("N0", Es)} de {Files(t.FilesTotal)} · {FormatSize.Size(t.BytesDone)} de {FormatSize.Size(t.BytesTotal)}";
 
     private static string Files(int n) => n == 1 ? "1 fichero" : $"{n.ToString("N0", Es)} ficheros";
 
     private static string Percent(double p) => $"{Math.Floor(p).ToString("0", Es)} %";
 
-    private static string Speed(double bytesPerSecond) => $"{Format.Size((long)bytesPerSecond)}/s";
+    private static string Speed(double bytesPerSecond) => $"{FormatSize.Size((long)bytesPerSecond)}/s";
 
     internal static string Eta(int seconds) => seconds switch
     {
@@ -65,5 +65,17 @@ internal static class TelegramTexts
         "memory" => "💾",
         "network" => "🌐",
         _ => "💽",
+    };
+}
+
+/// <summary>Los tamaños como en el resto de la app (1,5 GB…).</summary>
+internal static class FormatSize
+{
+    public static string Size(long bytes) => bytes switch
+    {
+        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.#} GB",
+        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.#} MB",
+        >= 1L << 10 => $"{bytes / 1024.0:0} KB",
+        _ => $"{bytes} B",
     };
 }

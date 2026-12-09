@@ -12,7 +12,6 @@ public static class XpressEngineEndpoints
         app.MapNetworkSharesEndpoints();
         app.MapNetworkEndpoints();
         app.MapLiveEndpoints();
-        app.MapTelegramEndpoints();
         app.MapTargetsEndpoints();
         app.MapExplorerEndpoints();
         app.MapWorkEndpoints();

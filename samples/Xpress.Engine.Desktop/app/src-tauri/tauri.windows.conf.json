@@ -2,6 +2,6 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "bundle": {
     "targets": ["nsis", "msi"],
-    "externalBin": ["binaries/xpress-engine-server"]
+    "externalBin": ["binaries/xpress-engine-server", "binaries/xpress-copy-telegram"]
   }
 }
