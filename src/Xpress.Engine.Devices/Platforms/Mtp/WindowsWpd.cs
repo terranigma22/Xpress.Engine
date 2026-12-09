@@ -10,7 +10,7 @@ namespace Xpress.Engine.Devices.Platforms.Mtp;
 /// dispositivo se abre en solo lectura y se cierra en cada lectura.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed unsafe partial class WindowsWpd : IWpd
+internal sealed unsafe partial class WindowsWpd : IWpd, IMtpConnector
 {
     private static readonly StrategyBasedComWrappers Wrappers = new();
 
@@ -80,7 +80,7 @@ internal sealed unsafe partial class WindowsWpd : IWpd
         }
     }
 
-    private static List<string> Children(IPortableDeviceContent content, string parent)
+    internal static List<string> Children(IPortableDeviceContent content, string parent)
     {
         var result = new List<string>();
         var objects = content.EnumObjects(0, parent, null);
@@ -115,7 +115,7 @@ internal sealed unsafe partial class WindowsWpd : IWpd
     }
 
     // Una propiedad que el teléfono no tiene devuelve error: es «no se sabe», no un fallo.
-    private static string? ReadString(IPortableDeviceValues values, in PropertyKey key)
+    internal static string? ReadString(IPortableDeviceValues values, in PropertyKey key)
     {
         nint text = 0;
         if (values.GetStringValue(key, &text) < 0 || text == 0) return null;
@@ -123,19 +123,19 @@ internal sealed unsafe partial class WindowsWpd : IWpd
         finally { Marshal.FreeCoTaskMem(text); }
     }
 
-    private static ulong ReadUInt64(IPortableDeviceValues values, in PropertyKey key)
+    internal static ulong ReadUInt64(IPortableDeviceValues values, in PropertyKey key)
     {
         ulong value = 0;
         return values.GetUnsignedLargeIntegerValue(key, &value) < 0 ? 0 : value;
     }
 
-    private static Guid ReadGuid(IPortableDeviceValues values, in PropertyKey key)
+    internal static Guid ReadGuid(IPortableDeviceValues values, in PropertyKey key)
     {
         Guid value = default;
         return values.GetGuidValue(key, &value) < 0 ? default : value;
     }
 
-    private static T Create<T>(Guid clsid, Guid iid) where T : class
+    internal static T Create<T>(Guid clsid, Guid iid) where T : class
     {
         Marshal.ThrowExceptionForHR(CoCreateInstance(clsid, 0, ClsctxInprocServer, iid, out var pointer));
         try { return (T)Wrappers.GetOrCreateObjectForComInstance(pointer, CreateObjectFlags.UniqueInstance); }
@@ -143,25 +143,25 @@ internal sealed unsafe partial class WindowsWpd : IWpd
     }
 
     /// <summary>Suelta el objeto COM ya, sin esperar al recolector (el teléfono queda libre antes).</summary>
-    private static void Release(object com)
+    internal static void Release(object com)
     {
         if (com is ComObject o) o.FinalRelease();
     }
 
     // El hilo del pool entra en el apartamento multihilo; si ya estaba en uno, vale igual.
-    private static void EnsureCom() => _ = CoInitializeEx(0, CoinitMultithreaded);
+    internal static void EnsureCom() => _ = CoInitializeEx(0, CoinitMultithreaded);
 
-    private const string DeviceObjectId = "DEVICE";
+    internal const string DeviceObjectId = "DEVICE";
     private const uint ClsctxInprocServer = 1;
     private const uint CoinitMultithreaded = 0;
-    private const uint GenericRead = 0x80000000;
-    private const uint FileShareReadWrite = 0x1 | 0x2;
-    private const uint SecurityImpersonation = 0x20000;
+    internal const uint GenericRead = 0x80000000;
+    internal const uint FileShareReadWrite = 0x1 | 0x2;
+    internal const uint SecurityImpersonation = 0x20000;
 
     private static readonly Guid ClsidPortableDeviceManager = new("0AF10CEC-2ECD-4B92-9581-34F6AE0637F3");
-    private static readonly Guid ClsidPortableDeviceFtm = new("F7C0039A-4762-488A-B4B3-760EF9A1BA9B");
-    private static readonly Guid ClsidPortableDeviceValues = new("0C15D503-D017-47CE-9016-7B3F978721CC");
-    private static readonly Guid ContentTypeFunctionalObject = new("99ED0160-17FF-4C44-9D98-1D7A6F941921");
+    internal static readonly Guid ClsidPortableDeviceFtm = new("F7C0039A-4762-488A-B4B3-760EF9A1BA9B");
+    internal static readonly Guid ClsidPortableDeviceValues = new("0C15D503-D017-47CE-9016-7B3F978721CC");
+    internal static readonly Guid ContentTypeFunctionalObject = new("99ED0160-17FF-4C44-9D98-1D7A6F941921");
     private static readonly Guid FunctionalCategoryStorage = new("23F05BBC-15DE-4C2A-A55B-A9AF5CE412EF");
 
     [LibraryImport("ole32.dll")]
@@ -188,9 +188,15 @@ internal static class Keys
     private static readonly Guid Device = new("26D4979A-E643-4626-9E2B-736DC0C92FDC");
     private static readonly Guid Client = new("204D9F0C-2292-4080-9F42-40664E70F859");
 
+    public static readonly PropertyKey ObjectParentId = new(Object, 3);
     public static readonly PropertyKey ObjectName = new(Object, 4);
     public static readonly PropertyKey ObjectPersistentUniqueId = new(Object, 5);
+    public static readonly PropertyKey ObjectFormat = new(Object, 6);
     public static readonly PropertyKey ObjectContentType = new(Object, 7);
+    public static readonly PropertyKey ObjectSize = new(Object, 11);
+    public static readonly PropertyKey ObjectOriginalFileName = new(Object, 12);
+    public static readonly PropertyKey ObjectDateModified = new(Object, 19);
+    public static readonly PropertyKey ResourceDefault = new(new Guid("E81E79BE-34F0-41BF-B53F-F1A06AE87842"), 0);
     public static readonly PropertyKey FunctionalObjectCategory = new(Functional, 2);
     public static readonly PropertyKey StorageCapacity = new(Storage, 4);
     public static readonly PropertyKey StorageFreeSpaceInBytes = new(Storage, 5);
@@ -232,10 +238,14 @@ internal partial interface IPortableDevice
 }
 
 [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16), Guid("6A96ED84-7C73-4480-9938-BF5AF477D426")]
-internal partial interface IPortableDeviceContent
+internal unsafe partial interface IPortableDeviceContent
 {
     IEnumPortableDeviceObjectIDs EnumObjects(uint flags, string parentId, IPortableDeviceValues? filter);
     IPortableDeviceProperties Properties();
+    IPortableDeviceResources Transfer();
+    void CreateObjectWithPropertiesOnly(IPortableDeviceValues values, nint* objectId);
+    void CreateObjectWithPropertiesAndData(IPortableDeviceValues values, out IStream data, uint* optimalWriteBufferSize, nint* cookie);
+    void Delete(uint options, IPortableDevicePropVariantCollection objectIds, nint* results);
 }
 
 [GeneratedComInterface, Guid("10ECE955-CF41-4728-BFA0-41EEDF1BBF19")]
@@ -245,12 +255,14 @@ internal unsafe partial interface IEnumPortableDeviceObjectIDs
 }
 
 [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16), Guid("7F6D695C-03DF-4439-A809-59266BEEE3A6")]
-internal partial interface IPortableDeviceProperties
+internal unsafe partial interface IPortableDeviceProperties
 {
     void GetSupportedProperties();
     void GetPropertyAttributes();
     /// <summary>Con <paramref name="keys"/> a 0, todas las propiedades del objeto.</summary>
     IPortableDeviceValues GetValues(string objectId, nint keys);
+    /// <summary>S_FALSE si alguna propiedad no se pudo poner (el teléfono no la deja cambiar).</summary>
+    [PreserveSig] int SetValues(string objectId, IPortableDeviceValues values, nint* results);
 }
 
 [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16), Guid("6848F6F2-3155-4F86-B6F5-263EEEAB3143")]
@@ -258,15 +270,15 @@ internal unsafe partial interface IPortableDeviceValues
 {
     void GetCount();
     void GetAt();
-    void SetValue();
-    void GetValue();
+    void SetValue(in PropertyKey key, PropVariant* value);
+    [PreserveSig] int GetValue(in PropertyKey key, PropVariant* value);
     void SetStringValue(in PropertyKey key, string value);
     [PreserveSig] int GetStringValue(in PropertyKey key, nint* value);
     void SetUnsignedIntegerValue(in PropertyKey key, uint value);
     void GetUnsignedIntegerValue();
     void SetSignedIntegerValue();
     void GetSignedIntegerValue();
-    void SetUnsignedLargeIntegerValue();
+    void SetUnsignedLargeIntegerValue(in PropertyKey key, ulong value);
     [PreserveSig] int GetUnsignedLargeIntegerValue(in PropertyKey key, ulong* value);
     void SetSignedLargeIntegerValue();
     void GetSignedLargeIntegerValue();
@@ -280,6 +292,45 @@ internal unsafe partial interface IPortableDeviceValues
     void GetBoolValue();
     void SetIUnknownValue();
     void GetIUnknownValue();
-    void SetGuidValue();
+    void SetGuidValue(in PropertyKey key, in Guid value);
     [PreserveSig] int GetGuidValue(in PropertyKey key, Guid* value);
+}
+
+[GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16), Guid("FD8878AC-D841-4D17-891C-E6829CDB6934")]
+internal unsafe partial interface IPortableDeviceResources
+{
+    void GetSupportedResources();
+    void GetResourceAttributes();
+    void GetStream(string objectId, in PropertyKey key, uint mode, uint* optimalBufferSize, out IStream stream);
+}
+
+[GeneratedComInterface, Guid("89B2E422-4F1B-4316-BCEF-A44AFEA83EB3")]
+internal unsafe partial interface IPortableDevicePropVariantCollection
+{
+    void GetCount();
+    void GetAt();
+    void Add(PropVariant* value);
+}
+
+/// <summary>IStream de COM (con ISequentialStream delante, en la misma tabla). Solo hasta Revert.</summary>
+[GeneratedComInterface, Guid("0000000C-0000-0000-C000-000000000046")]
+internal unsafe partial interface IStream
+{
+    [PreserveSig] int Read(byte* buffer, uint count, uint* read);
+    [PreserveSig] int Write(byte* buffer, uint count, uint* written);
+    void Seek();
+    void SetSize();
+    void CopyTo();
+    void Commit(uint flags);
+    void Revert();
+}
+
+/// <summary>PROPVARIANT con lo que se usa: texto (VT_LPWSTR) y fecha (VT_DATE).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct PropVariant
+{
+    public ushort Vt;
+    public ushort Reserved1, Reserved2, Reserved3;
+    public nint Value;
+    public nint Value2;
 }

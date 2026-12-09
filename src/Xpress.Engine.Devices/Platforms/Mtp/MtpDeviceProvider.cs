@@ -8,9 +8,8 @@ namespace Xpress.Engine.Devices;
 /// almacenamiento: tipo <see cref="DeviceKind.Phone"/>, raíz <c>mtp://&lt;serie&gt;/&lt;almacenamiento&gt;/</c>,
 /// espacio e identidad (<c>mtp-serial</c>, <c>storage</c>, <c>pnp</c>).
 /// <para>
-/// La raíz no es una carpeta: hasta que haya un driver de MTP no se puede usar como destino
-/// (<see cref="DevicePaths.IsFolder"/>). Un teléfono bloqueado o en «Solo cargar» no tiene
-/// almacenamientos, así que no sale.
+/// La raíz no es una carpeta: como destino se usa con su driver (<see cref="DriverFor"/>). Un
+/// teléfono bloqueado o en «Solo cargar» no tiene almacenamientos, así que no sale.
 /// </para>
 /// <para>
 /// <see cref="List"/> nunca espera al teléfono: se pregunta en segundo plano y la lista da lo último
@@ -20,17 +19,70 @@ namespace Xpress.Engine.Devices;
 public sealed class MtpDeviceProvider : IDeviceProvider
 {
     private readonly IWpd _wpd;
+    private readonly IMtpConnector? _connector;
+    private readonly Dictionary<string, MtpTargetDriver> _drivers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, MtpPhone> _phones = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _sync = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
     private bool _running;
     private DateTime _nextUtc;
     private string? _listError;
 
-    internal MtpDeviceProvider(IWpd wpd) => _wpd = wpd;
+    internal MtpDeviceProvider(IWpd wpd, IMtpConnector? connector = null)
+    {
+        _wpd = wpd;
+        _connector = connector;
+    }
 
     /// <summary>El de este sistema, o null si no hay (por ahora, solo Windows).</summary>
     public static MtpDeviceProvider? ForSystem() =>
-        OperatingSystem.IsWindows() ? new MtpDeviceProvider(new WindowsWpd()) : null;
+        OperatingSystem.IsWindows() ? ForWindows() : null;
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static MtpDeviceProvider ForWindows()
+    {
+        var wpd = new WindowsWpd();
+        return new MtpDeviceProvider(wpd, wpd);
+    }
+
+    /// <summary>
+    /// El driver para usar como destino el almacenamiento de esa raíz (<c>mtp://…</c>), o null si la
+    /// raíz no es de un teléfono. Siempre el mismo por raíz; los almacenamientos de un mismo teléfono
+    /// comparten el cable (una operación a la vez). Vale aunque el teléfono no esté ahora: entonces
+    /// el destino sale desconectado y se engancha al volver.
+    /// </summary>
+    public ITargetDriver? DriverFor(string root)
+    {
+        if (_connector is null || !root.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase)) return null;
+        var parts = root[Scheme.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2) return null;
+        lock (_sync)
+        {
+            if (_drivers.TryGetValue(root, out var known)) return known;
+            if (!_phones.TryGetValue(parts[0], out var phone))
+                _phones[parts[0]] = phone = new MtpPhone(_connector) { Watchdog = Watchdog, HungPause = HungPause };
+            var driver = new MtpTargetDriver(root, phone, () => Locate(root));
+            _drivers[root] = driver;
+            return driver;
+        }
+    }
+
+    /// <summary>Dónde está ahora ese almacenamiento, según la última lista; null si no sale.</summary>
+    internal MtpLocation? Locate(string root)
+    {
+        lock (_sync)
+            foreach (var entry in _entries.Values)
+                if (entry.Locations.TryGetValue(root, out var where)) return where;
+        return null;
+    }
+
+    private const string Scheme = "mtp://";
+
+    /// <summary>Lo que puede tardar una operación con el teléfono antes de darla por colgada y cancelarla. Por defecto, 60 s.</summary>
+    public TimeSpan Watchdog { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Tras colgarse, cuánto se da el teléfono por desconectado. Por defecto, 10 s.</summary>
+    public TimeSpan HungPause { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>Cada cuánto se mira qué dispositivos hay conectados. Por defecto, 2 s.</summary>
     public TimeSpan Interval { get; init; } = TimeSpan.FromSeconds(2);
@@ -98,11 +150,18 @@ public sealed class MtpDeviceProvider : IDeviceProvider
         foreach (var id in due)
         {
             IReadOnlyList<DeviceInfo> devices;
+            Dictionary<string, MtpLocation> locations;
             Exception? error = null;
-            try { devices = Describe(id, _wpd.Read(id)); }
+            try
+            {
+                var read = _wpd.Read(id);
+                devices = Describe(id, read);
+                locations = Locations(id, read);
+            }
             catch (Exception e)   // un teléfono que no responde no frena a los demás: se reintenta
             {
                 devices = [];
+                locations = [];
                 error = e;
             }
             Entry? entry;
@@ -110,6 +169,7 @@ public sealed class MtpDeviceProvider : IDeviceProvider
             {
                 if (!_entries.TryGetValue(id, out entry)) continue;   // se quitó mientras se leía
                 entry.Devices = devices;
+                entry.Locations = locations;
                 entry.NextUtc = DateTime.UtcNow + (devices.Count == 0 ? RetryInterval : InfoInterval);
             }
             if (error is null) entry.Error = null;
@@ -135,11 +195,11 @@ public sealed class MtpDeviceProvider : IDeviceProvider
         foreach (var storage in device.Storages)
         {
             if (storage.Capacity <= 0) continue;   // sin medio (ranura SD vacía)
-            var storageKey = Clean(storage.PersistentId) ?? storage.ObjectId;
+            var storageKey = StorageKey(storage);
             var description = Clean(storage.Description);
             result.Add(new DeviceInfo(
                 Id: $"mtp:{pnpId}|{storageKey}",
-                Root: $"mtp://{Uri.EscapeDataString(serial ?? pnpId)}/{Uri.EscapeDataString(storageKey)}/",
+                Root: RootFor(pnpId, device, storage),
                 Label: description is null ? name : $"{name} · {description}",
                 Kind: DeviceKind.Phone,
                 Bus: DeviceBus.Usb,
@@ -154,11 +214,27 @@ public sealed class MtpDeviceProvider : IDeviceProvider
         return result;
     }
 
+    /// <summary>Raíz → teléfono y almacenamiento, de los mismos almacenamientos que salen en la lista.</summary>
+    internal static Dictionary<string, MtpLocation> Locations(string pnpId, WpdDevice device)
+    {
+        var result = new Dictionary<string, MtpLocation>(StringComparer.OrdinalIgnoreCase);
+        if (device.Protocol is null || !device.Protocol.StartsWith("MTP", StringComparison.OrdinalIgnoreCase)) return result;
+        foreach (var storage in device.Storages.Where(s => s.Capacity > 0))
+            result[RootFor(pnpId, device, storage)] = new MtpLocation(pnpId, storage.ObjectId, Math.Clamp(storage.Free, 0, storage.Capacity));
+        return result;
+    }
+
+    private static string StorageKey(WpdStorage storage) => Clean(storage.PersistentId) ?? storage.ObjectId;
+
+    private static string RootFor(string pnpId, WpdDevice device, WpdStorage storage) =>
+        $"{Scheme}{Uri.EscapeDataString(Clean(device.Serial) ?? pnpId)}/{Uri.EscapeDataString(StorageKey(storage))}/";
+
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     private sealed class Entry
     {
         public IReadOnlyList<DeviceInfo> Devices = [];
+        public Dictionary<string, MtpLocation> Locations = [];
         public DateTime NextUtc;
         public string? Error;
     }

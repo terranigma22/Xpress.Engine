@@ -45,13 +45,13 @@ public sealed class AutoAttach
         });
         // Celulares y memorias leen y escriben por su cuenta: los pequeños nunca van por copia directa.
         if (isolated) config = config with { SmallFiles = SmallFileCopy.Shared };
-        // Un disco de otro equipo se escribe allí, con su caché y de uno en uno: aquí no hay «sin búfer».
-        var remote = options?.Remote?.DriverFor(device.Root);
-        if (remote is not null) config = config with { WriteMode = WriteMode.Buffered };
+        // Un disco de otro equipo o un celular se escriben con su driver: allí no hay «sin búfer».
+        var driver = DriverFor(device, options);
+        if (driver is not null) config = config with { WriteMode = WriteMode.Buffered };
         // El desarrollador puede ajustarla (lectura, escritura, RAM) antes de engancharlo.
         if (options?.TargetConfigurator is { } configure) config = configure(device, config);
-        var target = remote is not null
-            ? engine.AddTarget(remote, config, device.Identity)
+        var target = driver is not null
+            ? engine.AddTarget(driver, config, device.Identity)
             : engine.AddTarget(device.Root, config, device.Identity);
         // Nombre y tipo van con cada fichero al historial del día.
         target.Labels = new Dictionary<string, string> { ["name"] = device.Name, ["kind"] = device.Kind };
@@ -60,9 +60,15 @@ public sealed class AutoAttach
         return target;
     }
 
-    /// <summary>¿Se puede activar ya? Una carpeta que existe, o un disco de otro equipo que responde.</summary>
+    /// <summary>¿Se puede activar ya? Una carpeta que existe, un disco de otro equipo que responde o un celular conectado.</summary>
     public static bool Available(Device device, XpressEngineHostOptions? options) =>
-        options?.Remote?.Owns(device.Root) == true || (DevicePaths.IsFolder(device.Root) && Directory.Exists(device.Root));
+        options?.Remote?.Owns(device.Root) == true
+        || DeviceProvider.Phones?.DriverFor(device.Root)?.RootExists() == true
+        || (DevicePaths.IsFolder(device.Root) && Directory.Exists(device.Root));
+
+    /// <summary>El driver de lo que no es una carpeta de este equipo: un disco de otro equipo o un celular (MTP).</summary>
+    private static ITargetDriver? DriverFor(Device device, XpressEngineHostOptions? options) =>
+        options?.Remote?.DriverFor(device.Root) ?? DeviceProvider.Phones?.DriverFor(device.Root);
 
     /// <summary>
     /// Los visibles se activan solos; el del equipo empieza oculto (suele ser el origen).
@@ -73,9 +79,10 @@ public sealed class AutoAttach
 
         public string RootOf(Device device) => device.Root;
 
-        // Un teléfono por MTP sale en la lista, pero aún no tiene driver para ser destino.
+        // Una carpeta, un disco de otro equipo o un celular (con su driver MTP).
         public bool ShouldAttach(Device device) =>
-            device.Visible && (DevicePaths.IsFolder(device.Root) || options.Remote?.Owns(device.Root) == true)
+            device.Visible && (DevicePaths.IsFolder(device.Root) || options.Remote?.Owns(device.Root) == true
+                || DeviceProvider.Phones?.DriverFor(device.Root) is not null)
             && (options.AttachRule?.Invoke(device) ?? true);
 
         public Target Attach(Device device) => Activate(engine, settings, device, options);

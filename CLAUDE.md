@@ -28,7 +28,7 @@ español.
 | Carpeta | Qué es |
 |---|---|
 | `src/Xpress.Engine.Copy` | El engine (`net11.0`), sin dependencias externas: solo BCL |
-| `src/Xpress.Engine.Devices` | Dispositivos para cualquier app .NET: detección (tipo, bus, identidad) por sistema detrás de `IDeviceProvider`, `DeviceWatcher` y el auto-enganche `DeviceAttacher` |
+| `src/Xpress.Engine.Devices` | Dispositivos para cualquier app .NET: detección (tipo, bus, identidad) por sistema detrás de `IDeviceProvider`, `DeviceWatcher`, el auto-enganche `DeviceAttacher` y los celulares por MTP (Windows) con su driver `MtpTargetDriver` |
 | `src/Xpress.Engine.Platform` | Lo de cada sistema que el núcleo no lleva: la papelera (`RecycleBin.Default`) para mover |
 | `src/Xpress.Engine.Host` | Librería ASP.NET para UIs no .NET: endpoints (`app.MapXpressEngine()`), DTO, ajustes, «Hoy», sesiones guardadas y pipe (`services.AddXpressEngine()`) |
 | `src/Xpress.Engine.Server` | Ejecutable fino `xpress-engine-server` sobre el Host: puerto, proceso padre, pipe y modo demo |
@@ -148,7 +148,9 @@ sin pedirlo**:
 - la reanudación por puntos de control (`Resume.Checkpoint`);
 - la escritura sin caché (`Unbuffered`, en un paquete `Xpress.Engine.Copy.Windows`);
 - las lecturas en paralelo por origen (`MaxParallelReads`);
-- la verificación por hash y los drivers (MTP).
+- la verificación por hash;
+- más allá de copiar al celular por MTP (M2, hecho): su explorador, leer de él y MTP en macOS o Linux
+  (`docs/diseno-moviles.md`, M3 en adelante).
 
 ## Verificar antes de dar algo por terminado
 

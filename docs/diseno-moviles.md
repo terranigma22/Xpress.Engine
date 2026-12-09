@@ -1,6 +1,7 @@
 # Diseño: celulares y tabletas (Android primero)
 
-**Estado:** borrador para revisar (2026-12-08). Solo diseño. Los drivers (MTP) son fase posterior
+**Estado:** M1 hecho y probado; M2 hecho en código, pendiente de probar con un teléfono real (2026-12-09).
+Lo que sigue es el diseño original. Los drivers (MTP) eran fase posterior
 en CLAUDE.md: nada de esto se implementa sin aprobarlo.
 
 Relacionado: `docs/diseno-agente-remoto.md` (copiar a otros PC por la red). Ese diseño y este
@@ -222,7 +223,7 @@ fichero.
 |---|---|---|---|
 | **M0** | Este documento | No | Revisado y aprobado |
 | **M1** | Interop WPD mínima y `MtpDeviceProvider`: los teléfonos salen en la lista con su tipo, almacenamientos, espacio e identidad. Sin copiar. | No | Prueba manual con teléfonos reales (lista, bloqueado, «Solo cargar», quitar cable); tests del proveedor con un WPD falso. **Hecho** (`Platforms/Mtp`, 7 tests). Probado con un teléfono real en Windows el 8-12-2026: sale en Dispositivos |
-| **M2** | `ITargetDriver` en el engine (driver de serie sin cambios) y `MtpTargetDriver`: escritura a trozos en `.xpart`, `Commit`/`Revert`, verificar tamaño, renombrar, cola por dispositivo, desconexión, marca, watchdog con `Cancel` | **Sí** | Batería completa varias veces seguidas. Un **MTP falso en memoria** que se comporta como un teléfono (solo en orden, tamaño declarado, id que cambia al renombrar, `Revert`, cable quitado a mitad, cuelgue) pasa los tests de copia, cancelación, pausa, desconexión y `StressTests`. Prueba manual con la TUI y `--bench` frente al Copier con el mismo set. |
+| **M2** | `ITargetDriver` en el engine (driver de serie sin cambios) y `MtpTargetDriver`: escritura a trozos en `.xpart`, `Commit`/`Revert`, verificar tamaño, renombrar, cola por dispositivo, desconexión, marca, watchdog con `Cancel` | **Sí** | Batería completa varias veces seguidas. Un **MTP falso en memoria** que se comporta como un teléfono (solo en orden, tamaño declarado, id que cambia al renombrar, `Revert`, cable quitado a mitad, cuelgue) pasa los tests de copia, cancelación, pausa, desconexión y `StressTests`. Prueba manual con la TUI y `--bench` frente al Copier con el mismo set. **Hecho en código** (9-12-2026): `ITargetDriver` ya estaba en el engine (con `FakeMtpDriver`); `MtpTargetDriver` en `Xpress.Engine.Devices` sobre WPD (`WindowsMtp.cs`), un candado por teléfono (`MtpPhone`) con watchdog, y el host engancha los celulares como destino. 7 tests con un teléfono falso a nivel de WPD (`MtpTargetDriverTests`). **Falta la prueba con un teléfono real en Windows** y el `--bench`. |
 | **M3** | Explorador del teléfono (listar, renombrar, borrar), mover hacia el teléfono, regla de omitir idénticos sin fecha, eventos de cambios hechos desde el teléfono | Sí | Tests con el MTP falso y prueba manual |
 | **M4** | Extensiones de Android: `Resume.Checkpoint` con `SendPartialObject`, y el teléfono como **origen** (`ISourceReader` con `GetPartialObject64`) | Sí | Tests de corte y reanudación con el MTP falso; prueba con teléfonos reales |
 | **M5** | macOS y Linux con libmtp | No (solo el driver) | Por definir |
