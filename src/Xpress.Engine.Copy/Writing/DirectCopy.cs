@@ -16,6 +16,9 @@ internal static class DirectCopy
         // Se relee tamaño y fecha: se copia el fichero tal como está ahora, no como se planificó.
         var file = engine.RefreshSource(t);
         engine.Markers.Ensure(t.Target);   // marca de sesión antes de escribir nada
+        // Hueco entre ficheros: el anterior ya se cerró y este aún no se abrió. Se mide exacto.
+        await engine.MeasureFreeAtBoundaryAsync(t.Target, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
         engine.Io.OnRead(file.FullPath);
         var size = (int)Math.Min(file.Length, int.MaxValue);
         await engine.Io.BeforeReadAsync(file.FullPath, size).ConfigureAwait(false);

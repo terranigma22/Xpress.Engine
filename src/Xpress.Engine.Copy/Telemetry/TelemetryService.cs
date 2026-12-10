@@ -64,10 +64,11 @@ internal sealed class TelemetryService(
 
     /// <summary>
     /// Pregunta de fondo el espacio libre de los destinos conectados, para el libre de ahora y al
-    /// terminar de la foto. Como la suite, no en continuo: solo a un destino quieto (sin ficheros
-    /// escribiéndose, si no el sistema da un libre falso) y como mucho cada
-    /// <see cref="EngineTimings.FreeSpaceInterval"/>, salvo que un suceso dejara vieja la muestra.
-    /// Entre medias, el libre sale de la cuenta (muestra menos lo escrito) y no baila.
+    /// terminar de la foto. Como mucho cada <see cref="EngineTimings.FreeSpaceInterval"/>, y en
+    /// cuanto el destino quede quieto si un suceso dejó vieja la muestra. Con el destino escribiendo
+    /// la medida puede quedarse corta (parcial ya reservado o caché sin soltar): solo se acepta si
+    /// dice más libre, que es lo que pasa cuando algo se borró (dentro o fuera de la app). Quieto, se
+    /// toma el valor exacto. Entre medias resta lo escrito y el número no baila.
     /// Fuera del candado y sin frenar el pulso: el driver puede ser lento (red).
     /// </summary>
     private void SampleFreeSpace()
@@ -76,12 +77,11 @@ internal sealed class TelemetryService(
         lock (host.Sync)
         {
             var now = clock.UtcNow;
-            targets = [.. host.RegisteredTargets.Where(t => t.IsConnected && !t.Work.FreeSampling && t.Work.IsQuiet
-                && (t.Work.FreeStale || now - t.Work.LastFreeUtc >= timings.FreeSpaceInterval))];
+            targets = [.. host.RegisteredTargets.Where(t => t.IsConnected && !t.Work.FreeSampling
+                && (now - t.Work.LastFreeUtc >= timings.FreeSpaceInterval || (t.Work.FreeStale && t.Work.IsQuiet)))];
             foreach (var t in targets)
             {
                 t.Work.FreeSampling = true;
-                t.Work.FreeStale = false;
                 t.Work.LastFreeUtc = now;
             }
         }
@@ -97,7 +97,20 @@ internal sealed class TelemetryService(
                     long? free;
                     try { free = target.Driver.FreeSpace(); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { free = null; }
-                    lock (host.Sync) target.Work.NoteFree(free, written);
+                    lock (host.Sync)
+                    {
+                        if (target.Work.IsQuiet)
+                        {
+                            // Quieto el libre es fiable: vale tal cual y la muestra deja de estar vieja.
+                            target.Work.NoteFree(free, written);
+                            target.Work.FreeStale = false;
+                        }
+                        else
+                        {
+                            // Escribiendo solo cuenta si sube: un borrado real. Así no baja por la caché.
+                            target.Work.NoteFreeIfGrew(free, written);
+                        }
+                    }
                     // Con más sitio que antes (se borró desde fuera, o el disco tardó en soltar lo
                     // borrado), lo de «No caben» puede entrar ya.
                     if (free is long known) host.FreeSampled(target, known);

@@ -26,8 +26,9 @@ internal sealed class EngineTimings
     public TimeSpan StallProbeAfter { get; set; } = TimeSpan.FromSeconds(8);
 
     /// <summary>
-    /// Espera mínima entre dos preguntas del espacio libre a un mismo destino. Solo se pregunta con el
-    /// destino quieto (ningún fichero escribiéndose en él); un suceso (borrado, cancelación, fin del
+    /// Espera mínima entre dos preguntas del espacio libre a un mismo destino. Se pregunta al planificar,
+    /// en el hueco entre dos ficheros (sin parcial abierto: valor exacto) y de fondo mientras se escribe,
+    /// pero ahí solo vale si dice más libre (un borrado). Un suceso (borrado, cancelación, fin del
     /// trabajo, reenganche) adelanta la siguiente sin esperar a este plazo.
     /// </summary>
     public TimeSpan FreeSpaceInterval { get; set; } = TimeSpan.FromSeconds(5);

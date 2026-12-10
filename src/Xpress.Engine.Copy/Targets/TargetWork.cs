@@ -44,6 +44,20 @@ internal sealed class TargetWork
         FreeSampleWritten = written;
     }
 
+    /// <summary>
+    /// Apunta una medida tomada con el destino escribiendo: solo vale si dice más libre del que sale
+    /// de la cuenta. Con un parcial abierto el sistema puede quedarse corto (reservó el fichero entero
+    /// o aún no soltó lo borrado), y eso no debe bajar el número; una subida sí es un borrado real.
+    /// Bajo Sync.
+    /// </summary>
+    internal void NoteFreeIfGrew(long? free, long written)
+    {
+        if (free is not long measured) return;
+        if (FreeNow(written) is long counted && measured <= counted) return;
+        FreeSample = measured;
+        FreeSampleWritten = written;
+    }
+
     /// <summary>El libre de ahora: el de la última muestra menos lo escrito desde entonces. Null si no se sabe. Bajo Sync.</summary>
     internal long? FreeNow(long written) => FreeSample is long free ? Math.Max(0, free - (written - FreeSampleWritten)) : null;
 

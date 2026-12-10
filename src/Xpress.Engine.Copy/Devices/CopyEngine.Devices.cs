@@ -166,10 +166,14 @@ public sealed partial class CopyEngine
     void ITelemetryHost.MarkDisconnected(Target target) => MarkDisconnected(target);
 
     /// <summary>
-    /// El libre medido de fondo deja entrar lo primero de «No caben»: se re-encola solo. Cubre lo que
-    /// no avisa (un borrado desde fuera que el explorador no vio, o un disco que suelta tarde lo borrado).
+    /// El libre medido (de fondo o en el hueco entre ficheros) deja entrar lo primero de «No caben»:
+    /// se re-encola solo. Cubre lo que no avisa (un borrado desde fuera que el explorador no vio, o un
+    /// disco que suelta tarde lo borrado).
     /// </summary>
-    void ITelemetryHost.FreeSampled(Target target, long free)
+    void ITelemetryHost.FreeSampled(Target target, long free) => FreeSampled(target, free);
+
+    /// <summary>Ver <see cref="ITelemetryHost.FreeSampled"/>.</summary>
+    internal void FreeSampled(Target target, long free)
     {
         bool fits;
         lock (Sync)

@@ -102,6 +102,9 @@ internal sealed class IsolatedWorker
             source = File.OpenHandle(file.FullPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
             _engine.Markers.Ensure(t.Target);   // marca de sesión antes de escribir nada
+            // Hueco entre ficheros: el anterior ya se cerró y este aún no se abrió. Se mide exacto.
+            await _engine.MeasureFreeAtBoundaryAsync(t.Target, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             writer = PartFiles.Open(t, partial => _engine.NoteLeftover(t, partial));
             _engine.OnStarted(t);
 

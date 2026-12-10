@@ -114,6 +114,7 @@ public sealed partial class CopyEngine : IExplorerHost
     {
         var root = target.Root;
         lock (Sync)
+        {
             foreach (var (rel, length) in gone)
             {
                 if (back.Contains(rel) || _state.ActiveDestinations.ContainsKey(Path.GetFullPath(Path.Combine(root, rel)))) continue;
@@ -122,6 +123,9 @@ public sealed partial class CopyEngine : IExplorerHost
                 _history.Device(target, HistoryEvent.Deleted, rel, "", length, OutsideDeleteReason);
                 _hub.Publish(new FileDeleted(0, target.Id, rel, length));
             }
+            // Se borró desde fuera: el libre cambió y hay que preguntarlo otra vez.
+            if (gone.Count > 0) target.Work.FreeStale = true;
+        }
         if (gone.Count > 0) RoomMayHaveFreed(target);   // se borró desde fuera: quizá ya cabe algo
     }
 

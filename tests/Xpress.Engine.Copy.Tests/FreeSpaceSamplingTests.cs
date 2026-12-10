@@ -1,9 +1,10 @@
 namespace Xpress.Engine.Copy.Tests;
 
 /// <summary>
-/// Cuándo se pregunta el espacio libre a un destino: como la suite, no en continuo. Solo con el
-/// destino quieto (ningún parcial abierto: con uno abierto el sistema da un libre falso), como mucho
-/// cada <c>FreeSpaceInterval</c>, y antes si un suceso (borrado, fin del trabajo) deja vieja la muestra.
+/// Cuándo se pregunta el espacio libre a un destino: como mucho cada <c>FreeSpaceInterval</c>.
+/// Con el destino quieto el valor es exacto; con un parcial abierto solo se acepta si dice más
+/// libre (un borrado real), para que la caché no baje el número y un borrado de fuera se vea sin
+/// esperar a que termine la tirada.
 /// </summary>
 public sealed class FreeSpaceSamplingTests
 {
@@ -21,20 +22,38 @@ public sealed class FreeSpaceSamplingTests
         private int _open;
         private int _asked;
         private int _askedWhileOpen;
+        private int _quietAsks;
+        private TaskCompletionSource _quietGate = CompletedHold();
         public TaskCompletionSource Hold { get; set; } = CompletedHold();
+
+        /// <summary>Bloquea <see cref="FreeSpace"/> cuando no hay parcial abierto (medida en el hueco), si está puesto.</summary>
+        public TaskCompletionSource QuietGate
+        {
+            get => Volatile.Read(ref _quietGate);
+            set => Volatile.Write(ref _quietGate, value);
+        }
         public int Asked => Volatile.Read(ref _asked);
         public int AskedWhileOpen => Volatile.Read(ref _askedWhileOpen);
+        public int QuietAsks => Volatile.Read(ref _quietAsks);
         public int Open => Volatile.Read(ref _open);
         public string Root => _inner.Root;
         public TargetDriverCapabilities Capabilities => _inner.Capabilities;
         public bool RootExists() => _inner.RootExists();
         public bool Responds() => _inner.Responds();
 
+        /// <summary>Lo que devolverá <see cref="FreeSpace"/>; null = el libre real. Para simular la caché o la reserva del parcial.</summary>
+        public long? Report { get; set; }
+
         public long? FreeSpace()
         {
             Interlocked.Increment(ref _asked);
             if (Open > 0) Interlocked.Increment(ref _askedWhileOpen);
-            return Actual();
+            else
+            {
+                Interlocked.Increment(ref _quietAsks);
+                QuietGate.Task.GetAwaiter().GetResult();   // en el hueco: se puede retener la medida
+            }
+            return Report ?? Actual();
         }
 
         /// <summary>El libre de verdad, sin contar como pregunta del engine.</summary>
@@ -114,7 +133,7 @@ public sealed class FreeSpaceSamplingTests
     }
 
     [Fact]
-    public async Task Free_space_is_never_asked_while_a_file_is_being_written()
+    public async Task A_low_reading_while_writing_does_not_lower_the_free_space_left()
     {
         using var src = new TempDir("src");
         using var dst = new TempDir("dst");
@@ -129,20 +148,92 @@ public sealed class FreeSpaceSamplingTests
         var job = engine.Copy([file], [target]);
         await WaitUntilAsync(() => driver.Open > 0, "se abre el parcial");
         var before = engine.GetSnapshot().Targets.Single();
-        // Muchos pulsos con el parcial abierto: ninguno pregunta.
-        await Task.Delay(400, Ct);
-        Assert.Equal(0, driver.AskedWhileOpen);
+        // El sistema se queda corto mientras hay un parcial abierto (reservó el fichero o no soltó la caché).
+        driver.Report = 1;
+        var asked = driver.AskedWhileOpen;
+        await WaitUntilAsync(() => driver.AskedWhileOpen > asked, "se pregunta con el parcial abierto");
+        await Task.Delay(100, Ct);
+
         var during = engine.GetSnapshot().Targets.Single();
-        // Sin muestras nuevas, el libre al terminar no baila.
+        // La medida baja se ignora: el libre y el libre al terminar no bajan.
+        Assert.Equal(before.FreeBytes, during.FreeBytes);
         Assert.Equal(before.FreeAfter, during.FreeAfter);
 
-        var askedBefore = driver.Asked;
+        driver.Report = null;
         driver.Hold.SetResult();
         await job.Completion.WaitAsync(Timeout, Ct);
         // Al quedar quieto, sí: el libre real con el fichero ya en el disco.
-        await WaitUntilAsync(() => driver.Asked > askedBefore, "se pregunta al terminar");
-        Assert.Equal(0, driver.AskedWhileOpen);
-        await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single().FreeBytes == driver.Actual(), "el libre cuadra con el disco");
+        await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single().FreeBytes == driver.Actual(), "al quedar quieto, el libre cuadra con el disco");
+    }
+
+    [Fact]
+    public async Task Deleting_outside_while_writing_raises_the_free_space_left()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var file = src.File("big.bin", 4_000_000);
+        var old = dst.File("old.bin", 6_000_000);   // ya estaba en el destino
+        var driver = new CountingDriver(dst.Path, 100_000_000)
+        {
+            Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        await using var engine = CreateEngine(TimeSpan.FromMilliseconds(20));
+        var target = engine.AddTarget(driver);
+
+        var job = engine.Copy([file], [target]);
+        await WaitUntilAsync(() => driver.Open > 0, "se abre el parcial");
+        var before = engine.GetSnapshot().Targets.Single();
+        Assert.NotNull(before.FreeBytes);
+
+        // Se borra un fichero grande desde fuera mientras sigue copiando: el libre real sube y se ve
+        // sin esperar a que el destino quede quieto.
+        File.Delete(old);
+        await WaitUntilAsync(() => engine.GetSnapshot().Targets.Single().FreeBytes > before.FreeBytes,
+            "el borrado se ve en el libre mientras copia");
+        var during = engine.GetSnapshot().Targets.Single();
+        Assert.True(during.FreeAfter > before.FreeAfter, "el libre al terminar sube con el borrado");
+        Assert.True(driver.AskedWhileOpen > 0, "se preguntó con el parcial abierto");
+
+        driver.Hold.SetResult();
+        await job.Completion.WaitAsync(Timeout, Ct);
+    }
+
+    [Fact]
+    public async Task At_the_file_boundary_free_space_is_measured_with_no_partial_open()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        var first = src.File("a.bin", 2_000_000, seed: 1);
+        var second = src.File("b.bin", 2_000_000, seed: 2);
+        var driver = new CountingDriver(dst.Path, 100_000_000)
+        {
+            Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        // Sin pulsos de fondo: la única medida posible es la del hueco entre ficheros.
+        await using var engine = CopyEngine.Create(new EngineOptions { TelemetryInterval = TimeSpan.FromHours(1) });
+        engine.Timings.FreeSpaceInterval = TimeSpan.FromMilliseconds(1);
+        var target = engine.AddTarget(driver);
+
+        var job = engine.Copy([first, second], [target]);
+        await WaitUntilAsync(() => driver.Open > 0, "se abre el parcial del primero");
+
+        // El primero termina y el segundo tiene que medir antes de abrir su parcial: la medida se retiene.
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.QuietGate = gate;
+        var quietBefore = driver.QuietAsks;
+        driver.Hold.SetResult();
+
+        await WaitUntilAsync(() => driver.QuietAsks > quietBefore, "se mide en el hueco entre ficheros");
+        await Task.Delay(200, Ct);
+        Assert.Equal(0, driver.Open);   // el segundo no se abre hasta terminar la medida
+
+        // Al soltar la medida, el segundo se abre; se retiene su escritura para poder verlo abierto.
+        driver.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        gate.SetResult();
+        await WaitUntilAsync(() => driver.Open > 0, "se abre el parcial del segundo");
+        driver.Hold.SetResult();
+        await job.Completion.WaitAsync(Timeout, Ct);
+        Assert.Equal(0, driver.Open);
     }
 
     [Fact]

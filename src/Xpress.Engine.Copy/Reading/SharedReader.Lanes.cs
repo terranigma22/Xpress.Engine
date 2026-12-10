@@ -19,6 +19,15 @@ internal sealed partial class SharedReader
             lane.Stage = "escribiendo";
 
             _engine.Markers.Ensure(t.Target);   // marca de sesión antes de escribir nada
+            // Hueco entre ficheros: el anterior ya se cerró y este aún no se abrió. Se mide exacto.
+            await _engine.MeasureFreeAtBoundaryAsync(t.Target, lane.Token).ConfigureAwait(false);
+            // Pausado mientras se medía: se suelta el carril (se copiará entero al continuar).
+            if (t.Target.IsPaused)
+            {
+                lane.Detach();
+                lane.Token.ThrowIfCancellationRequested();
+            }
+            lane.Token.ThrowIfCancellationRequested();   // cancelado mientras se medía: ni se abre
             lane.Writer = PartFiles.Open(t, partial => _engine.NoteLeftover(t, partial));
             _engine.OnStarted(t);
 
