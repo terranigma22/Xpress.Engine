@@ -115,4 +115,5 @@
   <data name="DriverCannotRename" xml:space="preserve"><value>This device does not allow renaming files: it cannot be copied to safely.</value></data>
   <data name="DriverNoUnbuffered" xml:space="preserve"><value>WriteMode.Unbuffered: this device cannot be written without the system cache.</value></data>
   <data name="DriverNoFileSystem" xml:space="preserve"><value>{0} is not a folder on this computer: browsing, moving, removing and the modes that delete are not available there.</value></data>
+  <data name="SpeedSamplesPositive" xml:space="preserve"><value>SpeedSamples must be at least 1.</value></data>
 </root>

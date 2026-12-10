@@ -6,7 +6,7 @@ namespace Xpress.Engine.Copy.Internal;
 /// engine lo guarda entre lectores para que los totales y los ajustes (lecturas a la vez, ayudantes)
 /// sean de la sesión.
 /// </summary>
-internal sealed class ReaderStats(string volume, int? targetId)
+internal sealed class ReaderStats(string volume, int? targetId, int speedSamples = 3)
 {
     private readonly Lock _sync = new();
     private readonly string _volume = volume;
@@ -15,7 +15,7 @@ internal sealed class ReaderStats(string volume, int? targetId)
     private int _filesRead;
     private ReaderState _state = ReaderState.Idle;
     private double _speed;
-    private readonly SpeedWindow _window = new();
+    private readonly SpeedSamples _window = new(speedSamples);
     private int _parallel = 1;
     private bool _paused;
     private List<ReaderHelper> _helpers = [];
@@ -167,7 +167,7 @@ internal sealed class ReaderStats(string volume, int? targetId)
         finally { State = ReaderState.Reading; }
     }
 
-    /// <summary>Velocidad de lectura del momento (lo leído en la ventana), desde la telemetría del engine.</summary>
+    /// <summary>Velocidad de lectura del momento (la media de las muestras cerradas de la ventana), desde la telemetría del engine.</summary>
     public void UpdateSpeed(TimeSpan interval, TimeSpan window)
     {
         lock (_sync)
@@ -207,12 +207,12 @@ internal sealed class ReaderStats(string volume, int? targetId)
 /// Un disco que ayuda a un lector: tiene la misma información en otra carpeta y lee parte de lo
 /// pendiente. Solo lee lo que de verdad tiene (mismo tamaño); lo demás sigue leyéndolo el lector.
 /// </summary>
-internal sealed class ReaderHelper(string fromFolder, string toFolder, string volume)
+internal sealed class ReaderHelper(string fromFolder, string toFolder, string volume, int speedSamples = 3)
 {
     private long _bytesRead, _lastRead;
     private int _filesRead;
     private double _speed;
-    private readonly SpeedWindow _window = new();
+    private readonly SpeedSamples _window = new(speedSamples);
 
     /// <summary>Carpeta del lector que corresponde a <see cref="ToFolder"/>.</summary>
     public string FromFolder { get; } = fromFolder;

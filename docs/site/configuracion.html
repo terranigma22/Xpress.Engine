@@ -33,7 +33,8 @@ var job = engine.Copy([@"D:\Series"], [usb], new CopyOptions { Structure = Struc
     <tr><td><code>LimitRam</code></td><td>no</td><td>Si se activa, <code>ProcessRam + ExtraRam</code> es un tope duro, también a mitad de fichero.</td></tr>
     <tr><td><code>KeepFreeRam</code></td><td>1 GB</td><td>RAM que siempre se deja libre al sistema. Por debajo, las lecturas nuevas esperan.</td></tr>
     <tr><td><code>CopyEmptyFiles</code></td><td>no</td><td>Los ficheros de 0 bytes se omiten con su motivo («fichero vacío»), nunca en silencio.</td></tr>
-    <tr><td><code>SpeedWindow</code></td><td>3 s</td><td>Ventana de la velocidad del momento. La media de la sesión no depende de ella.</td></tr>
+    <tr><td><code>SpeedWindow</code></td><td>3 s</td><td>Ventana de la velocidad del momento, repartida en muestras. La media de la sesión no depende de ella.</td></tr>
+    <tr><td><code>SpeedSamples</code></td><td>3</td><td>Muestras de la ventana (1 s cada una con 3 s): la velocidad es la media de las cerradas y el número cambia al cerrar cada muestra.</td></tr>
     <tr><td><code>TelemetryInterval</code></td><td>250 ms</td><td>Cada cuánto se recalculan velocidad y tiempo restante.</td></tr>
     <tr><td><code>JournalPath</code></td><td>ninguno</td><td>Fichero del diario de sesión para seguir tras un apagón; si no se da, no se lleva diario.</td></tr>
     <tr><td><code>HistoryDir</code></td><td>ninguno</td><td>Carpeta del historial del día (un JSON Lines por día); si no se da, no se guarda historial.</td></tr>
@@ -110,7 +111,8 @@ var job = engine.Copy([@"D:\Series"], [usb], new CopyOptions { Structure = Struc
     <tr><td><code>LimitRam</code></td><td>off</td><td>When on, <code>ProcessRam + ExtraRam</code> is a hard cap, even in the middle of a file.</td></tr>
     <tr><td><code>KeepFreeRam</code></td><td>1 GB</td><td>RAM always left free for the system. Below it, new reads wait.</td></tr>
     <tr><td><code>CopyEmptyFiles</code></td><td>off</td><td>0-byte files are skipped with their reason ("empty file"), never silently.</td></tr>
-    <tr><td><code>SpeedWindow</code></td><td>3 s</td><td>Window for the current speed. The session average does not depend on it.</td></tr>
+    <tr><td><code>SpeedWindow</code></td><td>3 s</td><td>Window for the current speed, split into samples. The session average does not depend on it.</td></tr>
+    <tr><td><code>SpeedSamples</code></td><td>3</td><td>Samples of the window (1 s each with 3 s): the speed is the mean of the closed ones and the number changes when each sample closes.</td></tr>
     <tr><td><code>TelemetryInterval</code></td><td>250 ms</td><td>How often speed and remaining time are recalculated.</td></tr>
     <tr><td><code>JournalPath</code></td><td>none</td><td>Session journal file, to carry on after a power cut; when unset, no journal is kept.</td></tr>
     <tr><td><code>HistoryDir</code></td><td>none</td><td>Folder for the daily history (one JSON Lines file per day); when unset, no history is saved.</td></tr>

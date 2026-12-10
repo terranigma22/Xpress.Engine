@@ -1,6 +1,6 @@
 namespace Xpress.Engine.Copy.Tests;
 
-/// <summary>La media de la sesión (estadísticas y ETA) y la velocidad del momento (últimos 3 s).</summary>
+/// <summary>La media de la sesión (estadísticas y ETA) y la velocidad del momento (3 muestras de 1 s).</summary>
 public sealed class SpeedTests
 {
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(250);
@@ -123,8 +123,25 @@ public sealed class SpeedTests
         Assert.Equal(4.MB(), target.Speed.Current, precision: 0);
         Assert.True(target.Speed.Average > 30.MB(), "La media de la sesión no cae de golpe.");
 
-        Ticks(target, 6, 3.MB());                 // 1,5 s a 12 MB/s: la ventana mezcla las dos
-        Assert.Equal(8.MB(), target.Speed.Current, precision: 0);
+        Ticks(target, 6, 3.MB());                 // 1,5 s a 12 MB/s: solo la muestra cerrada cuenta
+        Assert.Equal(20.MB() / 3.0, target.Speed.Current, precision: 0);  // (4 + 4 + 12) / 3
+    }
+
+    [Fact]
+    public async Task The_current_speed_steps_once_per_second_and_does_not_ramp()
+    {
+        using var dir = new TempDir("speed");
+        await using var engine = QuietEngine();
+        var target = engine.AddTarget(dir.Path);
+
+        Ticks(target, 4, 10.MB());                // 1 s: la primera muestra ya es real, sin rampa
+        Assert.Equal(40.MB(), target.Speed.Current, precision: 0);
+
+        Ticks(target, 3, 20.MB());                // 0,75 s más: la muestra sigue abierta, el número no cambia
+        Assert.Equal(40.MB(), target.Speed.Current, precision: 0);
+
+        Ticks(target, 1, 20.MB());                // cierra la muestra: (40 + 80) / 2
+        Assert.Equal(60.MB(), target.Speed.Current, precision: 0);
     }
 
     [Fact]
@@ -143,6 +160,10 @@ public sealed class SpeedTests
     }
 
     [Fact]
-    public void The_speed_window_is_three_seconds_by_default() =>
-        Assert.Equal(TimeSpan.FromSeconds(3), new EngineOptions().SpeedWindow);
+    public void The_current_speed_is_three_one_second_samples_by_default()
+    {
+        var options = new EngineOptions();
+        Assert.Equal(TimeSpan.FromSeconds(3), options.SpeedWindow);
+        Assert.Equal(3, options.SpeedSamples);
+    }
 }

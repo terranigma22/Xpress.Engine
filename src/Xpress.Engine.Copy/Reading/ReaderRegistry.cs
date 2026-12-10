@@ -5,7 +5,7 @@ namespace Xpress.Engine.Copy.Internal;
 /// sesión y el recuento de lecturas a la vez por volumen. Es parte del núcleo: todo se toca bajo su
 /// candado (los métodos que lo cogen solos lo dicen).
 /// </summary>
-internal sealed class ReaderRegistry(Lock coreSync, Func<string, SharedReader> create)
+internal sealed class ReaderRegistry(Lock coreSync, Func<string, SharedReader> create, int speedSamples = 3)
 {
     private readonly Dictionary<string, SharedReader> _readers = new(Planner.PathComparer);
     private readonly Dictionary<string, ReaderStats> _stats = new(StringComparer.OrdinalIgnoreCase);
@@ -51,7 +51,7 @@ internal sealed class ReaderRegistry(Lock coreSync, Func<string, SharedReader> c
         lock (coreSync)
         {
             var key = targetId is { } id ? $"#{id}" : volume;
-            if (!_stats.TryGetValue(key, out var stats)) _stats[key] = stats = new ReaderStats(volume, targetId);
+            if (!_stats.TryGetValue(key, out var stats)) _stats[key] = stats = new ReaderStats(volume, targetId, speedSamples);
             return stats;
         }
     }

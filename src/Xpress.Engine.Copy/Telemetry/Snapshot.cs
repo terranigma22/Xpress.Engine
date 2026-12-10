@@ -170,7 +170,7 @@ public sealed record TargetSnapshot(
     // (mientras haya, el destino está «cancelado» y su % no llega a 100).
     // BytesDone/BytesTotal: lo entregado (estadísticas y cobros). ProgressDone/ProgressTotal: lo que
     // se ve avanzar: una recopia pendiente vuelve a contar como por copiar. El % sale del progreso.
-    // CurrentBytesPerSecond: la del momento, lo escrito en los últimos segundos (EngineOptions.SpeedWindow).
+    // CurrentBytesPerSecond: la del momento, la media de las muestras cerradas de la ventana (EngineOptions.SpeedWindow partida en EngineOptions.SpeedSamples).
     // Con algo aún por terminar nunca llega a 100: el último fichero puede estar escrito entero y
     // aún volcándose al disco y renombrándose.
     public double Percent

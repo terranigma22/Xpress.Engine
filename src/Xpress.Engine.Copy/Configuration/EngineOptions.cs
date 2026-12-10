@@ -125,10 +125,20 @@ public sealed record EngineOptions
 
     /// <summary>
     /// Ventana de la velocidad del momento (<see cref="TargetSnapshot.CurrentBytesPerSecond"/> y la
-    /// de los lectores): lo movido en estos últimos segundos. Por defecto 3 s. La media de la sesión
+    /// de los lectores): lo movido en estos últimos segundos, repartido en
+    /// <see cref="SpeedSamples"/> muestras. Por defecto 3 s. La media de la sesión
     /// (<see cref="TargetSnapshot.BytesPerSecond"/>) no cambia: es la de las estadísticas y la ETA.
     /// </summary>
     public TimeSpan SpeedWindow { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Muestras de la velocidad del momento: la ventana (<see cref="SpeedWindow"/>) se parte en
+    /// muestras iguales y la velocidad es la media de las ya cerradas, como en el Copier. Por
+    /// defecto 3 (de 1 s con la ventana de 3 s): el número se actualiza al cerrar cada muestra, no
+    /// con cada pulso de telemetría. Antes de cerrar la primera se usa la muestra abierta, así que
+    /// no hay rampa al empezar.
+    /// </summary>
+    public int SpeedSamples { get; init; } = 3;
 
     /// <summary>
     /// Copiar ficheros vacíos (0 bytes). Por defecto no, como el Copier: suelen ser restos o

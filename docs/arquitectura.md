@@ -40,7 +40,7 @@ otra carpeta: es lo que usan los tests del Host y las pruebas con un servidor ap
 | La lista de trabajo y «Clonar lista» | `Jobs/CopyEngine.WorkList.cs` |
 | Mover: cuándo se quita un origen | `Jobs/MoveLedger.cs` (decide), `Jobs/CopyEngine.Move.cs` (comprueba y quita), `EngineState.SourceUsers` (quién puede leer aún cada origen) |
 | El explorador y el índice del dispositivo | `Explorer/ExplorerService*.cs`, `Explorer/DeviceIndex*.cs` |
-| Velocidad, ETA y el pulso del engine | `Telemetry/TelemetryService.cs`, `Telemetry/TargetSpeed.cs` |
+| Velocidad, ETA y el pulso del engine | `Telemetry/TelemetryService.cs`, `Telemetry/TargetSpeed.cs`, `Telemetry/SpeedSamples.cs` |
 | El historial del día | `History/History.cs`, `History/HistoryLog.cs` |
 | Lo que se guarda para reanudar | `Journal/Journal.cs`, `Journal/SessionJournal.cs`, `Journal/CopyEngine.Journal.cs` |
 | La foto para la interfaz | `Telemetry/Snapshot.cs`, `Telemetry/CopyEngine.Snapshot.cs` |

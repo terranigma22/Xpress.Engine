@@ -50,13 +50,14 @@ public sealed partial class CopyEngine : ICopyEngine, IReconnectHost, ITelemetry
         // Un preset manda: se resuelve para la RAM del equipo y sustituye a los valores sueltos.
         Memory = MemoryManager.Create(options, Timings, IsolatedBudgets, Texts);
         if (options.TelemetryInterval <= TimeSpan.Zero) throw Texts.Error(m => new ArgumentException(m, nameof(options)), MessageCode.TelemetryIntervalPositive);
+        if (options.SpeedSamples < 1) throw Texts.Error(m => new ArgumentOutOfRangeException(nameof(options), m), MessageCode.SpeedSamplesPositive);
 
         Options = options;
         _health = new HealthMonitor(Clock, Texts, _shutdown.Token);
         _background = new BackgroundWork(_health);
         _markers = new SessionMarkerService(Sync, _background, _shutdown.Token);
         _reconnect = new ReconnectMonitor(this, _health, Clock, Timings);
-        _readers = new ReaderRegistry(Sync, volume => new SharedReader(this, volume));
+        _readers = new ReaderRegistry(Sync, volume => new SharedReader(this, volume), options.SpeedSamples);
         _explorer = new ExplorerService(this, options, Clock, Io, Texts, _shutdown.Token);
         _journal = new SessionJournal(services.JournalStore, Clock, Timings, GetJournal);
         // El historial de serie se crea aquí, tras validar: si las opciones no valen, no queda un hilo abierto.

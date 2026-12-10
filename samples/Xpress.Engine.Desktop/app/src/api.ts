@@ -267,7 +267,7 @@ export interface TargetView {
   device?: { id: string; name: string; alias?: string | null; format: string; freeBytes: number; totalBytes: number; kind: DeviceKind; detectedKind: DeviceKind; bus: string };
   /** Media de la sesión: estadísticas y tiempo que queda. */
   speed: number;
-  /** La del momento: lo escrito en los últimos 3 s. */
+  /** La del momento: la media de las 3 muestras de 1 s. */
   currentSpeed: number;
   /** Lo leído que espera en RAM a escribirse aquí, y su tope. */
   ramInUse: number;

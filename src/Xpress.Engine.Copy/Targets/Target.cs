@@ -24,7 +24,7 @@ public sealed class Target
         IndexDepth = config.IndexDepth;
         Identity = identity;
         IsolatedBudget = config.Read is IsolatedRead read ? new RamBudget(read.MaxRam, read.Chunk) : null;
-        Speed = new TargetSpeed(engine.Clock);
+        Speed = new TargetSpeed(engine.Clock, engine.Options.SpeedSamples);
         // Llega con el engine en pausa general: espera como los demás.
         if (engine.IsPaused) Gate.Pause();
     }

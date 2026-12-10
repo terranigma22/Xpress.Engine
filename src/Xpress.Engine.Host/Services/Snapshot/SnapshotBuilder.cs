@@ -112,7 +112,7 @@ public sealed class SnapshotBuilder(CopyEngine engine, Settings settings, Device
         ElapsedSeconds = (int)t.Elapsed.TotalSeconds,
         Device = devices.DeviceOf(t.Root) is { } d ? new { d.Id, d.Name, d.Alias, d.Format, d.FreeBytes, d.TotalBytes, d.Kind, d.DetectedKind, d.Bus } : null,
         Speed = Math.Round(t.BytesPerSecond),
-        // La del momento: lo escrito en los últimos segundos (EngineOptions.SpeedWindow).
+        // La del momento: la media de las muestras cerradas de la ventana (EngineOptions.SpeedWindow).
         CurrentSpeed = Math.Round(t.CurrentBytesPerSecond),
         // Lo leído que espera en RAM a escribirse en este destino, y su tope.
         RamInUse = t.RamInUse,
