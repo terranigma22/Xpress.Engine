@@ -1,25 +1,32 @@
 #!/bin/zsh
-# Xpress Copy para macOS: el .app y el .dmg, con el servidor del engine dentro (un solo ejecutable
-# con su .NET: el Mac del cliente no necesita .NET).
-#   ./build-mac.sh          → Apple Silicon (M1, M2…)
-#   ./build-mac.sh --intel  → Mac con Intel (necesita: rustup target add x86_64-apple-darwin)
+# Xpress Copy para macOS: el .app y el .dmg. De momento los dos procesos .NET van
+# framework-dependent: el Mac de pruebas necesita .NET 11 + ASP.NET Core Runtime 11.
+#   ./build-mac.sh                  → Apple Silicon (M1, M2…)
+#   ./build-mac.sh --intel          → Mac con Intel (necesita: rustup target add x86_64-apple-darwin)
+#   ./build-mac.sh --self-contained → lleva el runtime dentro (el cliente no necesita .NET; ~200 MB más)
 # Resultado: app/src-tauri/target/<destino>/release/bundle/{macos,dmg}/
 set -euo pipefail
 cd "$(dirname "$0")"
 
-rid=osx-arm64; triple=aarch64-apple-darwin
-if [[ "${1:-}" == "--intel" ]]; then rid=osx-x64; triple=x86_64-apple-darwin; fi
+rid=osx-arm64; triple=aarch64-apple-darwin; self_contained=false
+for arg in "$@"; do
+  case "$arg" in
+    --intel) rid=osx-x64; triple=x86_64-apple-darwin ;;
+    --self-contained) self_contained=true ;;
+    *) echo "Argumento desconocido: $arg" >&2; exit 1 ;;
+  esac
+done
 
-echo "── Servidor del engine ($rid)"
+echo "── Servidor del engine ($rid, self-contained: $self_contained)"
 out="$(mktemp -d)"
-dotnet publish ../../src/Xpress.Engine.Server -c Release -r "$rid" --self-contained -p:PublishSingleFile=true -o "$out" -v q -nologo
+dotnet publish ../../src/Xpress.Engine.Server -c Release -r "$rid" --self-contained "$self_contained" -p:PublishSingleFile=true -o "$out" -v q -nologo
 mkdir -p app/src-tauri/binaries
 cp "$out/xpress-engine-server" "app/src-tauri/binaries/xpress-engine-server-$triple"
 rm -rf "${out:?}"
 
-echo "── Publicador de Telegram de la demo ($rid)"
+echo "── Publicador de Telegram de la demo ($rid, self-contained: $self_contained)"
 tg="$(mktemp -d)"
-dotnet publish ../Xpress.Engine.Desktop.Telegram -c Release -r "$rid" --self-contained -p:PublishSingleFile=true -o "$tg" -v q -nologo
+dotnet publish ../Xpress.Engine.Desktop.Telegram -c Release -r "$rid" --self-contained "$self_contained" -p:PublishSingleFile=true -o "$tg" -v q -nologo
 cp "$tg/xpress-copy-telegram" "app/src-tauri/binaries/xpress-copy-telegram-$triple"
 rm -rf "${tg:?}"
 

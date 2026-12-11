@@ -132,17 +132,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf rpm
 
-      # El servidor del engine en un solo ejecutable con su .NET dentro: el equipo del cliente no necesita .NET.
+      # Framework-dependent de momento (pruebas): la máquina que lo ejecute necesita
+      # .NET 11 + ASP.NET Core Runtime 11. Para el instalador de cliente, poner --self-contained true.
       - name: Publicar el servidor del engine
         run: |
-          dotnet publish src/Xpress.Engine.Server -c Release -r ${{ matrix.rid }} --self-contained -p:PublishSingleFile=true -o out/server
+          dotnet publish src/Xpress.Engine.Server -c Release -r ${{ matrix.rid }} --self-contained false -p:PublishSingleFile=true -o out/server
           mkdir -p samples/Xpress.Engine.Desktop/app/src-tauri/binaries
           cp "out/server/xpress-engine-server${{ matrix.exe }}" "samples/Xpress.Engine.Desktop/app/src-tauri/binaries/xpress-engine-server-${{ matrix.triple }}${{ matrix.exe }}"
 
       # El publicador de Telegram es solo de la demo: viaja como segundo ejecutable, no en las librerías.
       - name: Publicar el publicador de Telegram de la demo
         run: |
-          dotnet publish samples/Xpress.Engine.Desktop.Telegram -c Release -r ${{ matrix.rid }} --self-contained -p:PublishSingleFile=true -o out/telegram
+          dotnet publish samples/Xpress.Engine.Desktop.Telegram -c Release -r ${{ matrix.rid }} --self-contained false -p:PublishSingleFile=true -o out/telegram
           cp "out/telegram/xpress-copy-telegram${{ matrix.exe }}" "samples/Xpress.Engine.Desktop/app/src-tauri/binaries/xpress-copy-telegram-${{ matrix.triple }}${{ matrix.exe }}"
 
       - name: Compilar la app y el instalador

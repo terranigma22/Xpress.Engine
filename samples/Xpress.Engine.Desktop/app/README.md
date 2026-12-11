@@ -23,8 +23,10 @@ npx tauri dev
 ../build-mac.sh --intel  # Mac con Intel (antes: rustup target add x86_64-apple-darwin)
 ```
 
-Deja `Xpress Copy.app` y un `.dmg` en `src-tauri/target/<destino>/release/bundle/`. El servidor del
-engine va dentro del `.app` como un solo ejecutable con su .NET: el Mac del cliente no necesita .NET.
+Deja `Xpress Copy.app` y un `.dmg` en `src-tauri/target/<destino>/release/bundle/`. De momento los dos
+procesos .NET van **framework-dependent**: el Mac de pruebas necesita .NET 11 + ASP.NET Core Runtime 11.
+Para que el Mac del cliente no necesite .NET, `../build-mac.sh --self-contained` (el `.app` pasa de
+~14 MB a ~230 MB).
 Sin firmar ni notarizar: en otro Mac se abre la primera vez con clic derecho → Abrir.
 
 ## Instaladores en GitHub
