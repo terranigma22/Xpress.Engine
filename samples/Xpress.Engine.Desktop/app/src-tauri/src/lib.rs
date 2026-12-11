@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewWindow, WindowEvent};
+use tauri::{Manager, RunEvent, WebviewWindow, WindowEvent};
 
 /// Los dos procesos .NET de la demo: el engine y el publicador de Telegram. La app los arranca al
 /// abrirse y los cierra al salir.
@@ -94,7 +94,11 @@ fn start_telegram(data_dir: Option<&Path>) -> Option<Child> {
 
 // ───────── ventana: posición y tamaño, como el Copier ─────────
 
-/// Posición y tamaño de la ventana (en píxeles de pantalla) y si estaba maximizada.
+/// Posición y tamaño de la ventana (`outer_position`/`inner_size`) y si estaba maximizada.
+/// Se guardan tal cual los da el sistema, junto con la escala de la pantalla donde estaba.
+/// La escala es imprescindible en macOS: allí esos valores salen multiplicados por la escala de la
+/// ventana y cada monitor tiene la suya (Retina 2x junto a una externa 1x), así que al restaurar
+/// hay que devolverlos a puntos o la ventana aparece a mitad de tamaño y en otro sitio.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
 struct WindowState {
     x: i32,
@@ -102,6 +106,13 @@ struct WindowState {
     width: u32,
     height: u32,
     maximized: bool,
+    /// Escala de la pantalla al guardar. Los ficheros de antes no la traen: 1.
+    #[serde(default = "one")]
+    scale: f64,
+}
+
+fn one() -> f64 {
+    1.0
 }
 
 /// El último estado visto (sin maximizar) y un contador para guardar con retardo.
@@ -111,7 +122,73 @@ struct WindowMemory {
 }
 
 /// Cuánto tiene que quedar visible en algún monitor para usar la posición guardada, como el Copier.
-const VISIBLE_MARGIN: i32 = 40;
+const VISIBLE_MARGIN: f64 = 40.0;
+
+/// El mínimo de `tauri.conf.json` (`minWidth`/`minHeight`), en puntos.
+const MIN_WIDTH: f64 = 520.0;
+const MIN_HEIGHT: f64 = 300.0;
+
+/// Un rectángulo en la unidad común de la ventana y los monitores: puntos en macOS y píxeles
+/// físicos en el resto. En macOS los «físicos» que da tao no son un espacio global (cada pantalla
+/// usa su escala), por eso se pasa todo a puntos; en Windows y Linux el escritorio ya es un único
+/// espacio de píxeles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[cfg(target_os = "macos")]
+fn to_units(physical: f64, scale: f64) -> f64 {
+    physical / if scale > 0.0 { scale } else { 1.0 }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn to_units(physical: f64, _scale: f64) -> f64 {
+    physical
+}
+
+impl WindowState {
+    fn rect(&self) -> Rect {
+        Rect {
+            x: to_units(self.x as f64, self.scale),
+            y: to_units(self.y as f64, self.scale),
+            width: to_units(self.width as f64, self.scale),
+            height: to_units(self.height as f64, self.scale),
+        }
+    }
+}
+
+fn monitor_rect(monitor: &tauri::Monitor) -> Rect {
+    let scale = monitor.scale_factor();
+    Rect {
+        x: to_units(monitor.position().x as f64, scale),
+        y: to_units(monitor.position().y as f64, scale),
+        width: to_units(monitor.size().width as f64, scale),
+        height: to_units(monitor.size().height as f64, scale),
+    }
+}
+
+/// ¿Queda al menos un trozo de la ventana visible en este monitor?
+fn visible_in(window: Rect, monitor: Rect) -> bool {
+    let left = window.x.max(monitor.x);
+    let right = (window.x + window.width).min(monitor.x + monitor.width);
+    let top = window.y.max(monitor.y);
+    let bottom = (window.y + window.height).min(monitor.y + monitor.height);
+    right - left >= VISIBLE_MARGIN && bottom - top >= VISIBLE_MARGIN
+}
+
+/// La ventana no puede pasarse de la pantalla donde va ni bajar del mínimo de la app.
+fn fit_to(window: Rect, monitor: Rect) -> Rect {
+    Rect {
+        x: window.x,
+        y: window.y,
+        width: window.width.clamp(MIN_WIDTH, monitor.width.max(MIN_WIDTH)),
+        height: window.height.clamp(MIN_HEIGHT, monitor.height.max(MIN_HEIGHT)),
+    }
+}
 
 fn window_file(window: &WebviewWindow) -> Option<PathBuf> {
     window.app_handle().path().app_data_dir().ok().map(|dir| dir.join("window.json"))
@@ -135,35 +212,46 @@ fn save_window_state(window: &WebviewWindow, state: &WindowState) {
     }
 }
 
-/// ¿Queda al menos un trozo de la ventana visible en algún monitor? (Si se desconectó el monitor donde estaba, no.)
-fn is_on_screen(window: &WebviewWindow, state: &WindowState) -> bool {
-    let Ok(monitors) = window.available_monitors() else { return false };
-    monitors.iter().any(|m| {
-        let (mx, my) = (m.position().x, m.position().y);
-        let (mw, mh) = (m.size().width as i32, m.size().height as i32);
-        let left = state.x.max(mx);
-        let right = (state.x + state.width as i32).min(mx + mw);
-        let top = state.y.max(my);
-        let bottom = (state.y + state.height as i32).min(my + mh);
-        right - left >= VISIBLE_MARGIN && bottom - top >= VISIBLE_MARGIN
-    })
+/// El monitor donde estaba la ventana. None si se desconectó (ninguno la contiene).
+fn monitor_for(window: &WebviewWindow, state: &WindowState) -> Option<tauri::Monitor> {
+    let saved = state.rect();
+    let monitors = window.available_monitors().ok()?;
+    monitors.into_iter().find(|m| visible_in(saved, monitor_rect(m)))
 }
 
-/// Al abrir: la posición y el tamaño de la última vez si caben en pantalla; si no, centrada con el tamaño por defecto.
+/// Al abrir: la posición y el tamaño de la última vez si su monitor sigue conectado; si no,
+/// centrada con el tamaño por defecto.
 fn restore_window(window: &WebviewWindow) {
     if let Some(state) = load_window_state(window) {
-        if is_on_screen(window, &state) {
-            let _ = window.set_size(PhysicalSize::new(state.width, state.height));
-            let _ = window.set_position(PhysicalPosition::new(state.x, state.y));
-            if state.maximized {
-                let _ = window.maximize();
+        match monitor_for(window, &state) {
+            Some(monitor) => {
+                apply_rect(window, fit_to(state.rect(), monitor_rect(&monitor)));
+                if state.maximized {
+                    let _ = window.maximize();
+                }
             }
-        } else {
-            let _ = window.center();
+            None => {
+                let _ = window.center();
+            }
         }
         *window.state::<WindowMemory>().state.lock().unwrap() = Some(state);
     }
     let _ = window.show();
+}
+
+/// Coloca la ventana en un rectángulo de la unidad común (`Rect`): puntos en macOS, físicos en el
+/// resto. En macOS hay que pasar unidades lógicas porque tao convierte los físicos con la escala de
+/// la ventana (la del monitor actual), no con la del monitor donde estaba al guardar.
+#[cfg(target_os = "macos")]
+fn apply_rect(window: &WebviewWindow, rect: Rect) {
+    let _ = window.set_size(tauri::LogicalSize::new(rect.width, rect.height));
+    let _ = window.set_position(tauri::LogicalPosition::new(rect.x, rect.y));
+}
+
+#[cfg(not(target_os = "macos"))]
+fn apply_rect(window: &WebviewWindow, rect: Rect) {
+    let _ = window.set_size(tauri::PhysicalSize::new(rect.width.round() as u32, rect.height.round() as u32));
+    let _ = window.set_position(tauri::PhysicalPosition::new(rect.x.round() as i32, rect.y.round() as i32));
 }
 
 /// Lo que se ve ahora. Maximizada o minimizada se conserva la posición normal de antes.
@@ -177,7 +265,22 @@ fn current_state(window: &WebviewWindow, previous: Option<WindowState>) -> Optio
     }
     let position = window.outer_position().ok()?;
     let size = window.inner_size().ok()?;
-    Some(WindowState { x: position.x, y: position.y, width: size.width, height: size.height, maximized: false })
+    Some(WindowState {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+        maximized: false,
+        scale: window.scale_factor().unwrap_or(1.0),
+    })
+}
+
+/// Guarda el estado actual sin esperar (al cerrar o al salir).
+fn save_now(window: &WebviewWindow) {
+    let previous = *window.state::<WindowMemory>().state.lock().unwrap();
+    if let Some(state) = current_state(window, previous) {
+        save_window_state(window, &state);
+    }
 }
 
 /// Al mover o redimensionar: se guarda medio segundo después del último cambio.
@@ -272,12 +375,7 @@ pub fn run() {
             let Some(window) = window.app_handle().get_webview_window(window.label()) else { return };
             match event {
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => remember_window(&window),
-                WindowEvent::CloseRequested { .. } => {
-                    let previous = *window.state::<WindowMemory>().state.lock().unwrap();
-                    if let Some(state) = current_state(&window, previous) {
-                        save_window_state(&window, &state);
-                    }
-                }
+                WindowEvent::CloseRequested { .. } => save_now(&window),
                 _ => {}
             }
         })
@@ -304,6 +402,12 @@ pub fn run() {
         .expect("error al construir la app");
 
     app.run(|handle, event| {
+        // ⌘Q en macOS no siempre pasa por CloseRequested: se guarda la ventana también al salir.
+        if matches!(&event, RunEvent::ExitRequested { .. } | RunEvent::Exit)
+            && let Some(window) = handle.get_webview_window("main")
+        {
+            save_now(&window);
+        }
         if let RunEvent::Exit = event {
             let processes = handle.state::<Processes>();
             for slot in [&processes.server, &processes.telegram] {
@@ -314,4 +418,69 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // La geometría real de un Mac con Retina y una externa, ya en puntos:
+    // integrada 1512x982 a 2x en (0,0) y externa 3440x1440 a 1x debajo a la izquierda.
+    fn integrated() -> Rect {
+        Rect { x: 0.0, y: 0.0, width: 1512.0, height: 982.0 }
+    }
+
+    fn external() -> Rect {
+        Rect { x: -2902.0, y: 982.0, width: 3440.0, height: 1440.0 }
+    }
+
+    #[test]
+    fn una_ventana_en_la_externa_cae_en_la_externa() {
+        let window = Rect { x: -578.0, y: 1442.0, width: 676.0, height: 801.0 };
+        assert!(visible_in(window, external()));
+        assert!(!visible_in(window, integrated()));
+    }
+
+    #[test]
+    fn si_desaparece_el_monitor_la_ventana_no_esta_visible() {
+        let window = Rect { x: -578.0, y: 1442.0, width: 676.0, height: 801.0 };
+        // Solo la integrada: la ventana estaba en la externa y ya no hay dónde ponerla.
+        assert!(!visible_in(window, integrated()));
+    }
+
+    #[test]
+    fn la_ventana_normal_no_se_toca() {
+        let window = Rect { x: 100.0, y: 120.0, width: 820.0, height: 500.0 };
+        assert_eq!(fit_to(window, integrated()), window);
+    }
+
+    #[test]
+    fn la_ventana_no_se_pasa_del_monitor() {
+        let huge = Rect { x: 0.0, y: 0.0, width: 5000.0, height: 4000.0 };
+        assert_eq!(fit_to(huge, integrated()), Rect { x: 0.0, y: 0.0, width: 1512.0, height: 982.0 });
+    }
+
+    #[test]
+    fn la_ventana_no_baja_del_minimo() {
+        let tiny = Rect { x: 10.0, y: 20.0, width: 100.0, height: 50.0 };
+        assert_eq!(fit_to(tiny, integrated()), Rect { x: 10.0, y: 20.0, width: MIN_WIDTH, height: MIN_HEIGHT });
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn en_macos_se_guarda_y_restaura_en_puntos() {
+        // Guardada en la integrada (escala 2): 200,100 físicos son 100,50 puntos.
+        let state = WindowState { x: 200, y: 100, width: 1352, height: 1602, maximized: false, scale: 2.0 };
+        assert_eq!(state.rect(), Rect { x: 100.0, y: 50.0, width: 676.0, height: 801.0 });
+        // La misma ventana, guardada en la externa (escala 1), son los mismos puntos.
+        let state = WindowState { x: 100, y: 50, width: 676, height: 801, maximized: false, scale: 1.0 };
+        assert_eq!(state.rect(), Rect { x: 100.0, y: 50.0, width: 676.0, height: 801.0 });
+    }
+
+    #[test]
+    fn un_fichero_sin_escala_se_lee_con_escala_uno() {
+        let state: WindowState =
+            serde_json::from_str(r#"{"x":10,"y":20,"width":800,"height":500,"maximized":false}"#).unwrap();
+        assert_eq!(state.scale, 1.0);
+    }
 }
