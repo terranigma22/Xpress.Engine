@@ -172,6 +172,7 @@ internal sealed class JobQueue : IAsyncDisposable
         Detail = null,
         StartedAt = null,
         EndedAt = null,
+        Took = null,
     };
 
     /// <summary>Todo lo que cambia la cola pasa por aquí: se cambia, se guarda y se llenan los huecos.</summary>
@@ -202,7 +203,7 @@ internal sealed class JobQueue : IAsyncDisposable
                 continue;
             }
 
-            job.Run = new Job.Running(new CancellationTokenSource(), new Brake(), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            job.Run = new Job.Running(new CancellationTokenSource(), new Brake(_time), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
             job.Now = job.Now with { State = JobState.Converting, StartedAt = _time.GetUtcNow() };
             var run = job.Run;
             _ = Task.Run(() => RunAsync(job, run));   // se espera por su Ended
@@ -226,6 +227,7 @@ internal sealed class JobQueue : IAsyncDisposable
 
     private void End(Job job, Outcome? outcome)
     {
+        var took = job.Run?.Brake.Worked.TotalSeconds;
         job.Run = null;
         // Al cerrar se corta, no se cancela: la próxima vez empieza otra vez.
         if (outcome is null && _isClosed)
@@ -245,6 +247,7 @@ internal sealed class JobQueue : IAsyncDisposable
             Problem = outcome?.Problem,
             Detail = outcome?.Detail,
             EndedAt = _time.GetUtcNow(),
+            Took = took,
         };
     }
 
@@ -287,7 +290,7 @@ internal sealed class JobQueue : IAsyncDisposable
         {
             lock (queue._sync)
             {
-                job.Now = change(job.Now);
+                job.Now = change(job.Now) with { Took = job.Run?.Brake.Worked.TotalSeconds };
             }
         }
     }

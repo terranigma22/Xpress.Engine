@@ -6,6 +6,9 @@ namespace Xpress.Engine.Convert.Planning;
 /// <summary>Cómo se le pide a cada compresor la calidad, la tasa y el esfuerzo: cada uno lo llama a su manera.</summary>
 internal static class VideoArguments
 {
+    /// <summary>En kilobits: el de la norma del DVD.</summary>
+    private const int _dvdBuffer = 1835;
+
     public static IEnumerable<string> Of(VideoTrack video, ConvertProfile profile, Acceleration acceleration)
     {
         var codec = FormatRules.VideoOf(profile);
@@ -21,7 +24,7 @@ internal static class VideoArguments
             .. EffortOf(wanted.Effort, codec, acceleration),
             .. Rates.Kbps(video, wanted, codec) is { } kbps
                 ? Fixed(kbps, codec)
-                : [.. ByQuality(wanted.Quality, codec, acceleration), .. Capped(Rates.Limit(video, wanted, codec), codec, acceleration)],
+                : [.. ByQuality(wanted, codec, acceleration), .. Capped(Rates.Limit(video, wanted, codec), codec, acceleration)],
             .. KeyFrames(codec),
             .. Compatible(codec, profile.Format),
         ];
@@ -32,28 +35,36 @@ internal static class VideoArguments
 
     private static IEnumerable<string> EffortOf(Effort effort, VideoCodec codec, Acceleration acceleration) => (codec, acceleration) switch
     {
-        (_, Acceleration.Nvidia) => ["-preset", Pick(effort, "p2", "p4", "p6")],
-        (_, Acceleration.Intel) => ["-preset", Pick(effort, "veryfast", "medium", "slow")],
-        (_, Acceleration.Amd) => ["-quality", Pick(effort, "speed", "balanced", "quality")],
+        (_, Acceleration.Nvidia) => ["-preset", Pick(effort, "p1", "p3", "p6")],
+        (_, Acceleration.Intel) => ["-preset", Pick(effort, "veryfast", "veryfast", "slow")],
+        (_, Acceleration.Amd) => ["-quality", Pick(effort, "speed", "speed", "quality")],
         (_, Acceleration.Apple) => [],
-        (VideoCodec.H264 or VideoCodec.Hevc, _) => ["-preset", Pick(effort, "veryfast", "medium", "slow")],
+        // Medido: «medium» tarda el doble y, a la misma tasa, solo gana un punto de cien en VMAF.
+        (VideoCodec.H264, _) => ["-preset", Pick(effort, "superfast", "veryfast", "slow")],
+        (VideoCodec.Hevc, _) => ["-preset", Pick(effort, "ultrafast", "superfast", "slow")],
         // Medido: «trellis» se nota y casi no tarda más; lo demás tarda mucho más y apenas gana.
-        (VideoCodec.Mpeg4, _) when effort == Effort.Balanced => ["-trellis", "2"],
-        (VideoCodec.Mpeg4, _) when effort == Effort.Best => ["-trellis", "2", "-cmp", "2", "-subcmp", "2", "-mbd", "rd"],
-        _ => effort == Effort.Best ? ["-trellis", "2", "-cmp", "2", "-subcmp", "2"] : [],
+        _ when effort == Effort.Fast => [],
+        _ when effort == Effort.Balanced => ["-trellis", "2"],
+        (VideoCodec.Mpeg4, _) => ["-trellis", "2", "-cmp", "2", "-subcmp", "2", "-mbd", "rd"],
+        _ => ["-trellis", "2", "-cmp", "2", "-subcmp", "2"],
     };
 
-    private static IEnumerable<string> ByQuality(int quality, VideoCodec codec, Acceleration acceleration) => (codec, acceleration) switch
+    private static IEnumerable<string> ByQuality(VideoProfile wanted, VideoCodec codec, Acceleration acceleration)
     {
-        (_, Acceleration.Nvidia) => ["-rc", "vbr", "-cq", Number(Crf(quality)), "-b:v", "0"],
-        (_, Acceleration.Intel) => ["-global_quality", Number(Math.Round(Crf(quality)))],
-        (_, Acceleration.Amd) => ["-rc", "cqp", "-qp_i", Number(Math.Round(Crf(quality))), "-qp_p", Number(Math.Round(Crf(quality)))],
-        (_, Acceleration.Apple) => ["-q:v", Number(Math.Clamp(quality - 10, 1, 100))],
-        // x265 da lo mismo con unos cuatro pasos más.
-        (VideoCodec.Hevc, _) => ["-crf", Number(Crf(quality) + 4)],
-        (VideoCodec.H264, _) => ["-crf", Number(Crf(quality))],
-        _ => ["-q:v", Number(Math.Round(2 + (100 - Math.Clamp(quality, 1, 100)) * 0.12))],
-    };
+        var quality = wanted.Quality;
+        return (codec, acceleration) switch
+        {
+            (_, Acceleration.Nvidia) => ["-rc", "vbr", "-cq", Number(Crf(quality)), "-b:v", "0"],
+            (_, Acceleration.Intel) => ["-global_quality", Number(Math.Round(Crf(quality)))],
+            (_, Acceleration.Amd) => ["-rc", "cqp", "-qp_i", Number(Math.Round(Crf(quality))), "-qp_p", Number(Math.Round(Crf(quality)))],
+            (_, Acceleration.Apple) => ["-q:v", Number(Math.Clamp(quality - 10, 1, 100))],
+            // x265 da lo mismo con unos cuatro pasos más.
+            (VideoCodec.Hevc, _) => ["-crf", Number(Crf(quality) + 4)],
+            // Lo poco que pierde por ir deprisa se le devuelve en tasa.
+            (VideoCodec.H264, _) => ["-crf", Number(Crf(quality) - (wanted.Effort == Effort.Balanced ? 1 : 0))],
+            _ => ["-q:v", Number(Math.Round(2 + (100 - Math.Clamp(quality, 1, 100)) * 0.12))],
+        };
+    }
 
     /// <summary>Por calidad, sin pasar nunca de lo que traía. Los que no saben respetar las dos cosas, solo la calidad.</summary>
     private static IEnumerable<string> Capped(int? limit, VideoCodec codec, Acceleration acceleration) =>
@@ -63,8 +74,11 @@ internal static class VideoArguments
 
     private static IEnumerable<string> Fixed(int kbps, VideoCodec codec) => codec is VideoCodec.Mpeg1 or VideoCodec.Mpeg2
         // Un reproductor de DVD lee a un ritmo fijo.
-        ? ["-b:v", $"{kbps}k", "-minrate", $"{kbps}k", "-maxrate", $"{kbps}k", "-bufsize", $"{kbps * 2}k"]
+        ? ["-b:v", $"{kbps}k", "-minrate", $"{kbps}k", "-maxrate", $"{kbps}k", "-bufsize", $"{BufferOf(kbps, codec)}k"]
         : ["-b:v", $"{kbps}k", "-maxrate", $"{kbps * 3 / 2}k", "-bufsize", $"{kbps * 2}k"];
+
+    /// <summary>Lo que se guarda por delante quien lo lee. En un DVD, más que esto no cabe y da tirones.</summary>
+    private static int BufferOf(int kbps, VideoCodec codec) => codec == VideoCodec.Mpeg2 ? Math.Min(kbps * 2, _dvdBuffer) : kbps * 2;
 
     /// <summary>Lo que piden los televisores y los reproductores de mesa para abrirlo.</summary>
     private static IEnumerable<string> Compatible(VideoCodec codec, OutputFormat format) => codec switch

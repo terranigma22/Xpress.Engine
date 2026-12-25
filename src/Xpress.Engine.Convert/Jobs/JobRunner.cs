@@ -83,10 +83,8 @@ internal sealed class JobRunner(ITools tools, MediaReader reader, Hardware hardw
             return new Outcome(ConvertProblem.NoRoom);
         }
 
-        var acceleration = FormatRules.Of(profile.Format).Video.Length == 0
-            ? Acceleration.Off
-            : await hardware.ChooseAsync((profile.Video ?? new()).Acceleration, FormatRules.VideoOf(profile)).WaitAsync(cancel).ConfigureAwait(false);
-        listener.Known(media, estimate, acceleration);
+        var means = await ChooseAsync(media, profile).WaitAsync(cancel).ConfigureAwait(false);
+        listener.Known(media, estimate, means.Encoder);
 
         using var folder = new WorkFolder(workFolder);
         var (files, failure) = await folder.PrepareAsync(media, tracks!, tools, brake, cancel).ConfigureAwait(false);
@@ -95,13 +93,13 @@ internal sealed class JobRunner(ITools tools, MediaReader reader, Hardware hardw
             return Failed(failure, request);
         }
 
-        var result = await RunAsync(acceleration).ConfigureAwait(false);
-        if (!result.IsGood && acceleration != Acceleration.Off)
+        var result = await RunAsync(means).ConfigureAwait(false);
+        if (!result.IsGood && means != Means.Plain)
         {
             // La tarjeta no pudo con este: una vez más, sin ella.
-            acceleration = Acceleration.Off;
-            listener.Known(media, estimate, acceleration);
-            result = await RunAsync(acceleration).ConfigureAwait(false);
+            means = Means.Plain;
+            listener.Known(media, estimate, means.Encoder);
+            result = await RunAsync(means).ConfigureAwait(false);
         }
 
         if (!result.IsGood)
@@ -112,19 +110,31 @@ internal sealed class JobRunner(ITools tools, MediaReader reader, Hardware hardw
         listener.Checking();
         if (await check.FindProblemAsync(partial, media, profile, tracks!, cancel).ConfigureAwait(false) is { } problem)
         {
-            return new Outcome(problem, Detail(result), Acceleration: acceleration);
+            return new Outcome(problem, Detail(result), Acceleration: means.Encoder);
         }
 
         cancel.ThrowIfCancellationRequested();
         File.Move(partial, request.Output, request.Overwrite);
-        return new Outcome(null, OutputLength: new FileInfo(request.Output).Length, Acceleration: acceleration);
+        return new Outcome(null, OutputLength: new FileInfo(request.Output).Length, Acceleration: means.Encoder);
 
-        Task<ToolResult> RunAsync(Acceleration with)
+        Task<ToolResult> RunAsync(Means with)
         {
             var progress = new ProgressReader(media.Seconds, listener.Advanced);
             var arguments = CommandBuilder.Convert(media, profile, tracks!, files, with, partial);
             return tools.RunAsync(new ToolCommand(Tool.Ffmpeg, arguments, folder.FullPath, progress.Read, brake), cancel);
         }
+    }
+
+    private async Task<Means> ChooseAsync(MediaFile media, ConvertProfile profile)
+    {
+        var codec = FormatRules.VideoOf(profile);
+        if (FormatRules.Of(profile.Format).Video.Length == 0 || codec == VideoCodec.Copy)
+        {
+            return Means.Plain;
+        }
+
+        var wanted = (profile.Video ?? new()).Acceleration;
+        return Means.Of(media.Video!, wanted, await hardware.ChooseAsync(wanted, codec).ConfigureAwait(false));
     }
 
     private static Outcome Failed(ToolResult result, ConvertRequest request) => new(

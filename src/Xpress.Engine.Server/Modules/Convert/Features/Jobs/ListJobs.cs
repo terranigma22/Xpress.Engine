@@ -19,7 +19,7 @@ internal sealed class ListJobs : IEndpoint
     internal sealed record Item(
         Guid Id, string Source, string Output, OutputFormat Format, ConvertProfile Profile, string? ProfileName,
         JobState State, double Progress, double? Speed, double? SecondsLeft, long? Length, double? Seconds, SizeEstimate? Estimate, long? OutputLength,
-        Acceleration? Acceleration, Problem? Problem, DateTimeOffset AddedAt, DateTimeOffset? StartedAt, DateTimeOffset? EndedAt);
+        Acceleration? Acceleration, Problem? Problem, DateTimeOffset AddedAt, DateTimeOffset? StartedAt, DateTimeOffset? EndedAt, double? Took);
 
     public void Map(IEndpointRouteBuilder api) => api.MapGet("/jobs", HandleAsync)
         .WithName("listConversions").WithSummary("The queue, in order, and how each conversion is going.");
@@ -29,6 +29,6 @@ internal sealed class ListJobs : IEndpoint
         return Task.FromResult<Result<List<Item>>>(engine.Queue.Jobs.Select(job => new Item(
             job.Id, job.Request.Source, job.Request.Output, job.Request.Profile.Format, job.Request.Profile, job.Request.ProfileName,
             job.State, job.Progress, job.Speed, job.SecondsLeft, job.Length, job.Seconds, job.Estimate, job.OutputLength,
-            job.Acceleration, errors.Tell(job.Problem, job.Detail), job.AddedAt, job.StartedAt, job.EndedAt)).ToList());
+            job.Acceleration, errors.Tell(job.Problem, job.Detail), job.AddedAt, job.StartedAt, job.EndedAt, job.Took)).ToList());
     }
 }

@@ -19,10 +19,10 @@ internal static class CommandBuilder
     private static readonly string[] _quiet = ["-hide_banner", "-nostdin", "-v", "error"];
 
     /// <param name="output">Dónde se escribe mientras no está comprobado.</param>
-    public static IReadOnlyList<string> Convert(MediaFile media, ConvertProfile profile, PickedTracks tracks, PreparedFiles files, Acceleration acceleration, string output)
+    public static IReadOnlyList<string> Convert(MediaFile media, ConvertProfile profile, PickedTracks tracks, PreparedFiles files, Means means, string output)
     {
         var rule = FormatRules.Of(profile.Format);
-        List<string> command = [.. _quiet, "-y", "-progress", "pipe:1", "-nostats", .. _tolerant, "-i", media.Path];
+        List<string> command = [.. _quiet, "-y", "-progress", "pipe:1", "-nostats", .. _tolerant, .. ReadWith(means), "-i", media.Path];
         List<string> maps = [];
         var inputs = 1;
 
@@ -58,7 +58,7 @@ internal static class CommandBuilder
         command.AddRange(maps);
         if (rule.Video.Length > 0)
         {
-            command.AddRange(VideoArguments.Of(media.Video!, profile, acceleration));
+            command.AddRange(VideoArguments.Of(media.Video!, profile, means.Encoder));
         }
 
         command.AddRange(AudioArguments.Of(profile, tracks.Audio));
@@ -94,6 +94,9 @@ internal static class CommandBuilder
     /// <summary>Saca unos subtítulos de texto de dentro del vídeo.</summary>
     public static IReadOnlyList<string> Extract(MediaFile media, SubtitleTrack subtitle, string output) =>
         [.. _quiet, "-y", "-progress", "pipe:1", "-nostats", "-i", media.Path, "-map", $"0:{subtitle.Stream}", output];
+
+    /// <summary>La primera que sirva en el equipo; sin ninguna, el procesador.</summary>
+    private static string[] ReadWith(Means means) => means.ReadsWithCard ? ["-hwaccel", "auto"] : [];
 
     private static int? AddLogo(List<string> command, ConvertProfile profile, ref int inputs)
     {

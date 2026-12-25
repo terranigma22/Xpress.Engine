@@ -110,6 +110,49 @@ public sealed class PlanTests
         Assert.False(SizeGuess.Of(media, new ConvertProfile(), TrackPicker.Pick(media, request)!)!.IsExact);
     }
 
+    [Theory]
+    [InlineData("h264", "Auto", "Nvidia", true)]
+    [InlineData("h264", "Auto", "Apple", false)]   // ahí el procesador lo lee antes
+    [InlineData("h264", "Auto", "Off", false)]
+    [InlineData("hevc", "Auto", "Apple", true)]
+    [InlineData("hevc", "Auto", "Off", true)]      // un AVI lo comprime el procesador, pero leer 4K le cuesta
+    [InlineData("hevc", "Off", "Off", false)]
+    public void The_card_reads_what_costs_the_processor(string codec, string wanted, string encoder, bool isExpected)
+    {
+        var means = Means.Of(_fullHd with { Codec = codec }, Enum.Parse<Acceleration>(wanted), Enum.Parse<Acceleration>(encoder));
+        Assert.Equal(isExpected, means.ReadsWithCard);
+        var command = CommandBuilder.Convert(Media([]), new ConvertProfile(), new PickedTracks([], null, []), PreparedFiles.None, means, "/y/peli.mp4").ToList();
+        var at = command.IndexOf("-hwaccel");
+        Assert.Equal(isExpected, at >= 0 && at < command.IndexOf("-i"));
+    }
+
+    [Theory]
+    [InlineData("H264", "Off", "veryfast")]
+    [InlineData("Hevc", "Off", "superfast")]
+    [InlineData("H264", "Nvidia", "p3")]
+    [InlineData("H264", "Intel", "veryfast")]
+    [InlineData("H264", "Amd", "speed")]
+    public void Without_saying_anything_it_goes_fast(string codec, string encoder, string expected) =>
+        Assert.Contains(expected, VideoArguments.Of(_fullHd, new ConvertProfile(Video: new VideoProfile(Enum.Parse<VideoCodec>(codec))), Enum.Parse<Acceleration>(encoder)));
+
+    [Theory]
+    [InlineData("Mpeg1", 1150, "2300k")]
+    [InlineData("Mpeg2", 2500, "1835k")]   // más no cabe en un reproductor de DVD
+    public void A_disc_is_read_without_stumbling(string codec, int kbps, string buffer)
+    {
+        var video = new VideoProfile(Enum.Parse<VideoCodec>(codec), Kbps: kbps);
+        var arguments = string.Join(' ', VideoArguments.Of(_fullHd, new ConvertProfile(OutputFormat.Mpg, video), Acceleration.Off));
+        Assert.Contains($"-minrate {kbps}k -maxrate {kbps}k -bufsize {buffer} -g 15", arguments, StringComparison.Ordinal);
+        Assert.Contains("-trellis 2", arguments, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Colours_are_fixed_with_the_picture_already_small()
+    {
+        var filter = VideoFilters.Build(_fullHd with { IsHdr = true }, new ConvertProfile(Video: new VideoProfile(Width: 1280)), null, null, null);
+        Assert.InRange(filter.IndexOf("scale=1280:720", StringComparison.Ordinal), 0, filter.IndexOf("tonemap", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Each_format_takes_its_own()
     {

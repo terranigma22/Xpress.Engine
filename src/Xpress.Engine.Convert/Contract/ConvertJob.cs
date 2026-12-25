@@ -7,6 +7,7 @@ namespace Xpress.Engine.Convert;
 /// <param name="OutputLength">Lo que ocupa el resultado; null hasta que está.</param>
 /// <param name="Acceleration">Con qué se comprimió; null mientras no se sabe.</param>
 /// <param name="Problem">Por qué falló.</param>
+/// <param name="Took">Los segundos que lleva trabajando, o los que tardó; lo que estuvo en pausa no cuenta.</param>
 /// <param name="Detail">Lo que dijo FFmpeg, si dijo algo.</param>
 internal sealed record ConvertJob(
     Guid Id,
@@ -24,7 +25,8 @@ internal sealed record ConvertJob(
     string? Detail,
     DateTimeOffset AddedAt,
     DateTimeOffset? StartedAt,
-    DateTimeOffset? EndedAt);
+    DateTimeOffset? EndedAt,
+    double? Took = null);
 
 internal enum JobState
 {

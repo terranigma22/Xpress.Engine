@@ -118,6 +118,22 @@ public sealed class QueueTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task What_it_took_does_not_count_the_pause()
+    {
+        var go = new TaskCompletionSource();
+        _tools.Convert = async (command, cancel) => { await go.Task.WaitAsync(cancel); return FakeTools.Written(command); };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var id = Queue.Add([Request("a")])[0].Id!.Value;
+        await WaitAsync(id, JobState.Converting);
+        Queue.Pause(new HashSet<Guid> { id });
+        await Task.Delay(1500, TestContext.Current.CancellationToken);
+        Queue.Resume(new HashSet<Guid> { id });
+        go.SetResult();
+        var job = await WaitAsync(id, JobState.Done);
+        Assert.InRange(job.Took!.Value, 0, clock.Elapsed.TotalSeconds - 1.4);
+    }
+
+    [Fact]
     public async Task A_resumed_one_waits_for_the_one_that_took_its_place()
     {
         var (goA, goB) = (new TaskCompletionSource(), new TaskCompletionSource());

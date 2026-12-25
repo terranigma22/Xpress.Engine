@@ -7671,7 +7671,8 @@
           "problem",
           "addedAt",
           "startedAt",
-          "endedAt"
+          "endedAt",
+          "took"
         ],
         "type": "object",
         "properties": {
@@ -7786,6 +7787,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "took": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
           }
         }
       },

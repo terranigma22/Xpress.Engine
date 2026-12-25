@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Xpress.Engine.Convert.Planning;
 
-/// <summary>Todo lo que se le hace a la imagen, en orden: corregir el color, el tamaño, los subtítulos y la marca.</summary>
+/// <summary>Todo lo que se le hace a la imagen, en orden: el tamaño, corregir el color, los subtítulos y la marca.</summary>
 internal static class VideoFilters
 {
     /// <summary>Los colores de un vídeo HDR, a los de una pantalla normal.</summary>
@@ -18,13 +18,13 @@ internal static class VideoFilters
     {
         var wanted = profile.Video ?? new();
         var size = FrameSize.Of(video, wanted);
-        List<string> steps = [];
+        // El color, después: corregirlo cuesta según los puntos que haya, y en 4K es lo que más tarda de todo.
+        List<string> steps = [$"scale={size.Width}:{size.Height}{(wanted.Effort == Effort.Fast ? "" : ":flags=lanczos")}"];
         if (video.IsHdr)
         {
             steps.Add(_toNormalColors);
         }
 
-        steps.Add($"scale={size.Width}:{size.Height}:flags=lanczos");
         if (size.HasBars)
         {
             steps.Add($"pad={size.FullWidth}:{size.FullHeight}:(ow-iw)/2:(oh-ih)/2");

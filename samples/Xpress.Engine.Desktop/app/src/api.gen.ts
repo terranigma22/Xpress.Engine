@@ -557,6 +557,7 @@ export interface ListJobsItem {
   addedAt: string;
   startedAt: string | null;
   endedAt: string | null;
+  took: number | null;
 }
 
 export interface ListMemoryPresetsLevel {

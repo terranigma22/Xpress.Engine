@@ -79,6 +79,16 @@ public sealed class RealTests : IClassFixture<Samples>, IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_vcd_comes_out_as_a_vcd()
+    {
+        var video = new VideoProfile(VideoCodec.Mpeg1, 352, 240, FrameFit.Bars, Kbps: 1150, FrameRate: 29.97, NeverRaise: false);
+        var made = await ConvertAsync(_samples.Rich, "a.mpg", new ConvertProfile(OutputFormat.Mpg, video, new AudioProfile(Kbps: 224, SampleRate: 44100)));
+        Assert.Equal(("mpeg1video", 352, 240), (made.Video!.Codec, made.Video.Width, made.Video.Height));
+        Assert.Equal(29.97, made.Video.FrameRate, 2);
+        Assert.Equal(("mp2", 44100, 2), (Assert.Single(made.Audio).Codec, made.Audio[0].SampleRate, made.Audio[0].Channels));
+    }
+
+    [Fact]
     public async Task Fixed_rate_lands_where_it_was_said()
     {
         var profile = new ConvertProfile(Video: new VideoProfile(Kbps: 600, NeverRaise: false, Acceleration: Acceleration.Off), Audio: new AudioProfile(Kbps: 128, Normalize: true, VolumeDb: 2));

@@ -135,9 +135,9 @@ Fijos y pensados para equipos modestos. Están en `Contract/Options.cs`, `Target
 | `StallTimeout` | 2 min | Sin avanzar ni gastar procesador, se da por atascado |
 | `Format` | `Mp4` | Con `Auto`: H.264 y AAC en MP4, MKV y TS; MPEG-4 y MP3 en AVI; MPEG-2 y MP2 en MPG |
 | `Width` · `Height` · `Fit` | los suyos · `Inside` | Nunca se agranda ni se deforma si no se pide |
-| `Quality` · `Effort` | 70 · `Balanced` | La misma escala para todos los códecs; 70, donde ya no se nota la diferencia |
+| `Quality` · `Effort` | 70 · `Balanced` | La misma escala para todos los códecs; 70, donde ya no se nota la diferencia. `Balanced` va al ritmo rápido de cada compresor (`veryfast`, `p3`…); `Best` tarda mucho más |
 | `NeverRaise` | sí | No pedir más tasa ni fotogramas de los que trae |
-| `Acceleration` | `Auto` | La tarjeta, si de verdad funciona; si falla con uno, se repite sin ella |
+| `Acceleration` | `Auto` | La tarjeta, si de verdad funciona, para comprimir y para leer lo que al procesador le cuesta (HEVC, AV1, VP9); si falla con uno, se repite sin ella |
 | Sonido | 160 kbps, 2 canales | Una pista, la del idioma preferido |
 | Subtítulos · marca | ninguno | Pegados: letra blanca de 20 con borde negro de 2, sin sombra (`Shadow`) ni caja detrás (`Background`) |
 
