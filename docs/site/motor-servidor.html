@@ -20,7 +20,7 @@
 <p>Es la <strong>única</strong> puerta, también desde .NET. Así hay un solo contrato que cuidar y probar.</p>
 
 <h2>Arrancarlo</h2>
-<pre><code class="text">xpress-engine-server [--port 5199] [--data carpeta] [--parent pid] [--ffmpeg carpeta] [--pipe [nombre]]</code></pre>
+<pre><code class="text">xpress-engine-server [--port 5199] [--data carpeta] [--parent pid] [--ffmpeg carpeta] [--pipe [nombre]] [--ntfs-tables]</code></pre>
 <table>
   <thead><tr><th>Opción</th><th>Para</th></tr></thead>
   <tbody>
@@ -29,6 +29,7 @@
     <tr><td><code>--parent</code></td><td>El proceso de tu app: cuando se cierra, el servidor también</td></tr>
     <tr><td><code>--ffmpeg</code></td><td>La carpeta de FFmpeg, para <a href="motor-convertir.html">convertir</a></td></tr>
     <tr><td><code>--pipe</code></td><td>Dejar que los scripts <a href="#es-pedir-copias-desde-un-script">pidan copias</a></td></tr>
+    <tr><td><code>--ntfs-tables</code></td><td>Otro programa, con permisos de administrador, le entrega los nombres de los <a href="motor-buscar.html#es-discos-ntfs">discos NTFS</a></td></tr>
   </tbody>
 </table>
 
@@ -97,7 +98,7 @@ $p.Dispose()</code></pre>
 <p>It is the <strong>only</strong> door, from .NET too. That leaves a single contract to look after and test.</p>
 
 <h2>Starting it</h2>
-<pre><code class="text">xpress-engine-server [--port 5199] [--data folder] [--parent pid] [--ffmpeg folder] [--pipe [name]]</code></pre>
+<pre><code class="text">xpress-engine-server [--port 5199] [--data folder] [--parent pid] [--ffmpeg folder] [--pipe [name]] [--ntfs-tables]</code></pre>
 <table>
   <thead><tr><th>Option</th><th>For</th></tr></thead>
   <tbody>
@@ -106,6 +107,7 @@ $p.Dispose()</code></pre>
     <tr><td><code>--parent</code></td><td>Your app's process: when it closes, so does the server</td></tr>
     <tr><td><code>--ffmpeg</code></td><td>FFmpeg's folder, to <a href="motor-convertir.html">convert</a></td></tr>
     <tr><td><code>--pipe</code></td><td>Letting scripts <a href="#en-asking-for-copies-from-a-script">ask for copies</a></td></tr>
+    <tr><td><code>--ntfs-tables</code></td><td>Another program, with administrator rights, hands it the names of the <a href="motor-buscar.html#en-ntfs-disks">NTFS disks</a></td></tr>
   </tbody>
 </table>
 

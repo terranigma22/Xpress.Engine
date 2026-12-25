@@ -38,10 +38,19 @@
     <tr><td>Solo nombres, no contenido</td><td>Es lo que se busca en discos de vídeo y música, y leer por dentro tardaría horas</td></tr>
     <tr><td>Los cambios los cuenta <a href="motor-observar.html">Observar</a></td><td>Se mira solo la carpeta que cambió, no el disco otra vez</td></tr>
     <tr><td>Un disco se reconoce por su nombre, formato y tamaño</td><td>Así vuelve a ser el mismo aunque cambie de letra</td></tr>
-    <tr><td>Si se está copiando en un disco, lee despacio</td><td>La copia va primero</td></tr>
+    <tr><td>Lee una carpeta cada vez, con descansos</td><td>Para no tener el disco al 100 % ni hacerlo sonar. Si se está copiando en él, espera: la copia va primero</td></tr>
     <tr><td>No escribe nada en el disco</td><td>Indexar un disco no debe cambiarlo</td></tr>
   </tbody>
 </table>
+
+<h2>Discos NTFS</h2>
+<p>NTFS guarda todos los nombres de un disco en una tabla y apunta lo que cambia en un diario. Con ellos no hace falta recorrer el disco: la tabla se lee una vez y después, al abrir, solo el diario.</p>
+<p>Windows solo deja leerlos a un administrador, y este servidor no lo es. Si tu app tiene un servicio que sí, arranca con <code>--ntfs-tables</code> y que él los entregue:</p>
+<ol>
+  <li>Mira <code>GET /v1/index/places</code>: cada sitio dice en <code>needs</code> si espera la tabla o los cambios, y en <code>stamp</code> hasta dónde está al día.</li>
+  <li>Entrega la tabla con <code>PUT /places/{id}/table</code> o las carpetas que cambiaron con <code>POST /places/{id}/changes</code>.</li>
+</ol>
+<p>Si en 30 segundos no empieza nadie, lo lee por carpetas. El formato de la tabla está en <a href="https://github.com/terranigma22/Xpress.Engine/blob/main/docs/api.md#discos-ntfs">la referencia de la API</a>.</p>
 
 <h2>Lo que no hace</h2>
 <ul>
@@ -78,10 +87,19 @@
     <tr><td>Names only, not contents</td><td>It is what people look for on video and music disks, and reading inside would take hours</td></tr>
     <tr><td><a href="motor-observar.html">Observe</a> reports the changes</td><td>Only the folder that changed is read, not the disk again</td></tr>
     <tr><td>A disk is recognised by its name, format and size</td><td>So it is the same one again even if its letter changes</td></tr>
-    <tr><td>If a disk is being copied to, it reads slowly</td><td>The copy goes first</td></tr>
+    <tr><td>It reads one folder at a time, with rests</td><td>So the disk is not at 100% nor noisy. If it is being copied to, it waits: the copy goes first</td></tr>
     <tr><td>It writes nothing to the disk</td><td>Indexing a disk should not change it</td></tr>
   </tbody>
 </table>
+
+<h2>NTFS disks</h2>
+<p>NTFS keeps every name on a disk in a table and notes what changes in a journal. With them there is no need to walk the disk: the table is read once and then, on opening, only the journal.</p>
+<p>Windows only lets an administrator read them, and this server is not one. If your app has a service that is, start with <code>--ntfs-tables</code> and let it deliver them:</p>
+<ol>
+  <li>Look at <code>GET /v1/index/places</code>: each place says in <code>needs</code> whether it waits for the table or the changes, and in <code>stamp</code> how far it is up to date.</li>
+  <li>Deliver the table with <code>PUT /places/{id}/table</code>, or the folders that changed with <code>POST /places/{id}/changes</code>.</li>
+</ol>
+<p>If nobody starts within 30 seconds, it reads the disk by folders. The table format is in <a href="https://github.com/terranigma22/Xpress.Engine/blob/main/docs/api.md#discos-ntfs">the API reference</a>.</p>
 
 <h2>What it does not do</h2>
 <ul>

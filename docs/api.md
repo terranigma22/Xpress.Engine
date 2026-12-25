@@ -16,8 +16,8 @@ gh release download vX.Y.Z -R terranigma22/Xpress.Engine -p "xpress-engine-serve
 
 - Se fija la versión en el proyecto que lo usa: subir de versión es un cambio a propósito.
 - Los nombres son los que espera Tauri en `externalBin`, como lo lleva la demo.
-- Se arranca con `xpress-engine-server [--port 5199] [--data carpeta] [--parent pid] [--ffmpeg carpeta]`; con `--parent`, se cierra solo al
-  cerrarse quien lo lanzó. Sin `--ffmpeg`, busca FFmpeg en la carpeta `ffmpeg` que tenga al lado y, si no, el del sistema.
+- Se arranca con `xpress-engine-server [--port 5199] [--data carpeta] [--parent pid] [--ffmpeg carpeta] [--ntfs-tables]`; con `--parent`, se cierra solo al
+  cerrarse quien lo lanzó. Sin `--ffmpeg`, busca FFmpeg en la carpeta `ffmpeg` que tenga al lado y, si no, el del sistema. `--ntfs-tables`, en [Discos NTFS](#discos-ntfs).
 - Para que solo le conteste a tu app, ponle una clave al azar en la variable de entorno `XPRESS_ENGINE_KEY` al arrancarlo, nueva cada
   vez, y mándala en cada petición en la cabecera `X-Api-Key` (en el canal `/live`, también vale `?key=`). Sin la variable, contesta a cualquier programa
   de este equipo. A una página web de fuera no le contesta nunca. El pipe de la shell no la pide: lo protege el sistema, solo para tu usuario.

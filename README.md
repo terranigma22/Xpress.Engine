@@ -43,10 +43,11 @@ Todo contesta igual: `{ "ok": true, "data": … }` o `{ "ok": false, "error": { 
 cualquier lenguaje.
 
 ```text
-xpress-engine-server [--port 5199] [--data carpeta] [--parent pid] [--ffmpeg carpeta] [--pipe [nombre]]
+xpress-engine-server [--port 5199] [--data carpeta] [--parent pid] [--ffmpeg carpeta] [--pipe [nombre]] [--ntfs-tables]
 ```
 
-`--parent` lo cierra cuando se cierra tu app, y `--pipe` deja [pedir copias desde la shell](docs/pipe.md).
+`--parent` lo cierra cuando se cierra tu app, y `--pipe` deja [pedir copias desde la shell](docs/pipe.md). `--ntfs-tables` es para quien le
+entregue los nombres de los [discos NTFS](docs/api.md#discos-ntfs) con permisos de administrador.
 
 ### Un solo ejecutable
 
