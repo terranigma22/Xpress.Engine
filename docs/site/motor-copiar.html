@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copiar · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="motor-copiar">
+<main><article>
+<span hidden data-title-es="Copiar · Xpress Engine" data-title-en="Copy · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Copiar</h1>
+<p class="lead">Lleva unos orígenes a muchos destinos a la vez, leyendo cada fichero una sola vez.</p>
+
+<h2>Por qué existe</h2>
+<p>Los copiadores normales tratan cada destino como una copia distinta. Con diez discos leen lo mismo diez veces y el disco de origen, que va de un lado a otro, se convierte en el cuello de botella. Aquí se lee una vez y se reparte.</p>
+
+<h2>Cómo copia</h2>
+<ol>
+  <li><strong>Recorre</strong> lo que pediste y decide dónde cae cada fichero.</li>
+  <li><strong>Aparta</strong> lo que ya está igual y lo que no cabe.</li>
+  <li><strong>Lee</strong> cada fichero una vez, a trozos, y da cada trozo a todos los destinos.</li>
+  <li><strong>Escribe</strong> en un <code>.xpart</code>, comprueba que está entero y solo entonces le pone su nombre.</li>
+  <li><strong>Apunta</strong> lo entregado, para no repetirlo y para retomar.</li>
+</ol>
+
+<h2>Por qué así</h2>
+<table>
+  <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+  <tbody>
+    <tr><td>Un solo lector por disco de origen</td><td>Dos lecturas a la vez en un disco mecánico van más lentas que una detrás de otra</td></tr>
+    <tr><td>Las memorias y los celulares leen por su cuenta</td><td>Son los más lentos: compartiendo lectura, frenarían a todos</td></tr>
+    <tr><td>Los pequeños (hasta 1 MB) los copia cada disco, enteros</td><td>En ellos cuesta más abrir y cerrar que mover los bytes</td></tr>
+    <tr><td><code>.xpart</code> hasta el final</td><td>Si se va la luz, lo que queda a medias nunca parece bueno</td></tr>
+    <tr><td>La RAM tiene techo</td><td>Un destino lento no puede llenar la memoria del equipo</td></tr>
+    <tr><td>Todo lo que toca un disco tiene plazo</td><td>Un disco colgado falla él solo; la copia sigue</td></tr>
+    <tr><td>Desconectar no es un error</td><td>Un cable que se suelta no gasta reintentos: el destino espera y sigue al volver</td></tr>
+  </tbody>
+</table>
+
+<h2>Qué se puede pedir</h2>
+<p><code>POST /v1/copy/copies</code> lleva las rutas, los destinos y, si quieres, cómo:</p>
+<table>
+  <thead><tr><th>Campo</th><th>Valores</th><th>Para</th></tr></thead>
+  <tbody>
+    <tr><td><code>mode</code></td><td><code>copy</code></td><td>Copiar sin borrar nada (de serie)</td></tr>
+    <tr><td></td><td><code>mirror</code></td><td>Dejar el destino igual: borra lo que sobra y copia lo que falta</td></tr>
+    <tr><td></td><td><code>sync</code></td><td>Como el espejo, pero lo que solo cambió de sitio se mueve en vez de copiarse</td></tr>
+    <tr><td></td><td><code>differences</code></td><td>Solo borrar lo que sobra, sin copiar</td></tr>
+    <tr><td><code>structure</code></td><td><code>noStructure</code>, <code>keepFolder</code>, <code>topFolder</code>, <code>preserve</code>, <code>onlyFiles</code>, <code>customFolder</code></td><td>Qué carpetas se crean en el destino</td></tr>
+    <tr><td><code>into</code></td><td>una carpeta del destino</td><td>Copiar dentro de ella</td></tr>
+    <tr><td><code>move</code></td><td><code>recycle</code>, <code>delete</code></td><td>Mover: quita el origen cuando <strong>todos</strong> sus destinos lo tienen</td></tr>
+  </tbody>
+</table>
+<div class="note"><p>Los modos que borran solo tocan la carpeta que ocupa cada carpeta que tiraste, nunca la raíz del destino. Pide antes <code>POST /copies/preview</code>, con lo mismo: dice qué se borraría, movería y copiaría en cada uno, sin tocar nada.</p></div>
+
+<h2>Mientras copia</h2>
+<pre><code class="text">POST   /v1/copy/targets/{id}/pause      un destino; los demás siguen
+POST   /v1/copy/targets/{id}/retry      otra vez lo que falló
+GET    /v1/copy/targets/{id}/work       su lista entera, fichero a fichero
+POST   /v1/copy/targets/{id}/work/first estos, primero
+POST   /v1/copy/copies/{id}/paths       añadir más a una copia en marcha
+DELETE /v1/copy/copies/{id}             cancelar: contesta cuando ya no se escribe nada
+POST   /v1/copy/readers/{id}/helpers    otro disco con lo mismo ayuda a leer</code></pre>
+<ul>
+  <li><strong>No caben.</strong> Lo que no cabe no falla: espera en su lista (<code>/targets/{id}/no-room</code>) y entra solo cuando hay sitio.</li>
+  <li><strong>Retomar.</strong> Si el equipo se apaga, <code>POST /unfinished/continue</code> sigue donde estaba.</li>
+  <li><strong>Los números son ciertos.</strong> Los contadores dicen lo que hay en el dispositivo: si borras algo entregado, deja de contar.</li>
+</ul>
+
+<h2>Lo que no hace</h2>
+<ul>
+  <li>No detecta, expulsa ni formatea discos: eso es de <a href="motor-dispositivos.html">Dispositivos</a> y de tu app.</li>
+  <li>No reanuda un fichero por la mitad tras un corte: lo copia entero. En duda, manda la seguridad.</li>
+  <li>No compara con sumas al copiar. Si las quieres, <a href="motor-explorar.html">Explorar</a> las calcula aparte.</li>
+</ul>
+</div>
+
+<div lang="en">
+<h1>Copy</h1>
+<p class="lead">Takes some sources to many targets at once, reading each file only once.</p>
+
+<h2>Why it exists</h2>
+<p>Ordinary copiers treat each target as a separate copy. With ten disks they read the same thing ten times, and the source disk, jumping back and forth, becomes the bottleneck. Here it is read once and shared out.</p>
+
+<h2>How it copies</h2>
+<ol>
+  <li><strong>Walks</strong> what you asked for and decides where each file goes.</li>
+  <li><strong>Sets aside</strong> what is already the same and what does not fit.</li>
+  <li><strong>Reads</strong> each file once, in chunks, and gives each chunk to every target.</li>
+  <li><strong>Writes</strong> to an <code>.xpart</code>, checks that it is whole and only then gives it its name.</li>
+  <li><strong>Notes</strong> what was delivered, so as not to repeat it and to be able to resume.</li>
+</ol>
+
+<h2>Why this way</h2>
+<table>
+  <thead><tr><th>Decision</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>A single reader per source disk</td><td>Two reads at once on a mechanical disk are slower than one after the other</td></tr>
+    <tr><td>Memory sticks and phones read on their own</td><td>They are the slowest: sharing a read, they would hold everyone back</td></tr>
+    <tr><td>Small files (up to 1 MB) are copied whole by each disk</td><td>With them, opening and closing costs more than moving the bytes</td></tr>
+    <tr><td><code>.xpart</code> until the end</td><td>If the power goes, what is left halfway never looks good</td></tr>
+    <tr><td>RAM has a ceiling</td><td>A slow target cannot fill the computer's memory</td></tr>
+    <tr><td>Everything that touches a disk has a time limit</td><td>A hung disk fails alone; the copy goes on</td></tr>
+    <tr><td>Disconnecting is not an error</td><td>A loose cable spends no retries: the target waits and carries on when it returns</td></tr>
+  </tbody>
+</table>
+
+<h2>What you can ask for</h2>
+<p><code>POST /v1/copy/copies</code> takes the paths, the targets and, if you like, how:</p>
+<table>
+  <thead><tr><th>Field</th><th>Values</th><th>For</th></tr></thead>
+  <tbody>
+    <tr><td><code>mode</code></td><td><code>copy</code></td><td>Copying without deleting anything (default)</td></tr>
+    <tr><td></td><td><code>mirror</code></td><td>Leaving the target the same: deletes what is extra and copies what is missing</td></tr>
+    <tr><td></td><td><code>sync</code></td><td>Like mirror, but what only changed place is moved instead of copied</td></tr>
+    <tr><td></td><td><code>differences</code></td><td>Only deleting what is extra, without copying</td></tr>
+    <tr><td><code>structure</code></td><td><code>noStructure</code>, <code>keepFolder</code>, <code>topFolder</code>, <code>preserve</code>, <code>onlyFiles</code>, <code>customFolder</code></td><td>Which folders are created on the target</td></tr>
+    <tr><td><code>into</code></td><td>a folder on the target</td><td>Copying inside it</td></tr>
+    <tr><td><code>move</code></td><td><code>recycle</code>, <code>delete</code></td><td>Moving: removes the source once <strong>all</strong> its targets have it</td></tr>
+  </tbody>
+</table>
+<div class="note"><p>The modes that delete only touch the folder taken up by each folder you dropped, never the root of the target. Ask <code>POST /copies/preview</code> first, with the same body: it says what would be deleted, moved and copied on each one, without touching anything.</p></div>
+
+<h2>While it copies</h2>
+<pre><code class="text">POST   /v1/copy/targets/{id}/pause      one target; the others go on
+POST   /v1/copy/targets/{id}/retry      again, what failed
+GET    /v1/copy/targets/{id}/work       its whole list, file by file
+POST   /v1/copy/targets/{id}/work/first these ones, first
+POST   /v1/copy/copies/{id}/paths       add more to a running copy
+DELETE /v1/copy/copies/{id}             cancel: answers once nothing is being written
+POST   /v1/copy/readers/{id}/helpers    another disk with the same files helps to read</code></pre>
+<ul>
+  <li><strong>No room.</strong> What does not fit does not fail: it waits in its list (<code>/targets/{id}/no-room</code>) and goes in by itself when there is room.</li>
+  <li><strong>Resuming.</strong> If the computer shuts down, <code>POST /unfinished/continue</code> carries on from there.</li>
+  <li><strong>The numbers are true.</strong> Counters say what is on the device: if you delete something delivered, it stops counting.</li>
+</ul>
+
+<h2>What it does not do</h2>
+<ul>
+  <li>It does not detect, eject or format disks: that belongs to <a href="motor-dispositivos.html">Devices</a> and to your app.</li>
+  <li>It does not resume a file halfway after a cut: it copies it whole. When in doubt, safety wins.</li>
+  <li>It does not compare checksums while copying. If you want them, <a href="motor-explorar.html">Explore</a> works them out separately.</li>
+</ul>
+</div>
+</article></main>
+</body>
+</html>

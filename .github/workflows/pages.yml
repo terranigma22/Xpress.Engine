@@ -4,7 +4,7 @@ name: Web
 on:
   push:
     branches: [main]
-    paths: ['docs/site/**', '.github/workflows/pages.yml']
+    paths: ['docs/site/**', 'src/Xpress.Engine.Server/openapi.json', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -27,6 +27,8 @@ jobs:
       url: ${{ steps.page.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+      # La página de las rutas se pinta con él.
+      - run: cp src/Xpress.Engine.Server/openapi.json docs/site/
       - uses: actions/upload-pages-artifact@v4
         with:
           path: docs/site

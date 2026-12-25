@@ -3,120 +3,126 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tu copiador, con la API · Xpress Engine</title>
+<title>La primera copia · Xpress Engine</title>
 <link rel="stylesheet" href="assets/docs.css">
 <script src="assets/docs.js"></script>
 </head>
 <body data-page="api">
 <main><article>
-<span hidden data-title-es="Tu copiador, con la API · Xpress Engine" data-title-en="Your copier, with the API · Xpress Engine"></span>
+<span hidden data-title-es="La primera copia · Xpress Engine" data-title-en="The first copy · Xpress Engine"></span>
 
 <div lang="es">
-<h1>Tu copiador, con la API</h1>
-<p class="lead">El motor se usa por HTTP, desde cualquier lenguaje: escribes tu interfaz y <code>xpress-engine-server</code> pone la copia, las colas, la RAM y las desconexiones. Solo escucha en tu equipo.</p>
+<h1>La primera copia</h1>
+<p class="lead">Bajas un ejecutable, lo arrancas y copias con dos peticiones. No hace falta instalar .NET.</p>
 
-<h2>Arrancar</h2>
-<pre><code>xpress-engine-server [--port 5199] [--data carpeta] [--parent pid] [--pipe [nombre]]</code></pre>
-<p>Con <code>--parent</code> se cierra cuando se cierra tu app. Baja el de tu sistema de <a href="https://github.com/terranigma22/Xpress.Engine/releases/latest">Releases</a>: ya lleva .NET dentro.</p>
-<div class="note"><p>Los discos, memorias y celulares conectados pasan solos a ser destinos, con una marca oculta (<code>.xpress-session</code>) para reconocerlos si se desconectan. No se copia nada en ellos hasta que lo pidas.</p></div>
-
-<h2>La primera copia</h2>
-<p>Añade una carpeta como destino, con su ruta. Contesta con su id:</p>
-<pre><code>POST http://127.0.0.1:5199/v1/copy/targets
-{ "path": "/Volumes/USB" }
-
-→ { "ok": true, "data": { "id": 1 } }</code></pre>
-<p>Y copia a uno o a muchos a la vez. Contesta enseguida; la copia sigue sola:</p>
-<pre><code>POST http://127.0.0.1:5199/v1/copy/copies
-{ "paths": ["/Users/ana/Series/Show"], "targets": [1] }</code></pre>
-
-<h2>Las respuestas</h2>
-<p>Todas tienen la misma forma. Decide por <code>code</code>, que no cambia; <code>message</code> es el texto para enseñar, en el idioma de los ajustes.</p>
-<pre><code>{ "ok": true, "data": … }
-{ "ok": false, "error": { "code": "TargetNotFound", "message": "…" } }</code></pre>
-
-<h2>Seguir lo que pasa</h2>
-<p><code>GET /v1/copy/live</code> es un canal que se queda abierto (<em>Server-Sent Events</em>): primero llega todo como está y después, solo lo que cambia. Si se corta, ábrelo otra vez. Para mirar una sola vez, <code>GET /v1/copy/snapshot</code>.</p>
-
-<h2>Qué más hay</h2>
+<h2>1. Arrancarlo</h2>
+<p>Baja el de tu sistema de <a href="https://github.com/terranigma22/Xpress.Engine/releases/latest">Releases</a>:</p>
 <table>
-  <thead><tr><th>Bajo <code>/v1/copy</code></th><th>Para</th></tr></thead>
+  <thead><tr><th>Sistema</th><th>Fichero</th></tr></thead>
   <tbody>
-    <tr><td><code>/copies</code></td><td>Copiar, mover, espejo y sincronizar; ver antes qué harían; añadir rutas y cancelar</td></tr>
-    <tr><td><code>/targets</code></td><td>Pausar, seguir, reintentar, su lista de trabajo y lo que no cupo</td></tr>
-    <tr><td><code>/readers</code> · <code>/devices</code> · <code>/shares</code></td><td>Los discos de origen, los dispositivos y las carpetas de red</td></tr>
-    <tr><td><code>/explorer</code> · <code>/tools</code></td><td>Mirar, buscar, pegar, renombrar, borrar, comparar carpetas y buscar repetidos</td></tr>
-    <tr><td><code>/operations</code></td><td>Seguir y cancelar todo lo que tarda</td></tr>
-    <tr><td><code>/sessions</code> · <code>/history</code> · <code>/settings</code></td><td>Retomar una copia, lo hecho cada día y los ajustes</td></tr>
+    <tr><td>Windows de 64 bits</td><td><code>xpress-engine-server-x86_64-pc-windows-msvc.exe</code></td></tr>
+    <tr><td>Mac con Apple Silicon</td><td><code>xpress-engine-server-aarch64-apple-darwin</code></td></tr>
+    <tr><td>Mac con Intel</td><td><code>xpress-engine-server-x86_64-apple-darwin</code></td></tr>
+    <tr><td>Linux de 64 bits</td><td><code>xpress-engine-server-x86_64-unknown-linux-gnu</code></td></tr>
   </tbody>
 </table>
-<p>El contrato completo está en <a href="https://github.com/terranigma22/Xpress.Engine/blob/main/src/Xpress.Engine.Server/openapi.json"><code>openapi.json</code></a>: con él puedes generar los tipos para tu lenguaje.</p>
+<p>En macOS y Linux, dale permiso para ejecutarse. El resto de los ejemplos lo llaman <code>xpress-engine-server</code>:</p>
+<pre><code class="bash">chmod +x xpress-engine-server-aarch64-apple-darwin
+./xpress-engine-server-aarch64-apple-darwin</code></pre>
+<p>Escucha en <code>http://127.0.0.1:5199</code>, solo para este equipo.</p>
+<div class="note"><p>Los discos, memorias y celulares conectados pasan solos a ser destinos. En cada uno queda una marca oculta, <code>.xpress-session</code>, para reconocerlo si se desconecta. No se copia nada en ellos hasta que lo pidas.</p></div>
 
-<h2>Pedir copias desde la shell</h2>
-<p>Con <code>--pipe</code> (la app lo abre siempre), un script manda una línea JSON y recibe otra. <code>target</code> es opcional: sin él, se copia a todos los destinos activos. Con <code>"favorite": true</code> no copia: guarda un favorito.</p>
-<p>macOS y Linux:</p>
-<pre><code>echo '{"sources":["/Users/ana/Series/Show"],"target":"/Volumes/USB"}' | nc -U ~/.xpress/engine.pipe</code></pre>
-<p>Windows (PowerShell):</p>
-<pre><code>$p = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'Xpress.Engine', 'InOut')
-$p.Connect(5000)
-$w = New-Object System.IO.StreamWriter($p); $w.AutoFlush = $true
-$w.WriteLine('{"sources":["D:\\Series\\Show"],"target":"E:\\"}')
-(New-Object System.IO.StreamReader($p)).ReadLine()
-$p.Dispose()</code></pre>
+<h2>2. Añadir un destino</h2>
+<p>Un destino es una carpeta o un disco. Contesta con su número:</p>
+<pre><code class="bash">curl -X POST http://127.0.0.1:5199/v1/copy/targets \
+  -H "Content-Type: application/json" -d '{"path":"/Volumes/USB"}'</code></pre>
+<pre><code class="json">{ "ok": true, "data": { "id": 1 } }</code></pre>
+
+<h2>3. Copiar</h2>
+<p>A uno o a muchos a la vez. Contesta enseguida con el número de la copia, que sigue sola:</p>
+<pre><code class="bash">curl -X POST http://127.0.0.1:5199/v1/copy/copies \
+  -H "Content-Type: application/json" \
+  -d '{"paths":["/Users/ana/Series/Show"],"targets":[1]}'</code></pre>
+
+<h2>4. Ver cómo va</h2>
+<pre><code class="bash">curl http://127.0.0.1:5199/v1/copy/copies/1</code></pre>
+<pre><code class="json">{ "ok": true, "data": { "id": 1, "files": 24, "bytes": 9663676416, "filesDone": 7,
+  "bytesDone": 2818572288, "percent": 29.2, "isPlanned": true, "result": null } }</code></pre>
+<p>Al acabar, <code>result</code> dice cuántos se copiaron, se omitieron, fallaron, se cancelaron o no cupieron. Para una interfaz es mejor el <a href="motor-servidor.html#es-el-canal-en-vivo">canal en vivo</a>: avisa él, sin preguntar.</p>
+
+<h2>Lo mismo desde JavaScript</h2>
+<pre><code class="js">const api = 'http://127.0.0.1:5199/v1/copy';
+
+async function call(method, path, body) {
+  const response = await fetch(api + path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body &amp;&amp; JSON.stringify(body),
+  });
+  const { ok, data, error } = await response.json();
+  if (!ok) throw new Error(error.code);
+  return data;
+}
+
+const target = await call('POST', '/targets', { path: '/Volumes/USB' });
+await call('POST', '/copies', { paths: ['/Users/ana/Series/Show'], targets: [target.id] });</code></pre>
 </div>
 
 <div lang="en">
-<h1>Your copier, with the API</h1>
-<p class="lead">The engine is used over HTTP, from any language: you write your interface and <code>xpress-engine-server</code> brings the copying, queues, RAM and disconnections. It only listens on your computer.</p>
+<h1>The first copy</h1>
+<p class="lead">Download one executable, start it and copy with two requests. There is no need to install .NET.</p>
 
-<h2>Starting it</h2>
-<pre><code>xpress-engine-server [--port 5199] [--data folder] [--parent pid] [--pipe [name]]</code></pre>
-<p>With <code>--parent</code> it closes when your app closes. Download the one for your system from <a href="https://github.com/terranigma22/Xpress.Engine/releases/latest">Releases</a>: .NET is already inside.</p>
-<div class="note"><p>Connected disks, memory sticks and phones become targets by themselves, with a hidden marker (<code>.xpress-session</code>) to recognise them if they are disconnected. Nothing is copied to them until you ask.</p></div>
-
-<h2>The first copy</h2>
-<p>Add a folder as a target, with its path. It answers with its id:</p>
-<pre><code>POST http://127.0.0.1:5199/v1/copy/targets
-{ "path": "/Volumes/USB" }
-
-→ { "ok": true, "data": { "id": 1 } }</code></pre>
-<p>Then copy to one or to many at once. It answers right away; the copy goes on by itself:</p>
-<pre><code>POST http://127.0.0.1:5199/v1/copy/copies
-{ "paths": ["/Users/ana/Series/Show"], "targets": [1] }</code></pre>
-
-<h2>The answers</h2>
-<p>They all have the same shape. Decide by <code>code</code>, which does not change; <code>message</code> is the text to show, in the language of the settings.</p>
-<pre><code>{ "ok": true, "data": … }
-{ "ok": false, "error": { "code": "TargetNotFound", "message": "…" } }</code></pre>
-
-<h2>Following what happens</h2>
-<p><code>GET /v1/copy/live</code> is a channel that stays open (<em>Server-Sent Events</em>): first comes everything as it is, and then only what changes. If it is cut, open it again. To look just once, <code>GET /v1/copy/snapshot</code>.</p>
-
-<h2>What else there is</h2>
+<h2>1. Start it</h2>
+<p>Download the one for your system from <a href="https://github.com/terranigma22/Xpress.Engine/releases/latest">Releases</a>:</p>
 <table>
-  <thead><tr><th>Under <code>/v1/copy</code></th><th>For</th></tr></thead>
+  <thead><tr><th>System</th><th>File</th></tr></thead>
   <tbody>
-    <tr><td><code>/copies</code></td><td>Copying, moving, mirroring and syncing; seeing first what they would do; adding paths and cancelling</td></tr>
-    <tr><td><code>/targets</code></td><td>Pausing, resuming, retrying, their work list and what did not fit</td></tr>
-    <tr><td><code>/readers</code> · <code>/devices</code> · <code>/shares</code></td><td>Source disks, devices and network folders</td></tr>
-    <tr><td><code>/explorer</code> · <code>/tools</code></td><td>Browsing, searching, pasting, renaming, deleting, comparing folders and finding duplicates</td></tr>
-    <tr><td><code>/operations</code></td><td>Following and cancelling anything that takes time</td></tr>
-    <tr><td><code>/sessions</code> · <code>/history</code> · <code>/settings</code></td><td>Resuming a copy, what was done each day, and the settings</td></tr>
+    <tr><td>64-bit Windows</td><td><code>xpress-engine-server-x86_64-pc-windows-msvc.exe</code></td></tr>
+    <tr><td>Mac with Apple silicon</td><td><code>xpress-engine-server-aarch64-apple-darwin</code></td></tr>
+    <tr><td>Mac with Intel</td><td><code>xpress-engine-server-x86_64-apple-darwin</code></td></tr>
+    <tr><td>64-bit Linux</td><td><code>xpress-engine-server-x86_64-unknown-linux-gnu</code></td></tr>
   </tbody>
 </table>
-<p>The whole contract is in <a href="https://github.com/terranigma22/Xpress.Engine/blob/main/src/Xpress.Engine.Server/openapi.json"><code>openapi.json</code></a>: use it to generate the types for your language.</p>
+<p>On macOS and Linux, allow it to run. The other examples call it <code>xpress-engine-server</code>:</p>
+<pre><code class="bash">chmod +x xpress-engine-server-aarch64-apple-darwin
+./xpress-engine-server-aarch64-apple-darwin</code></pre>
+<p>It listens on <code>http://127.0.0.1:5199</code>, only for this computer.</p>
+<div class="note"><p>Connected disks, memory sticks and phones become targets by themselves. Each one gets a hidden marker, <code>.xpress-session</code>, to recognise it if it is disconnected. Nothing is copied to them until you ask.</p></div>
 
-<h2>Requesting copies from the shell</h2>
-<p>With <code>--pipe</code> (the app always opens it), a script sends one JSON line and gets another back. <code>target</code> is optional: without it, the copy goes to every active target. With <code>"favorite": true</code> it does not copy: it saves a favorite.</p>
-<p>macOS and Linux:</p>
-<pre><code>echo '{"sources":["/Users/ana/Series/Show"],"target":"/Volumes/USB"}' | nc -U ~/.xpress/engine.pipe</code></pre>
-<p>Windows (PowerShell):</p>
-<pre><code>$p = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'Xpress.Engine', 'InOut')
-$p.Connect(5000)
-$w = New-Object System.IO.StreamWriter($p); $w.AutoFlush = $true
-$w.WriteLine('{"sources":["D:\\Series\\Show"],"target":"E:\\"}')
-(New-Object System.IO.StreamReader($p)).ReadLine()
-$p.Dispose()</code></pre>
+<h2>2. Add a target</h2>
+<p>A target is a folder or a disk. It answers with its number:</p>
+<pre><code class="bash">curl -X POST http://127.0.0.1:5199/v1/copy/targets \
+  -H "Content-Type: application/json" -d '{"path":"/Volumes/USB"}'</code></pre>
+<pre><code class="json">{ "ok": true, "data": { "id": 1 } }</code></pre>
+
+<h2>3. Copy</h2>
+<p>To one or to many at once. It answers right away with the number of the copy, which goes on by itself:</p>
+<pre><code class="bash">curl -X POST http://127.0.0.1:5199/v1/copy/copies \
+  -H "Content-Type: application/json" \
+  -d '{"paths":["/Users/ana/Series/Show"],"targets":[1]}'</code></pre>
+
+<h2>4. See how it goes</h2>
+<pre><code class="bash">curl http://127.0.0.1:5199/v1/copy/copies/1</code></pre>
+<pre><code class="json">{ "ok": true, "data": { "id": 1, "files": 24, "bytes": 9663676416, "filesDone": 7,
+  "bytesDone": 2818572288, "percent": 29.2, "isPlanned": true, "result": null } }</code></pre>
+<p>When it ends, <code>result</code> says how many were copied, skipped, failed, cancelled or did not fit. For an interface the <a href="motor-servidor.html#en-the-live-channel">live channel</a> is better: it tells you, without asking.</p>
+
+<h2>The same from JavaScript</h2>
+<pre><code class="js">const api = 'http://127.0.0.1:5199/v1/copy';
+
+async function call(method, path, body) {
+  const response = await fetch(api + path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body &amp;&amp; JSON.stringify(body),
+  });
+  const { ok, data, error } = await response.json();
+  if (!ok) throw new Error(error.code);
+  return data;
+}
+
+const target = await call('POST', '/targets', { path: '/Volumes/USB' });
+await call('POST', '/copies', { paths: ['/Users/ana/Series/Show'], targets: [target.id] });</code></pre>
 </div>
 </article></main>
 </body>

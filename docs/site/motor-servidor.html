@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Servidor · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="motor-servidor">
+<main><article>
+<span hidden data-title-es="Servidor · Xpress Engine" data-title-en="Server · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Servidor</h1>
+<p class="lead">Un ejecutable que junta los demás motores detrás de una API HTTP que solo se oye en tu equipo.</p>
+
+<h2>Por qué existe</h2>
+<p>Una librería de .NET solo sirve a quien programa en .NET. Un proceso con HTTP sirve a todos: Electron, Tauri, Python, Flutter, un script. Y si tu ventana se cierra o se cuelga, la copia no va dentro de ella.</p>
+<p>Es la <strong>única</strong> puerta, también desde .NET. Así hay un solo contrato que cuidar y probar.</p>
+
+<h2>Arrancarlo</h2>
+<pre><code class="text">xpress-engine-server [--port 5199] [--data carpeta] [--parent pid] [--ffmpeg carpeta] [--pipe [nombre]]</code></pre>
+<table>
+  <thead><tr><th>Opción</th><th>Para</th></tr></thead>
+  <tbody>
+    <tr><td><code>--port</code></td><td>Dónde escucha; 5199 si no se dice</td></tr>
+    <tr><td><code>--data</code></td><td>Dónde guarda ajustes, historial, índice y cola</td></tr>
+    <tr><td><code>--parent</code></td><td>El proceso de tu app: cuando se cierra, el servidor también</td></tr>
+    <tr><td><code>--ffmpeg</code></td><td>La carpeta de FFmpeg, para <a href="motor-convertir.html">convertir</a></td></tr>
+    <tr><td><code>--pipe</code></td><td>Dejar que los scripts <a href="#es-pedir-copias-desde-un-script">pidan copias</a></td></tr>
+  </tbody>
+</table>
+
+<h2>Que solo le conteste a tu app</h2>
+<p>Pon una clave al azar en la variable <code>XPRESS_ENGINE_KEY</code> al arrancarlo, nueva cada vez, y mándala en la cabecera <code>X-Api-Key</code>. Va en una variable y no como opción porque las opciones de un proceso las ve cualquiera. Sin clave contesta a cualquier programa del equipo. A una página web de fuera no le contesta nunca.</p>
+
+<h2>Las respuestas</h2>
+<p>Todas tienen la misma forma:</p>
+<pre><code class="json">{ "ok": true, "data": { "id": 1 } }</code></pre>
+<pre><code class="json">{ "ok": false, "error": { "code": "TargetNotFound", "message": "…" } }</code></pre>
+<p>Decide siempre por <code>code</code>, que no cambia. <code>message</code> es para enseñarlo, y sale en el idioma de los ajustes. Si el problema es un dato de la petición, <code>fields</code> dice cuál.</p>
+<table>
+  <thead><tr><th>HTTP</th><th>Cuándo</th></tr></thead>
+  <tbody>
+    <tr><td>200</td><td>Bien</td></tr>
+    <tr><td>400</td><td>La petición está mal hecha</td></tr>
+    <tr><td>401 · 403</td><td>Falta la clave · la pide una página de fuera</td></tr>
+    <tr><td>404</td><td>No existe</td></tr>
+    <tr><td>409</td><td>Ahora no se puede</td></tr>
+    <tr><td>500</td><td>Algo que nadie previó</td></tr>
+    <tr><td>503</td><td>El dispositivo no está o no contesta</td></tr>
+  </tbody>
+</table>
+<p>Las fechas van en UTC, los tamaños en bytes y los tiempos en milisegundos, salvo los campos que dicen <code>seconds</code>.</p>
+
+<h2>El canal en vivo</h2>
+<p><code>GET /v1/copy/live</code> se queda abierto (<em>Server-Sent Events</em>). Primero manda la foto entera; después, solo cuando algo cambia, y como mucho cada 400 ms:</p>
+<pre><code class="js">const live = new EventSource('http://127.0.0.1:5199/v1/copy/live?key=' + key);
+
+live.onmessage = event =&gt; {
+  const { snapshot, happened, changedFolders } = JSON.parse(event.data);
+  if (snapshot) draw(snapshot);          // targets, devices, RAM…
+  for (const h of happened) log(h.text); // what just happened, in order
+  changedFolders.forEach(reload);        // folders to read again
+};</code></pre>
+<p>Manda la foto entera, y no trozos sueltos, para que tu interfaz no tenga que reconstruir nada: si el canal se corta, la siguiente foto lo pone todo al día. Para mirar una sola vez, <code>GET /v1/copy/snapshot</code>.</p>
+<p>Convertir va aparte: pregunta <code>GET /v1/convert/jobs</code> cada segundo mientras se vea la cola.</p>
+
+<h2>Llevarlo en tu app</h2>
+<ol>
+  <li>Fija una versión y baja su binario de <a href="https://github.com/terranigma22/Xpress.Engine/releases">Releases</a>. <code>SHA256SUMS</code> sirve para comprobarlo.</li>
+  <li>Inclúyelo en tu instalador. Los nombres son los que espera Tauri en <code>externalBin</code>.</li>
+  <li>Arráncalo con <code>--parent</code>, tu <code>--data</code> y una clave.</li>
+  <li>Genera los tipos de tu lenguaje con el <code>openapi.json</code> de esa misma versión.</li>
+</ol>
+
+<h2>Pedir copias desde un script</h2>
+<p>Con <code>--pipe</code>, un script manda una línea JSON y recibe otra, sin HTTP ni clave: lo protege el sistema, solo para tu usuario. Sin <code>target</code> se copia a todos los destinos activos; con <code>"favorite": true</code> no copia, guarda un favorito.</p>
+<p>macOS y Linux:</p>
+<pre><code class="bash">echo '{"sources":["/Users/ana/Series/Show"],"target":"/Volumes/USB"}' | nc -U ~/.xpress/engine.pipe</code></pre>
+<p>Windows (PowerShell):</p>
+<pre><code class="powershell">$p = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'Xpress.Engine', 'InOut')
+$p.Connect(5000)
+$w = New-Object System.IO.StreamWriter($p); $w.AutoFlush = $true
+$w.WriteLine('{"sources":["D:\\Series\\Show"],"target":"E:\\"}')
+(New-Object System.IO.StreamReader($p)).ReadLine()
+$p.Dispose()</code></pre>
+</div>
+
+<div lang="en">
+<h1>Server</h1>
+<p class="lead">One executable that brings the other engines together behind an HTTP API heard only on your computer.</p>
+
+<h2>Why it exists</h2>
+<p>A .NET library only helps people who program in .NET. A process with HTTP helps everyone: Electron, Tauri, Python, Flutter, a script. And if your window closes or hangs, the copy does not live inside it.</p>
+<p>It is the <strong>only</strong> door, from .NET too. That leaves a single contract to look after and test.</p>
+
+<h2>Starting it</h2>
+<pre><code class="text">xpress-engine-server [--port 5199] [--data folder] [--parent pid] [--ffmpeg folder] [--pipe [name]]</code></pre>
+<table>
+  <thead><tr><th>Option</th><th>For</th></tr></thead>
+  <tbody>
+    <tr><td><code>--port</code></td><td>Where it listens; 5199 if you do not say</td></tr>
+    <tr><td><code>--data</code></td><td>Where it keeps settings, history, index and queue</td></tr>
+    <tr><td><code>--parent</code></td><td>Your app's process: when it closes, so does the server</td></tr>
+    <tr><td><code>--ffmpeg</code></td><td>FFmpeg's folder, to <a href="motor-convertir.html">convert</a></td></tr>
+    <tr><td><code>--pipe</code></td><td>Letting scripts <a href="#en-asking-for-copies-from-a-script">ask for copies</a></td></tr>
+  </tbody>
+</table>
+
+<h2>Making it answer only your app</h2>
+<p>Put a random key in the <code>XPRESS_ENGINE_KEY</code> variable when you start it, a new one each time, and send it in the <code>X-Api-Key</code> header. It goes in a variable and not in an option because anyone can see a process's options. Without a key it answers any program on the computer. It never answers a web page from outside.</p>
+
+<h2>The answers</h2>
+<p>They all have the same shape:</p>
+<pre><code class="json">{ "ok": true, "data": { "id": 1 } }</code></pre>
+<pre><code class="json">{ "ok": false, "error": { "code": "TargetNotFound", "message": "…" } }</code></pre>
+<p>Always decide by <code>code</code>, which does not change. <code>message</code> is for showing, and comes in the language of the settings. If the problem is a piece of the request, <code>fields</code> says which.</p>
+<table>
+  <thead><tr><th>HTTP</th><th>When</th></tr></thead>
+  <tbody>
+    <tr><td>200</td><td>Fine</td></tr>
+    <tr><td>400</td><td>The request is malformed</td></tr>
+    <tr><td>401 · 403</td><td>The key is missing · an outside page is asking</td></tr>
+    <tr><td>404</td><td>It does not exist</td></tr>
+    <tr><td>409</td><td>It cannot be done right now</td></tr>
+    <tr><td>500</td><td>Something nobody foresaw</td></tr>
+    <tr><td>503</td><td>The device is not there or does not answer</td></tr>
+  </tbody>
+</table>
+<p>Dates are in UTC, sizes in bytes and times in milliseconds, except the fields that say <code>seconds</code>.</p>
+
+<h2>The live channel</h2>
+<p><code>GET /v1/copy/live</code> stays open (<em>Server-Sent Events</em>). First it sends the whole picture; then, only when something changes, and at most every 400 ms:</p>
+<pre><code class="js">const live = new EventSource('http://127.0.0.1:5199/v1/copy/live?key=' + key);
+
+live.onmessage = event =&gt; {
+  const { snapshot, happened, changedFolders } = JSON.parse(event.data);
+  if (snapshot) draw(snapshot);          // targets, devices, RAM…
+  for (const h of happened) log(h.text); // what just happened, in order
+  changedFolders.forEach(reload);        // folders to read again
+};</code></pre>
+<p>It sends the whole picture, not loose pieces, so that your interface need not rebuild anything: if the channel is cut, the next picture puts everything right. To look just once, <code>GET /v1/copy/snapshot</code>.</p>
+<p>Converting is separate: ask <code>GET /v1/convert/jobs</code> every second while the queue is on screen.</p>
+
+<h2>Shipping it in your app</h2>
+<ol>
+  <li>Pin a version and download its binary from <a href="https://github.com/terranigma22/Xpress.Engine/releases">Releases</a>. <code>SHA256SUMS</code> lets you check it.</li>
+  <li>Include it in your installer. The names are the ones Tauri expects in <code>externalBin</code>.</li>
+  <li>Start it with <code>--parent</code>, your own <code>--data</code> and a key.</li>
+  <li>Generate the types for your language from the <code>openapi.json</code> of that same version.</li>
+</ol>
+
+<h2>Asking for copies from a script</h2>
+<p>With <code>--pipe</code>, a script sends one JSON line and gets another back, with no HTTP or key: the system protects it, only for your user. Without <code>target</code> it copies to every active target; with <code>"favorite": true</code> it does not copy, it saves a favorite.</p>
+<p>macOS and Linux:</p>
+<pre><code class="bash">echo '{"sources":["/Users/ana/Series/Show"],"target":"/Volumes/USB"}' | nc -U ~/.xpress/engine.pipe</code></pre>
+<p>Windows (PowerShell):</p>
+<pre><code class="powershell">$p = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'Xpress.Engine', 'InOut')
+$p.Connect(5000)
+$w = New-Object System.IO.StreamWriter($p); $w.AutoFlush = $true
+$w.WriteLine('{"sources":["D:\\Series\\Show"],"target":"E:\\"}')
+(New-Object System.IO.StreamReader($p)).ReadLine()
+$p.Dispose()</code></pre>
+</div>
+</article></main>
+</body>
+</html>

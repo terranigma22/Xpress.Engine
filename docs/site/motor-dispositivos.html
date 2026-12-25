@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispositivos · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="motor-dispositivos">
+<main><article>
+<span hidden data-title-es="Dispositivos · Xpress Engine" data-title-en="Devices · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Dispositivos</h1>
+<p class="lead">Dice qué hay conectado y qué es cada cosa: disco interno, externo, memoria, celular o carpeta de red.</p>
+
+<h2>Por qué existe</h2>
+<p>Saber que <code>E:\</code> es una memoria USB y no un disco cambia cómo conviene copiar en ella. Cada sistema lo cuenta a su manera y a veces mal, y un celular ni siquiera es un disco. Todo eso está aquí, para que el motor de copia no tenga que saberlo: él solo recibe rutas.</p>
+
+<h2>Qué da</h2>
+<p><code>GET /v1/copy/devices</code>, y también cada foto del canal en vivo:</p>
+<table>
+  <thead><tr><th>Dato</th><th>Para</th></tr></thead>
+  <tbody>
+    <tr><td><code>kind</code></td><td><code>boot</code>, <code>internal</code>, <code>external</code>, <code>memory</code>, <code>phone</code> o <code>network</code></td></tr>
+    <tr><td><code>bus</code>, <code>model</code>, <code>format</code></td><td>Por dónde está conectado, qué es y su sistema de ficheros</td></tr>
+    <tr><td><code>totalBytes</code>, <code>freeBytes</code></td><td>Lo que mide y lo que queda</td></tr>
+    <tr><td><code>target</code></td><td>Su número de destino, si lo es</td></tr>
+    <tr><td><code>problem</code></td><td>Por qué no se puede usar, si no se puede</td></tr>
+  </tbody>
+</table>
+<p>Con <code>PATCH /devices?id=…</code> se corrige el tipo, se le pone un nombre, se oculta o se dice si deja borrar. Se recuerda para cuando vuelva.</p>
+
+<h2>Celulares</h2>
+<p>En Windows se copia a celulares por MTP como a un destino más. MTP hace <strong>una sola cosa a la vez</strong>, y de ahí salen sus reglas:</p>
+<ul>
+  <li>Lo demás espera a que acabe el fichero en curso; nunca lo corta.</li>
+  <li>Sin copiar, el celular se suelta a los 2 segundos, para que el Explorador de Windows pueda usarlo.</li>
+  <li>De serie se mira de memoria, sin tocarlo.</li>
+</ul>
+<p>Uno bloqueado o en «Solo cargar» no aparece: el sistema no deja verlo.</p>
+
+<h2>Carpetas de red</h2>
+<p><code>POST /v1/copy/shares</code> con su ruta la convierte en un dispositivo. Si el servidor deja de contestar, se da por desconectada: su trabajo espera y sigue al volver.</p>
+
+<h2>Una nota en el dispositivo</h2>
+<p><code>PUT /devices/note?id=…</code> guarda un texto tuyo dentro del dispositivo, y otro equipo lo lee. Sirve para saber de quién es o qué pidió. El motor no lo mira. Un celular no lo guarda.</p>
+
+<h2>Por qué así</h2>
+<table>
+  <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+  <tbody>
+    <tr><td>A cada uno se le pregunta por separado y con plazo</td><td>Una unidad de red caída no puede dejar la lista en blanco</td></tr>
+    <tr><td>La marca <code>.xpress-session</code></td><td>Es lo que asegura que el disco que vuelve es el mismo. Sin certeza no se sigue copiando en él: podría ser el de otra persona</td></tr>
+    <tr><td>El tipo se puede corregir a mano</td><td>Hay memorias que se presentan como disco</td></tr>
+  </tbody>
+</table>
+
+<h2>Lo que no hace</h2>
+<ul>
+  <li>No expulsa ni formatea.</li>
+  <li>No lee de un celular: solo copia hacia él. Y en macOS y Linux aún no hay celulares.</li>
+</ul>
+</div>
+
+<div lang="en">
+<h1>Devices</h1>
+<p class="lead">Tells what is connected and what each thing is: internal disk, external disk, memory stick, phone or network folder.</p>
+
+<h2>Why it exists</h2>
+<p>Knowing that <code>E:\</code> is a USB stick and not a disk changes how best to copy to it. Each system tells it its own way, sometimes wrongly, and a phone is not even a disk. All of that lives here, so that the copy engine need not know: it just gets paths.</p>
+
+<h2>What it gives</h2>
+<p><code>GET /v1/copy/devices</code>, and also every picture of the live channel:</p>
+<table>
+  <thead><tr><th>Data</th><th>For</th></tr></thead>
+  <tbody>
+    <tr><td><code>kind</code></td><td><code>boot</code>, <code>internal</code>, <code>external</code>, <code>memory</code>, <code>phone</code> or <code>network</code></td></tr>
+    <tr><td><code>bus</code>, <code>model</code>, <code>format</code></td><td>How it is connected, what it is and its file system</td></tr>
+    <tr><td><code>totalBytes</code>, <code>freeBytes</code></td><td>Its size and what is left</td></tr>
+    <tr><td><code>target</code></td><td>Its target number, if it is one</td></tr>
+    <tr><td><code>problem</code></td><td>Why it cannot be used, if it cannot</td></tr>
+  </tbody>
+</table>
+<p><code>PATCH /devices?id=…</code> corrects its kind, names it, hides it or says whether deleting on it is allowed. It is remembered for when it returns.</p>
+
+<h2>Phones</h2>
+<p>On Windows you copy to phones over MTP like to any other target. MTP does <strong>one thing at a time</strong>, and its rules come from there:</p>
+<ul>
+  <li>Everything else waits for the current file to end; it never cuts it.</li>
+  <li>When not copying, the phone is released after 2 seconds, so that Windows Explorer can use it.</li>
+  <li>By default it is browsed from memory, without touching it.</li>
+</ul>
+<p>One that is locked or set to "Charge only" does not show up: the system does not let us see it.</p>
+
+<h2>Network folders</h2>
+<p><code>POST /v1/copy/shares</code> with its path turns it into a device. If the server stops answering, it is taken as disconnected: its work waits and carries on when it returns.</p>
+
+<h2>A note on the device</h2>
+<p><code>PUT /devices/note?id=…</code> keeps a text of yours inside the device, and another computer can read it. Useful to know whose it is or what they asked for. The engine does not look at it. A phone does not keep it.</p>
+
+<h2>Why this way</h2>
+<table>
+  <thead><tr><th>Decision</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>Each one is asked separately and with a time limit</td><td>A network drive that is down cannot leave the list blank</td></tr>
+    <tr><td>The <code>.xpress-session</code> marker</td><td>It is what guarantees that the disk coming back is the same one. Without certainty nothing more is copied to it: it could be somebody else's</td></tr>
+    <tr><td>The kind can be corrected by hand</td><td>Some memory sticks introduce themselves as disks</td></tr>
+  </tbody>
+</table>
+
+<h2>What it does not do</h2>
+<ul>
+  <li>It does not eject or format.</li>
+  <li>It does not read from a phone: it only copies to it. And on macOS and Linux there are no phones yet.</li>
+</ul>
+</div>
+</article></main>
+</body>
+</html>

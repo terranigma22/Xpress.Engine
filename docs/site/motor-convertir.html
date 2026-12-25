@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convertir · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="motor-convertir">
+<main><article>
+<span hidden data-title-es="Convertir · Xpress Engine" data-title-en="Convert · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Convertir</h1>
+<p class="lead">Pasa vídeo y audio al formato que hace falta, con una cola que se ordena, se pausa y sobrevive a un apagón.</p>
+
+<h2>Por qué existe</h2>
+<p>Lo que se copia a menudo va a un televisor, un coche o un reproductor viejo que no entiende el fichero. FFmpeg sabe convertirlo, pero es una orden con decenas de opciones y no avisa de todo: puede acabar «bien» y dejar un vídeo cortado. Este motor le pone una petición sencilla delante y una comprobación detrás.</p>
+
+<h2>Necesita FFmpeg</h2>
+<p>No viene dentro. Usa el de la carpeta de <code>--ffmpeg</code>, el de una carpeta <code>ffmpeg</code> junto al programa o el del sistema, en ese orden. <code>GET /v1/convert/tools</code> dice si lo encontró y qué tarjetas gráficas comprimen de verdad en este equipo.</p>
+
+<h2>Usarlo</h2>
+<p>Un perfil puede ser solo el formato; lo que no se dice va de serie:</p>
+<pre><code class="bash">curl -X POST http://127.0.0.1:5199/v1/convert/jobs \
+  -H "Content-Type: application/json" \
+  -d '{"files":[{"source":"/Volumes/Series/Norte 1x01.mkv",
+                 "output":"/Volumes/Series/Norte 1x01.mp4"}],
+       "profile":{"format":"mp4"}}'</code></pre>
+<p>O decir más:</p>
+<pre><code class="json">{
+  "format": "mp4",
+  "video": { "height": 720, "quality": 70, "effort": "balanced" },
+  "audio": { "kbps": 160, "languages": ["es", "en"] },
+  "subtitles": { "mode": "burn", "languages": ["es"] },
+  "watermark": { "image": "/Users/ana/logo.png", "place": "bottomRight", "opacity": 60 }
+}</code></pre>
+<table>
+  <thead><tr><th>Formato</th><th>Sale</th></tr></thead>
+  <tbody>
+    <tr><td><code>mp4</code>, <code>mkv</code>, <code>ts</code></td><td>H.264 y AAC</td></tr>
+    <tr><td><code>avi</code></td><td>MPEG-4 y MP3, para reproductores viejos</td></tr>
+    <tr><td><code>mpg</code></td><td>MPEG-2 y MP2</td></tr>
+    <tr><td><code>mp3</code></td><td>Solo el sonido</td></tr>
+    <tr><td><code>srt</code></td><td>Solo los subtítulos</td></tr>
+  </tbody>
+</table>
+<p>Son los de serie; <code>GET /v1/convert/formats</code> dice qué otros códecs admite cada uno.</p>
+
+<h2>Antes de empezar</h2>
+<ul>
+  <li><code>POST /convert/files</code> busca lo que se puede convertir dentro de unas carpetas.</li>
+  <li><code>POST /convert/analyze</code> dice qué pistas lleva un fichero, cuánto ocupará y, si no se puede, por qué.</li>
+  <li><code>POST /convert/preview</code> da un fotograma tal como quedará, con su marca y sus subtítulos.</li>
+</ul>
+
+<h2>Por qué así</h2>
+<table>
+  <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+  <tbody>
+    <tr><td>FFmpeg va en procesos aparte</td><td>Si se cae o se cuelga, falla solo ese fichero</td></tr>
+    <tr><td>Con menos prioridad que la copia</td><td>Convertir puede esperar; una copia frenada se nota</td></tr>
+    <tr><td>Solo se da por hecho lo comprobado</td><td>Al acabar se mira que dure lo mismo y tenga imagen y sonido. Hasta entonces es un <code>.xpart</code></td></tr>
+    <tr><td>La tarjeta gráfica se prueba de verdad</td><td>Que esté no significa que funcione. Si falla con un fichero, se repite sin ella</td></tr>
+    <tr><td>Nunca agranda ni sube la calidad de lo que trae</td><td>Solo saldría un fichero más grande, no mejor</td></tr>
+    <tr><td>La calidad va de 1 a 100 para todos los códecs</td><td>Cada códec tiene su escala; así no hay que saberlas. 70 es donde ya no se nota la diferencia</td></tr>
+    <tr><td>La cola se guarda en el disco</td><td>Tras un apagón sigue sola</td></tr>
+    <tr><td>No guarda perfiles ni inventa nombres</td><td>Eso es de tu app: cada petición lo dice todo</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div lang="en">
+<h1>Convert</h1>
+<p class="lead">Turns video and audio into the format you need, with a queue that can be sorted, paused and survives a power cut.</p>
+
+<h2>Why it exists</h2>
+<p>What gets copied often ends up in a TV, a car or an old player that does not understand the file. FFmpeg can convert it, but it is a command with dozens of options and it does not report everything: it can end "fine" and leave a truncated video. This engine puts a simple request in front of it and a check behind it.</p>
+
+<h2>It needs FFmpeg</h2>
+<p>It is not included. It uses the one in the <code>--ffmpeg</code> folder, the one in an <code>ffmpeg</code> folder next to the program or the system's, in that order. <code>GET /v1/convert/tools</code> says whether it was found and which graphics cards really encode on this computer.</p>
+
+<h2>Using it</h2>
+<p>A profile can be just the format; anything you leave out uses its default:</p>
+<pre><code class="bash">curl -X POST http://127.0.0.1:5199/v1/convert/jobs \
+  -H "Content-Type: application/json" \
+  -d '{"files":[{"source":"/Volumes/Series/North 1x01.mkv",
+                 "output":"/Volumes/Series/North 1x01.mp4"}],
+       "profile":{"format":"mp4"}}'</code></pre>
+<p>Or say more:</p>
+<pre><code class="json">{
+  "format": "mp4",
+  "video": { "height": 720, "quality": 70, "effort": "balanced" },
+  "audio": { "kbps": 160, "languages": ["es", "en"] },
+  "subtitles": { "mode": "burn", "languages": ["es"] },
+  "watermark": { "image": "/Users/ana/logo.png", "place": "bottomRight", "opacity": 60 }
+}</code></pre>
+<table>
+  <thead><tr><th>Format</th><th>You get</th></tr></thead>
+  <tbody>
+    <tr><td><code>mp4</code>, <code>mkv</code>, <code>ts</code></td><td>H.264 and AAC</td></tr>
+    <tr><td><code>avi</code></td><td>MPEG-4 and MP3, for old players</td></tr>
+    <tr><td><code>mpg</code></td><td>MPEG-2 and MP2</td></tr>
+    <tr><td><code>mp3</code></td><td>Only the sound</td></tr>
+    <tr><td><code>srt</code></td><td>Only the subtitles</td></tr>
+  </tbody>
+</table>
+<p>Those are the defaults; <code>GET /v1/convert/formats</code> says which other codecs each one takes.</p>
+
+<h2>Before starting</h2>
+<ul>
+  <li><code>POST /convert/files</code> looks for what can be converted inside some folders.</li>
+  <li><code>POST /convert/analyze</code> says which tracks a file has, how much it will take and, if it cannot be done, why.</li>
+  <li><code>POST /convert/preview</code> gives one frame just as it will come out, with its watermark and subtitles.</li>
+</ul>
+
+<h2>Why this way</h2>
+<table>
+  <thead><tr><th>Decision</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>FFmpeg runs in separate processes</td><td>If it crashes or hangs, only that file fails</td></tr>
+    <tr><td>With less priority than the copy</td><td>Converting can wait; a slowed copy is noticed</td></tr>
+    <tr><td>Only what has been checked is done</td><td>At the end it checks that it lasts the same and has picture and sound. Until then it is an <code>.xpart</code></td></tr>
+    <tr><td>The graphics card is really tried</td><td>Being there does not mean it works. If it fails with a file, that file is done again without it</td></tr>
+    <tr><td>It never enlarges or raises the quality of the original</td><td>You would only get a bigger file, not a better one</td></tr>
+    <tr><td>Quality goes from 1 to 100 for every codec</td><td>Each codec has its own scale; this way you need not know them. 70 is where the difference stops being visible</td></tr>
+    <tr><td>The queue is saved to disk</td><td>After a power cut it carries on by itself</td></tr>
+    <tr><td>It keeps no profiles and makes up no names</td><td>That belongs to your app: each request says it all</td></tr>
+  </tbody>
+</table>
+</div>
+</article></main>
+</body>
+</html>

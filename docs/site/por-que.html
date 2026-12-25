@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Por qué está hecho así · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="por-que">
+<main><article>
+<span hidden data-title-es="Por qué está hecho así · Xpress Engine" data-title-en="Why it is built this way · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Por qué está hecho así</h1>
+<p class="lead">Las decisiones que explican casi todo lo demás, y lo que cuesta cada una.</p>
+
+<h2>La seguridad manda</h2>
+<p>Ante cualquier duda, se copia el fichero entero. Un fichero con su nombre final siempre está completo, y un origen que se mueve solo se quita cuando todos sus destinos lo tienen.</p>
+<p><strong>Lo que cuesta:</strong> tras un corte se repite el fichero que iba a medias, aunque faltara poco.</p>
+
+<h2>Nunca te deja tirado</h2>
+<p>Se usa durante horas sin nadie delante, así que un error falla solo lo suyo, un disco colgado no afecta a los demás y toda copia termina diciendo qué no se copió y por qué.</p>
+<p><strong>Lo que cuesta:</strong> cada operación de disco lleva su plazo. Un disco que tarda más de 30 segundos en contestar se da por atascado y se reintenta.</p>
+
+<h2>No decide por ti</h2>
+<p>El motor de copia hace lo que dicen los ajustes. No mide el disco ni cambia de modo a escondidas: si algo es imposible, da un error claro. La única excepción la pone el servidor: si una carpeta de red no admite escribir sin caché, la pasa a con caché y repite lo que falló. Un comportamiento que cambia solo no se puede explicar a quien pregunta por qué hoy va distinto.</p>
+<p><strong>Lo que cuesta:</strong> el más rápido para un caso raro hay que pedirlo.</p>
+
+<h2>Fácil de serie</h2>
+<p>Todo tiene un valor pensado para equipos modestos. Añadir un destino y copiar funciona sin configurar nada; están en <a href="ajustes.html">Ajustes</a>.</p>
+
+<h2>Uno solo lleva la cuenta</h2>
+<p>El estado de la copia lo toca una única pieza, el coordinador, que atiende los mensajes de uno en uno. Leer y escribir lo hacen otros, fuera, y siempre contestan. Sin candados repartidos no hay bloqueos ni dos piezas que se contradigan.</p>
+<p><strong>Lo que cuesta:</strong> nada en el coordinador puede tardar. Las pruebas lo vigilan con decenas de miles de ficheros.</p>
+
+<h2>Mirar antes de borrar</h2>
+<p>Todo lo que puede borrar mucho tiene su vista previa: espejo, sincronizar, igualar carpetas, quitar. Tu interfaz puede enseñar exactamente lo que va a pasar.</p>
+
+<h2>Cancelar es cancelar</h2>
+<p>La respuesta llega cuando de verdad ya no se escribe nada. Decir «cancelado» y seguir por detrás haría que alguien desenchufara antes de tiempo.</p>
+<p><strong>Lo que cuesta:</strong> en una memoria lenta puede tardar unos segundos.</p>
+
+<h2>Siete piezas y no una</h2>
+<p>Cada motor tiene un trabajo y conoce a los menos posibles. Se puede cambiar cómo se convierte sin tocar cómo se copia, y las pruebas impiden que uno use a otro que no debe.</p>
+<p>El detalle, para quien vaya a tocar el código, está en <a href="https://github.com/terranigma22/Xpress.Engine/blob/main/docs/arquitectura.md"><code>arquitectura.md</code></a>.</p>
+</div>
+
+<div lang="en">
+<h1>Why it is built this way</h1>
+<p class="lead">The decisions that explain almost everything else, and what each one costs.</p>
+
+<h2>Safety wins</h2>
+<p>When in any doubt, the whole file is copied. A file with its final name is always complete, and a source being moved is only removed once all its targets have it.</p>
+<p><strong>What it costs:</strong> after a cut, the file that was halfway is repeated, even if little was left.</p>
+
+<h2>It never leaves you stranded</h2>
+<p>It is used for hours with nobody watching, so an error fails only its own thing, a hung disk does not affect the others and every copy ends saying what was not copied and why.</p>
+<p><strong>What it costs:</strong> every disk operation has a time limit. A disk that takes over 30 seconds to answer is taken as stuck and tried again.</p>
+
+<h2>It does not decide for you</h2>
+<p>The copy engine does what the settings say. It does not measure the disk or switch modes behind your back: if something is impossible, it gives a clear error. The only exception is made by the server: if a network folder does not accept unbuffered writes, it switches it to buffered and repeats what failed. Behaviour that changes by itself cannot be explained to someone asking why today is different.</p>
+<p><strong>What it costs:</strong> the fastest way for an unusual case has to be asked for.</p>
+
+<h2>Easy by default</h2>
+<p>Everything has a value meant for modest computers. Adding a target and copying works without configuring anything; they are listed in <a href="ajustes.html">Settings</a>.</p>
+
+<h2>Only one keeps the count</h2>
+<p>The state of the copy is touched by a single piece, the coordinator, which handles messages one at a time. Others do the reading and writing, outside, and always answer. Without locks scattered around there are no deadlocks and no two pieces contradicting each other.</p>
+<p><strong>What it costs:</strong> nothing in the coordinator may take long. The tests watch it with tens of thousands of files.</p>
+
+<h2>Look before deleting</h2>
+<p>Anything that can delete a lot has a preview: mirror, sync, making folders equal, removing. Your interface can show exactly what is about to happen.</p>
+
+<h2>Cancelling is cancelling</h2>
+<p>The answer comes when nothing is really being written any more. Saying "cancelled" and going on behind the scenes would make someone unplug too soon.</p>
+<p><strong>What it costs:</strong> on a slow memory stick it may take a few seconds.</p>
+
+<h2>Seven pieces and not one</h2>
+<p>Each engine has one job and knows as few others as possible. You can change how it converts without touching how it copies, and the tests stop one from using another it should not.</p>
+<p>The detail, for whoever is going to touch the code, is in <a href="https://github.com/terranigma22/Xpress.Engine/blob/main/docs/arquitectura.md"><code>arquitectura.md</code></a> (in Spanish).</p>
+</div>
+</article></main>
+</body>
+</html>

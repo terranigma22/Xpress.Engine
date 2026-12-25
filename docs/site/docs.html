@@ -3,80 +3,87 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Documentación · Xpress Engine</title>
+<title>Qué es Xpress Engine · Xpress Engine</title>
 <link rel="stylesheet" href="assets/docs.css">
 <script src="assets/docs.js"></script>
 </head>
 <body data-page="docs">
 <main><article>
-<span hidden data-title-es="Documentación · Xpress Engine" data-title-en="Documentation · Xpress Engine"></span>
+<span hidden data-title-es="Qué es Xpress Engine · Xpress Engine" data-title-en="What Xpress Engine is · Xpress Engine"></span>
 
 <div lang="es">
-<h1>Documentación</h1>
-<p class="lead">Cómo usar la app Xpress Engine Demo y cómo construir tu copiador sobre el motor. Si buscas qué hace distinto a Xpress, empieza por la <a href="index.html">portada</a>.</p>
+<h1>Qué es Xpress Engine</h1>
+<p class="lead">Siete motores pequeños que copian, buscan y convierten, detrás de una sola API local. Tú escribes la interfaz; lo difícil ya está hecho.</p>
+
+<h2>Por qué existe</h2>
+<p>Copiar un fichero es fácil. Copiar miles a veinte dispositivos a la vez, durante horas y sin nadie delante, no lo es: discos lentos que frenan a los rápidos, cables que se sueltan, memorias llenas, ficheros a medias que parecen buenos. Cada programa que copia vuelve a resolver lo mismo.</p>
+<p>Xpress Engine lo resuelve una vez. Es libre (Apache 2.0), va en Windows, macOS y Linux, y se usa desde cualquier lenguaje, porque se le habla por HTTP.</p>
+
+<h2>Los siete motores</h2>
+<table>
+  <thead><tr><th>Motor</th><th>Qué hace</th><th>Por qué está aparte</th></tr></thead>
+  <tbody>
+    <tr><td><a href="motor-copiar.html">Copiar</a></td><td>Copia de unos orígenes a muchos destinos a la vez</td><td>Es el corazón: no depende de nadie y no sabe qué es un USB</td></tr>
+    <tr><td><a href="motor-explorar.html">Explorar</a></td><td>Mira, busca, pega, renombra, borra y compara, también mientras se copia</td><td>Se puede copiar sin explorador, y explorar sin copiar</td></tr>
+    <tr><td><a href="motor-buscar.html">Buscar</a></td><td>Encuentra por el nombre en discos enteros, también en los desconectados</td><td>Vive de su memoria, no de los discos</td></tr>
+    <tr><td><a href="motor-convertir.html">Convertir</a></td><td>Convierte vídeo y audio con FFmpeg, con su cola</td><td>Gasta procesador, no disco: no debe tocar la copia</td></tr>
+    <tr><td><a href="motor-observar.html">Observar</a></td><td>Avisa de lo que cambia en un disco, lo haga quien lo haga</td><td>Lo necesitan el explorador y el índice; así se escucha una sola vez</td></tr>
+    <tr><td><a href="motor-dispositivos.html">Dispositivos</a></td><td>Dice qué hay conectado, y habla con celulares y carpetas de red</td><td>Es lo único que cambia en cada sistema</td></tr>
+    <tr><td><a href="motor-servidor.html">Servidor</a></td><td>La API HTTP: la única puerta a los demás</td><td>Así vale para cualquier lenguaje</td></tr>
+  </tbody>
+</table>
+
+<h2>Quién conoce a quién</h2>
+<pre><code class="text"> tu app ──HTTP──▶ Servidor ─┬─▶ Copiar ◀── Dispositivos
+                            ├─▶ Explorar ──▶ Copiar, Observar
+                            ├─▶ Buscar ────▶ Observar
+                            └─▶ Convertir</code></pre>
+<p>Copiar, Observar y Convertir no conocen a nadie. Por eso un fallo en uno no arrastra a los demás, y cada uno se prueba solo.</p>
+
+<h2>Por dónde seguir</h2>
+<ul>
+  <li><a href="api.html">La primera copia</a>: arrancarlo y copiar, en cinco minutos.</li>
+  <li><a href="por-que.html">Por qué está hecho así</a>: las decisiones de fondo y lo que cuestan.</li>
+  <li><a href="rutas.html">Todas las rutas</a>: el contrato completo, siempre al día.</li>
+</ul>
 </div>
+
 <div lang="en">
-<h1>Documentation</h1>
-<p class="lead">How to use the Xpress Engine Demo app and how to build your own copier on the engine. To see what makes Xpress different, start at the <a href="index.html">home page</a>.</p>
-</div>
+<h1>What Xpress Engine is</h1>
+<p class="lead">Seven small engines that copy, search and convert, behind one local API. You write the interface; the hard part is already done.</p>
 
-<div class="paths">
-  <section>
-    <div lang="es">
-      <h2>Para quien copia</h2>
-      <p>La app Xpress Engine Demo: para quien copia mucho y a muchos dispositivos, y necesita que vaya rápido, que no se pierda nada y poder seguir trabajando mientras copia.</p>
-      <ul>
-        <li><a href="app.html">Primeros pasos</a>: conectar, tirar y listo.</li>
-        <li><a href="app-tirar.html">Copiar, mover, espejo y sincronizar</a>.</li>
-        <li><a href="app-sesiones.html">Qué pasa si se desenchufa un dispositivo</a>.</li>
-        <li><a href="app-red.html">Copiar a carpetas de red</a>.</li>
-        <li><a href="faq.html">Preguntas frecuentes</a>.</li>
-      </ul>
-    </div>
-    <div lang="en">
-      <h2>For people who copy</h2>
-      <p>The Xpress Engine Demo app: for anyone who copies a lot, to many devices, and needs it to be fast, lose nothing and let them keep working while it copies.</p>
-      <ul>
-        <li><a href="app.html">Getting started</a>: plug in, drop, done.</li>
-        <li><a href="app-tirar.html">Copy, move, mirror and sync</a>.</li>
-        <li><a href="app-sesiones.html">What happens when a device is unplugged</a>.</li>
-        <li><a href="app-red.html">Copying to network folders</a>.</li>
-        <li><a href="faq.html">FAQ</a>.</li>
-      </ul>
-    </div>
-  </section>
-  <section>
-    <div lang="es">
-      <h2>Para quien programa</h2>
-      <p>El motor se usa por HTTP, desde cualquier lenguaje, en Windows, macOS y Linux. Escribe solo tu interfaz; la copia la pone el motor.</p>
-      <ul>
-        <li><a href="api.html">Tu copiador, con la API</a>: la primera copia y cómo seguirla.</li>
-        <li><a href="api.html#es-pedir-copias-desde-la-shell">Pedir copias desde la shell</a>.</li>
-      </ul>
-    </div>
-    <div lang="en">
-      <h2>For developers</h2>
-      <p>The engine is used over HTTP, from any language, on Windows, macOS and Linux. You write only your interface; the engine does the copying.</p>
-      <ul>
-        <li><a href="api.html">Your copier, with the API</a>: the first copy and how to follow it.</li>
-        <li><a href="api.html#en-requesting-copies-from-the-shell">Requesting copies from the shell</a>.</li>
-      </ul>
-    </div>
-  </section>
-</div>
+<h2>Why it exists</h2>
+<p>Copying one file is easy. Copying thousands to twenty devices at once, for hours and with nobody watching, is not: slow disks holding back fast ones, cables that come loose, full memory sticks, half-written files that look fine. Every copying program solves the same problems again.</p>
+<p>Xpress Engine solves them once. It is free (Apache 2.0), runs on Windows, macOS and Linux, and can be used from any language, because you talk to it over HTTP.</p>
 
-<div class="facts" lang="es">
-  <div><h3>Lee una vez</h3><p>Un solo lector por disco de origen reparte cada trozo a todos los destinos, sin copiar los bytes en memoria.</p></div>
-  <div><h3>Nunca un fichero roto</h3><p>Se escribe en <code>.xpart</code> y solo se renombra cuando está completo. Un fichero con su nombre final siempre está entero.</p></div>
-  <div><h3>Desenchufar no es perder</h3><p>Un dispositivo que se va conserva su sesión y sigue solo al volver, aunque cambie de letra o de puerto.</p></div>
-</div>
-<div class="facts" lang="en">
-  <div><h3>Read once</h3><p>A single reader per source disk hands every chunk to all targets, without copying the bytes in memory.</p></div>
-  <div><h3>Never a broken file</h3><p>Files are written as <code>.xpart</code> and renamed only when complete. A file with its final name is always whole.</p></div>
-  <div><h3>Unplugging is not losing</h3><p>A device that goes away keeps its session and resumes by itself when it comes back, even on another drive letter or port.</p></div>
-</div>
+<h2>The seven engines</h2>
+<table>
+  <thead><tr><th>Engine</th><th>What it does</th><th>Why it is separate</th></tr></thead>
+  <tbody>
+    <tr><td><a href="motor-copiar.html">Copy</a></td><td>Copies from some sources to many targets at once</td><td>It is the heart: it depends on nobody and does not know what a USB drive is</td></tr>
+    <tr><td><a href="motor-explorar.html">Explore</a></td><td>Browses, searches, pastes, renames, deletes and compares, also while copying</td><td>You can copy without an explorer, and explore without copying</td></tr>
+    <tr><td><a href="motor-buscar.html">Search</a></td><td>Finds by name in whole disks, also in disconnected ones</td><td>It lives off its memory, not off the disks</td></tr>
+    <tr><td><a href="motor-convertir.html">Convert</a></td><td>Converts video and audio with FFmpeg, with its own queue</td><td>It uses processor, not disk: it must not touch the copy</td></tr>
+    <tr><td><a href="motor-observar.html">Observe</a></td><td>Tells what changes on a disk, whoever does it</td><td>The explorer and the index both need it; this way we listen once</td></tr>
+    <tr><td><a href="motor-dispositivos.html">Devices</a></td><td>Tells what is connected, and talks to phones and network folders</td><td>It is the only thing that differs on each system</td></tr>
+    <tr><td><a href="motor-servidor.html">Server</a></td><td>The HTTP API: the only door to the others</td><td>That makes it work from any language</td></tr>
+  </tbody>
+</table>
 
+<h2>Who knows whom</h2>
+<pre><code class="text"> your app ──HTTP──▶ Server ─┬─▶ Copy ◀── Devices
+                            ├─▶ Explore ──▶ Copy, Observe
+                            ├─▶ Search ───▶ Observe
+                            └─▶ Convert</code></pre>
+<p>Copy, Observe and Convert know nobody. That is why a failure in one does not drag the others down, and each one is tested on its own.</p>
 
+<h2>Where to go next</h2>
+<ul>
+  <li><a href="api.html">The first copy</a>: start it and copy, in five minutes.</li>
+  <li><a href="por-que.html">Why it is built this way</a>: the underlying decisions and what they cost.</li>
+  <li><a href="rutas.html">Every route</a>: the whole contract, always up to date.</li>
+</ul>
+</div>
 </article></main>
 </body>
 </html>

@@ -17,12 +17,12 @@
   <div lang="es">
     <h1>Copia a veinte dispositivos como si fuera uno.</h1>
     <p class="lead">Xpress lee cada fichero una sola vez y lo reparte a todos tus discos, memorias y carpetas de red a la vez. Pausas uno, desenchufas otro, añades un tercero, y los demás siguen a su ritmo.</p>
-    <p class="cta"><a class="btn primary" href="app.html">Empezar con la app</a><a class="btn" href="api.html">Construir con el motor</a></p>
+    <p class="cta"><a class="btn primary" href="api.html">Hacer la primera copia</a><a class="btn" href="docs.html">Conocer los motores</a></p>
   </div>
   <div lang="en">
     <h1>Copy to twenty devices as if they were one.</h1>
     <p class="lead">Xpress reads each file once and hands it to all your disks, memory sticks and network folders at the same time. Pause one, unplug another, add a third, and the rest keep their own pace.</p>
-    <p class="cta"><a class="btn primary" href="app.html">Get started with the app</a><a class="btn" href="api.html">Build on the engine</a></p>
+    <p class="cta"><a class="btn primary" href="api.html">Make the first copy</a><a class="btn" href="docs.html">Meet the engines</a></p>
   </div>
   <div data-sim="live" aria-label="Simulación: un lector compartido reparte una serie a varios destinos / Simulation: one shared reader hands a series to several targets"></div>
   <p class="l-hint" lang="es">Pruébalo: pausa un disco, desconecta la carpeta de red o añade destinos. Los números son de ejemplo.</p>
@@ -98,16 +98,45 @@
   <div class="txt">
     <div lang="es">
       <h2>La red se cae; la copia no</h2>
-      <p>Un NAS que deja de responder no es un fichero fallido: el destino espera sin gastar reintentos y sigue cuando vuelve. Si el recurso no admite escribir sin búfer, la app lo cambia sola y reintenta. Las carpetas de red se añaden arrastrándolas.</p>
-      <p><a href="app-red.html">Copiar a carpetas de red</a></p>
+      <p>Un NAS que deja de responder no es un fichero fallido: el destino espera sin gastar reintentos y sigue cuando vuelve. Si el recurso no admite escribir sin búfer, lo cambia solo y reintenta.</p>
+      <p><a href="motor-dispositivos.html#es-carpetas-de-red">Dispositivos y carpetas de red</a></p>
     </div>
     <div lang="en">
       <h2>The network drops; the copy does not</h2>
-      <p>A NAS that stops responding is not a failed file: the target waits without spending retries and carries on when it returns. If the share does not accept unbuffered writes, the app switches mode by itself and retries. Network folders are added by dragging them in.</p>
-      <p><a href="app-red.html">Copying to network folders</a></p>
+      <p>A NAS that stops responding is not a failed file: the target waits without spending retries and carries on when it returns. If the share does not accept unbuffered writes, it switches mode by itself and retries.</p>
+      <p><a href="motor-dispositivos.html#en-network-folders">Devices and network folders</a></p>
     </div>
   </div>
   <div data-sim="network"></div>
+</section>
+
+<section>
+  <div lang="es">
+    <h2>Y no solo copia</h2>
+    <p>Son siete motores, cada uno con su trabajo. Usa los que te hagan falta.</p>
+    <div class="facts engines">
+      <div><h3><a href="motor-copiar.html">Copiar</a></h3><p>De unos orígenes a muchos destinos, leyendo una sola vez.</p></div>
+      <div><h3><a href="motor-explorar.html">Explorar</a></h3><p>Mirar, pegar, borrar, comparar y encontrar repetidos mientras copia.</p></div>
+      <div><h3><a href="motor-buscar.html">Buscar</a></h3><p>Por el nombre, al momento, también en discos desconectados.</p></div>
+      <div><h3><a href="motor-convertir.html">Convertir</a></h3><p>Vídeo y audio, con subtítulos, marca de agua y cola.</p></div>
+      <div><h3><a href="motor-observar.html">Observar</a></h3><p>Enterarse de lo que cambia en un disco, lo haga quien lo haga.</p></div>
+      <div><h3><a href="motor-dispositivos.html">Dispositivos</a></h3><p>Qué hay conectado, con celulares y carpetas de red.</p></div>
+      <div><h3><a href="motor-servidor.html">Servidor</a></h3><p>La API que los junta, para cualquier lenguaje.</p></div>
+    </div>
+  </div>
+  <div lang="en">
+    <h2>And it does more than copy</h2>
+    <p>There are seven engines, each with its own job. Use the ones you need.</p>
+    <div class="facts engines">
+      <div><h3><a href="motor-copiar.html">Copy</a></h3><p>From some sources to many targets, reading only once.</p></div>
+      <div><h3><a href="motor-explorar.html">Explore</a></h3><p>Browse, paste, delete, compare and find duplicates while it copies.</p></div>
+      <div><h3><a href="motor-buscar.html">Search</a></h3><p>By name, instantly, also on disconnected disks.</p></div>
+      <div><h3><a href="motor-convertir.html">Convert</a></h3><p>Video and audio, with subtitles, watermark and a queue.</p></div>
+      <div><h3><a href="motor-observar.html">Observe</a></h3><p>Know what changes on a disk, whoever does it.</p></div>
+      <div><h3><a href="motor-dispositivos.html">Devices</a></h3><p>What is connected, with phones and network folders.</p></div>
+      <div><h3><a href="motor-servidor.html">Server</a></h3><p>The API that brings them together, for any language.</p></div>
+    </div>
+  </div>
 </section>
 
 <section class="l-dev">
@@ -122,8 +151,8 @@
 <pre><code>POST http://127.0.0.1:5199/v1/copy/copies
 
 { "paths": ["D:\\Series\\The Show"], "targets": [1, 2, 3] }</code></pre>
-  <p lang="es"><a href="api.html">Tu copiador, con la API</a></p>
-  <p lang="en"><a href="api.html">Your copier, with the API</a></p>
+  <p lang="es"><a href="api.html">La primera copia</a> · <a href="rutas.html">Todas las rutas</a></p>
+  <p lang="en"><a href="api.html">The first copy</a> · <a href="rutas.html">Every route</a></p>
 </section>
 
 <footer class="l-foot">

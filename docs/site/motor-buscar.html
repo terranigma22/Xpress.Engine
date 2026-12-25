@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buscar · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="motor-buscar">
+<main><article>
+<span hidden data-title-es="Buscar · Xpress Engine" data-title-en="Search · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Buscar</h1>
+<p class="lead">Guarda en memoria los nombres de discos enteros y encuentra al momento, también en un disco que está en un cajón.</p>
+
+<h2>Por qué existe</h2>
+<p>Quien tiene veinte discos no se acuerda de en cuál está cada cosa. Buscar recorriendo los discos tarda minutos y exige tenerlos conectados. Este los lee una vez y después contesta de memoria.</p>
+
+<h2>Usarlo</h2>
+<p>No hay nada indexado hasta que lo pides. Añade un disco o una carpeta; ya se puede buscar mientras se lee:</p>
+<pre><code class="bash">curl -X POST http://127.0.0.1:5199/v1/index/places \
+  -H "Content-Type: application/json" -d '{"path":"/Volumes/Series"}'</code></pre>
+<pre><code class="bash">curl "http://127.0.0.1:5199/v1/index/search?text=norte%20*.mkv&amp;limit=20"</code></pre>
+<ul>
+  <li>Las palabras van en cualquier orden, sin importar tildes ni mayúsculas.</li>
+  <li>Una palabra con <code>*</code> o <code>?</code> es el nombre entero: <code>*.mp4</code> es lo que acaba así.</li>
+  <li>Se filtra por tipo (<code>kind</code>), tamaño (<code>minLength</code>, <code>maxLength</code>) y sitio (<code>place</code>), y se ordena con <code>order</code>.</li>
+  <li>El mismo fichero en varios discos sale una vez, con todas sus copias y cuáles están conectadas.</li>
+</ul>
+
+<h2>Por qué así</h2>
+<table>
+  <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+  <tbody>
+    <tr><td>Todo en memoria</td><td>Más de un millón de nombres ocupan 132 MB y se buscan en menos de 50 ms (medido en un Mac M4 Pro)</td></tr>
+    <tr><td>Solo nombres, no contenido</td><td>Es lo que se busca en discos de vídeo y música, y leer por dentro tardaría horas</td></tr>
+    <tr><td>Los cambios los cuenta <a href="motor-observar.html">Observar</a></td><td>Se mira solo la carpeta que cambió, no el disco otra vez</td></tr>
+    <tr><td>Un disco se reconoce por su nombre, formato y tamaño</td><td>Así vuelve a ser el mismo aunque cambie de letra</td></tr>
+    <tr><td>Si se está copiando en un disco, lee despacio</td><td>La copia va primero</td></tr>
+    <tr><td>No escribe nada en el disco</td><td>Indexar un disco no debe cambiarlo</td></tr>
+  </tbody>
+</table>
+
+<h2>Lo que no hace</h2>
+<ul>
+  <li>No indexa lo oculto, lo del sistema ni los enlaces a carpetas.</li>
+  <li>En una carpeta de red el sistema no avisa de los cambios: se lee entera cada hora.</li>
+  <li>En Linux, el sistema limita cuántas carpetas se pueden escuchar. En un disco enorme, <code>POST /places/{id}/refresh</code> lo pone al día.</li>
+</ul>
+</div>
+
+<div lang="en">
+<h1>Search</h1>
+<p class="lead">Keeps the names of whole disks in memory and finds instantly, even on a disk that is in a drawer.</p>
+
+<h2>Why it exists</h2>
+<p>Someone with twenty disks does not remember what is on which. Searching by walking the disks takes minutes and needs them connected. This one reads them once and then answers from memory.</p>
+
+<h2>Using it</h2>
+<p>Nothing is indexed until you ask. Add a disk or a folder; you can already search while it is being read:</p>
+<pre><code class="bash">curl -X POST http://127.0.0.1:5199/v1/index/places \
+  -H "Content-Type: application/json" -d '{"path":"/Volumes/Series"}'</code></pre>
+<pre><code class="bash">curl "http://127.0.0.1:5199/v1/index/search?text=north%20*.mkv&amp;limit=20"</code></pre>
+<ul>
+  <li>Words go in any order, ignoring accents and case.</li>
+  <li>A word with <code>*</code> or <code>?</code> is the whole name: <code>*.mp4</code> is what ends that way.</li>
+  <li>Filter by kind (<code>kind</code>), size (<code>minLength</code>, <code>maxLength</code>) and place (<code>place</code>), and sort with <code>order</code>.</li>
+  <li>The same file on several disks comes out once, with all its copies and which ones are connected.</li>
+</ul>
+
+<h2>Why this way</h2>
+<table>
+  <thead><tr><th>Decision</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>Everything in memory</td><td>Over a million names take 132 MB and are searched in under 50 ms (measured on an M4 Pro Mac)</td></tr>
+    <tr><td>Names only, not contents</td><td>It is what people look for on video and music disks, and reading inside would take hours</td></tr>
+    <tr><td><a href="motor-observar.html">Observe</a> reports the changes</td><td>Only the folder that changed is read, not the disk again</td></tr>
+    <tr><td>A disk is recognised by its name, format and size</td><td>So it is the same one again even if its letter changes</td></tr>
+    <tr><td>If a disk is being copied to, it reads slowly</td><td>The copy goes first</td></tr>
+    <tr><td>It writes nothing to the disk</td><td>Indexing a disk should not change it</td></tr>
+  </tbody>
+</table>
+
+<h2>What it does not do</h2>
+<ul>
+  <li>It does not index hidden or system files, nor links to folders.</li>
+  <li>On a network folder the system does not report changes: it is read whole every hour.</li>
+  <li>On Linux the system limits how many folders can be listened to. On a huge disk, <code>POST /places/{id}/refresh</code> brings it up to date.</li>
+</ul>
+</div>
+</article></main>
+</body>
+</html>

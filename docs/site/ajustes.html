@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ajustes y valores de serie · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="ajustes">
+<main><article>
+<span hidden data-title-es="Ajustes y valores de serie · Xpress Engine" data-title-en="Settings and defaults · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Ajustes y valores de serie</h1>
+<p class="lead">No hace falta tocar nada para empezar. Esto es lo que hay de serie y cuándo conviene cambiarlo.</p>
+
+<h2>Cambiarlos</h2>
+<p>Se manda solo lo que cambia. Un <code>null</code> vuelve al valor de serie:</p>
+<pre><code class="bash">curl -X PATCH http://127.0.0.1:5199/v1/copy/settings \
+  -H "Content-Type: application/json" -d '{"memory":{"preset":"balanced"}}'</code></pre>
+<p>La respuesta trae todos los ajustes y <code>restartRequired</code>: si hace falta reiniciar para que valga.</p>
+
+<h2>Los grupos</h2>
+<table>
+  <thead><tr><th>Grupo</th><th>Qué se ajusta</th></tr></thead>
+  <tbody>
+    <tr><td><code>general</code></td><td>Idioma, cómo se quita lo que se mueve, cuánto vale una sesión, límite de las pausas, que el equipo no se duerma</td></tr>
+    <tr><td><code>files</code></td><td>Vacíos, repetidos, qué hacer si el nombre ya existe, tamaño del trozo, los pequeños</td></tr>
+    <tr><td><code>structure</code></td><td>Qué carpetas se crean, por tipo de dispositivo</td></tr>
+    <tr><td><code>unbuffered</code></td><td>Escribir sin la caché del sistema, por tipo</td></tr>
+    <tr><td><code>devices</code></td><td>Montar los discos solos en Linux, cómo se pausa un celular</td></tr>
+    <tr><td><code>memory</code></td><td>Cuánta RAM usa la copia</td></tr>
+    <tr><td><code>explorer</code></td><td>Cuánto se lee por adelantado, mirar de memoria, carpetas que se saltan</td></tr>
+  </tbody>
+</table>
+
+<h2>Copiar</h2>
+<table>
+  <thead><tr><th>Qué</th><th>De serie</th><th>Cuándo cambiarlo</th></tr></thead>
+  <tbody>
+    <tr><td>Trozo de lectura</td><td>7 MB</td><td>Casi nunca</td></tr>
+    <tr><td>Disco que no contesta</td><td>30 s</td><td>Fijo</td></tr>
+    <tr><td>Omitir lo que ya está igual</td><td>sí</td><td>Si quieres volver a escribirlo todo</td></tr>
+    <tr><td>Ficheros vacíos</td><td>se omiten</td><td>Si tu programa los necesita</td></tr>
+    <tr><td>Pequeños</td><td>cada disco copia los suyos, hasta 1 MB</td><td><code>shared</code> los asegura en el disco uno a uno: más lento</td></tr>
+    <tr><td>Reintentos</td><td>2, tras 1 s y 3 s</td><td>Fijo</td></tr>
+    <tr><td>Caché del sistema</td><td>sin ella en discos internos y de red; con ella en externos y memorias</td><td>Sin ella, la barra dice lo que está escrito de verdad</td></tr>
+    <tr><td>Idioma</td><td>español</td><td><code>general.language</code>: <code>es</code> o <code>en</code></td></tr>
+    <tr><td>Marca de un dispositivo que vuelve</td><td>24 h</td><td>Si tus discos tardan días en volver</td></tr>
+  </tbody>
+</table>
+
+<h2>Memoria</h2>
+<p><code>GET /v1/copy/settings/memory-presets</code> da los niveles calculados para el equipo y cuál se recomienda. De serie va el más bajo, <code>basic</code>. Hay dos formas de usarla:</p>
+<ul>
+  <li><strong><code>bounded</code></strong>: lo que no cabe en memoria va al paso del más lento. La más predecible.</li>
+  <li><strong><code>throughput</code></strong>: los rápidos se adelantan. Usa más RAM.</li>
+</ul>
+<p>Siempre se deja 1 GB libre para el sistema.</p>
+
+<h2>Convertir</h2>
+<p>Tiene los suyos, en <code>PUT /v1/convert/settings</code>: cuántos a la vez, de 1 a 8 (2 de serie), y pararlo todo.</p>
+</div>
+
+<div lang="en">
+<h1>Settings and defaults</h1>
+<p class="lead">You need not touch anything to start. This is what you get by default and when it is worth changing.</p>
+
+<h2>Changing them</h2>
+<p>Send only what changes. A <code>null</code> goes back to the default:</p>
+<pre><code class="bash">curl -X PATCH http://127.0.0.1:5199/v1/copy/settings \
+  -H "Content-Type: application/json" -d '{"memory":{"preset":"balanced"}}'</code></pre>
+<p>The answer brings all the settings and <code>restartRequired</code>: whether a restart is needed for it to apply.</p>
+
+<h2>The groups</h2>
+<table>
+  <thead><tr><th>Group</th><th>What it sets</th></tr></thead>
+  <tbody>
+    <tr><td><code>general</code></td><td>Language, how moved files are removed, how long a session is valid, limit for pauses, keeping the computer awake</td></tr>
+    <tr><td><code>files</code></td><td>Empty files, repeats, what to do if the name exists, chunk size, small files</td></tr>
+    <tr><td><code>structure</code></td><td>Which folders are created, per device kind</td></tr>
+    <tr><td><code>unbuffered</code></td><td>Writing without the system cache, per kind</td></tr>
+    <tr><td><code>devices</code></td><td>Mounting disks by itself on Linux, how a phone is paused</td></tr>
+    <tr><td><code>memory</code></td><td>How much RAM the copy uses</td></tr>
+    <tr><td><code>explorer</code></td><td>How much is read ahead, browsing from memory, folders to skip</td></tr>
+  </tbody>
+</table>
+
+<h2>Copying</h2>
+<table>
+  <thead><tr><th>What</th><th>Default</th><th>When to change it</th></tr></thead>
+  <tbody>
+    <tr><td>Read chunk</td><td>7 MB</td><td>Hardly ever</td></tr>
+    <tr><td>Disk that does not answer</td><td>30 s</td><td>Fixed</td></tr>
+    <tr><td>Skipping what is already the same</td><td>yes</td><td>If you want to write everything again</td></tr>
+    <tr><td>Empty files</td><td>skipped</td><td>If your program needs them</td></tr>
+    <tr><td>Small files</td><td>each disk copies its own, up to 1 MB</td><td><code>shared</code> makes sure of each one on the disk: slower</td></tr>
+    <tr><td>Retries</td><td>2, after 1 s and 3 s</td><td>Fixed</td></tr>
+    <tr><td>System cache</td><td>without it on internal and network disks; with it on external disks and memory sticks</td><td>Without it, the bar says what is really written</td></tr>
+    <tr><td>Language</td><td>Spanish</td><td><code>general.language</code>: <code>es</code> or <code>en</code></td></tr>
+    <tr><td>Marker of a returning device</td><td>24 h</td><td>If your disks take days to come back</td></tr>
+  </tbody>
+</table>
+
+<h2>Memory</h2>
+<p><code>GET /v1/copy/settings/memory-presets</code> gives the levels worked out for the computer and which one is recommended. The default is the lowest, <code>basic</code>. There are two ways of using it:</p>
+<ul>
+  <li><strong><code>bounded</code></strong>: what does not fit in memory goes at the pace of the slowest. The most predictable.</li>
+  <li><strong><code>throughput</code></strong>: fast ones run ahead. It uses more RAM.</li>
+</ul>
+<p>1 GB is always left free for the system.</p>
+
+<h2>Converting</h2>
+<p>It has its own, in <code>PUT /v1/convert/settings</code>: how many at once, from 1 to 8 (2 by default), and stopping everything.</p>
+</div>
+</article></main>
+</body>
+</html>

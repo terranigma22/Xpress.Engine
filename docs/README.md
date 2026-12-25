@@ -8,7 +8,7 @@
 | [`arquitectura.md`](arquitectura.md) | Cómo están hechos los motores y los **valores por defecto**. **Empieza aquí** para cambiar algo |
 | [`api.md`](api.md) | Las reglas y las rutas de la API; el contrato es [`openapi.json`](../src/Xpress.Engine.Server/openapi.json) |
 | [`pipe.md`](pipe.md) | Pedir una copia desde la shell |
-| [`site/`](site/index.html) | La guía de la app, en español e inglés |
+| [`site/`](site/index.html) | La web: cada motor, por qué es así y la API, en español e inglés |
 | [`pendientes.md`](pendientes.md) | Lo que falta y ya está decidido cómo hacer |
 
 ## Planes sin hacer

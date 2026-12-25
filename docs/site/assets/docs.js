@@ -5,9 +5,24 @@
 
   const PAGES = [
     { group: { es: 'Empezar', en: 'Start' }, items: [
-      ['docs', 'Inicio de la documentación', 'Documentation home'],
+      ['docs', 'Qué es Xpress Engine', 'What Xpress Engine is'],
+      ['api', 'La primera copia', 'The first copy'],
+      ['por-que', 'Por qué está hecho así', 'Why it is built this way'],
     ] },
-    { group: { es: 'La app Xpress Engine Demo', en: 'The Xpress Engine Demo app' }, items: [
+    { group: { es: 'Los motores', en: 'The engines' }, items: [
+      ['motor-copiar', 'Copiar', 'Copy'],
+      ['motor-explorar', 'Explorar', 'Explore'],
+      ['motor-buscar', 'Buscar', 'Search'],
+      ['motor-convertir', 'Convertir', 'Convert'],
+      ['motor-observar', 'Observar', 'Observe'],
+      ['motor-dispositivos', 'Dispositivos', 'Devices'],
+      ['motor-servidor', 'Servidor', 'Server'],
+    ] },
+    { group: { es: 'Consulta', en: 'Reference' }, items: [
+      ['ajustes', 'Ajustes y valores de serie', 'Settings and defaults'],
+      ['rutas', 'Todas las rutas', 'Every route'],
+    ] },
+    { group: { es: 'La app de ejemplo', en: 'The sample app' }, items: [
       ['app', 'Primeros pasos', 'Getting started'],
       ['app-destinos', 'Destinos', 'Targets'],
       ['app-tirar', 'Tirar: modos y estructura', 'Dropping: modes and structure'],
@@ -18,9 +33,6 @@
       ['app-hoy', 'Hoy, Registro y Dispositivos', 'Today, Log and Devices'],
       ['app-ajustes', 'Configuración', 'Settings'],
       ['faq', 'Preguntas frecuentes', 'FAQ'],
-    ] },
-    { group: { es: 'El motor (desarrolladores)', en: 'The engine (developers)' }, items: [
-      ['api', 'Tu copiador, con la API', 'Your copier, with the API'],
     ] },
   ];
 
@@ -115,18 +127,17 @@
       main.querySelector('article')?.append(pager);
     }
 
-    // Anclas para los títulos.
-    main.querySelectorAll('h2, h3').forEach(h => {
-      if (!h.id) h.id = (h.closest('[lang]')?.getAttribute('lang') || 'x') + '-' +
-        h.textContent.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    });
-
     function buildToc() {
+      // Anclas para los títulos.
+      main.querySelectorAll('h2, h3').forEach(h => {
+        if (!h.id) h.id = (h.closest('[lang]')?.getAttribute('lang') || 'x') + '-' +
+          h.textContent.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      });
       const l = root.dataset.lang;
       const heads = [...main.querySelectorAll('article h2')].filter(h => (h.closest('[lang]')?.getAttribute('lang') || l) === l);
       toc.innerHTML = heads.length < 2 ? '' :
         `<p>${l === 'es' ? 'En esta página' : 'On this page'}</p><ul>` +
-        heads.map(h => `<li><a href="#${h.id}">${h.textContent}</a></li>`).join('') + '</ul>';
+        heads.map(h => `<li><a href="#${h.id}">${(h.querySelector(`[lang="${l}"]`) || h).textContent}</a></li>`).join('') + '</ul>';
       spy(heads);
     }
 
@@ -164,22 +175,11 @@
       syncButtons();
     });
 
-    // Resaltado mínimo de C# y copiar.
-    const KW = /\b(using|var|new|await|async|foreach|in|switch|case|break|return|public|sealed|class|record|static|void|string|int|long|bool|true|false|null|if|else|private|readonly|interface|get|set|init|this|catch|try)\b/g;
-    main.querySelectorAll('pre > code').forEach(code => {
-      if (code.classList.contains('plain')) return;
-      const src = code.textContent;
-      const parts = [];
-      // Comentarios y cadenas primero, para no colorear dentro.
-      const re = /(\/\/[^\n]*)|(@?"(?:[^"\\\n]|\\.)*")|([^/"@]+|[/"@])/g;
-      let m;
-      while ((m = re.exec(src))) {
-        const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        if (m[1]) parts.push(`<span class="c">${esc(m[1])}</span>`);
-        else if (m[2]) parts.push(`<span class="s">${esc(m[2])}</span>`);
-        else parts.push(esc(m[3]).replace(KW, '<span class="k">$1</span>').replace(/\b([A-Z][A-Za-z0-9]+)(?=[.(<\s])/g, '<span class="t">$1</span>'));
-      }
-      code.innerHTML = parts.join('');
+    // Resaltado mínimo (comentarios y cadenas) y copiar.
+    main.querySelectorAll('pre > code:not(.text)').forEach(code => {
+      const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      code.innerHTML = code.textContent.split(/("(?:[^"\\\n]|\\.)*"|(?<!:)\/\/[^\n]*)/).map((part, i) =>
+        i % 2 ? `<span class="${part[0] === '"' ? 's' : 'c'}">${esc(part)}</span>` : esc(part)).join('');
     });
     main.querySelectorAll('pre').forEach(pre => {
       const b = document.createElement('button');
@@ -196,6 +196,7 @@
       pre.append(b);
     });
 
+    document.addEventListener('xpress-docs-changed', buildToc);   // una página que se pinta después (las rutas)
     setLang(root.dataset.lang, false);
     buildToc();
     syncButtons();

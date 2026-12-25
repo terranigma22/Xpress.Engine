@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observar · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="motor-observar">
+<main><article>
+<span hidden data-title-es="Observar · Xpress Engine" data-title-en="Observe · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Observar</h1>
+<p class="lead">Avisa de lo que cambia en una carpeta o en un disco entero, lo haga quien lo haga.</p>
+
+<h2>Por qué existe</h2>
+<p>El usuario borra algo desde el Finder, o copia desde otro programa, y tu interfaz se queda enseñando lo que ya no es. La salida fácil, leerlo todo cada pocos segundos, gasta el disco que se está usando para copiar. Este motor escucha al sistema: mientras nada cambia, no cuesta nada.</p>
+<p>Está aparte porque lo necesitan dos: <a href="motor-explorar.html">Explorar</a>, para las carpetas abiertas, y <a href="motor-buscar.html">Buscar</a>, para tener el índice al día.</p>
+
+<h2>Qué cuenta</h2>
+<p>Que algo apareció, cambió, se fue o cambió de nombre, y dónde. Cuando pasan muchas cosas seguidas las junta y las entrega por tandas, en orden.</p>
+
+<h2>Por qué así</h2>
+<table>
+  <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+  <tbody>
+    <tr><td>Dice qué pasó, no quién lo hizo</td><td>El sistema no lo dice, y adivinarlo daría errores</td></tr>
+    <tr><td>No lee ni recorre nada</td><td>Observar un disco no puede frenarlo</td></tr>
+    <tr><td>Lo repetido sale una vez</td><td>Un fichero que crece avisa cientos de veces; a la interfaz le basta con saberlo</td></tr>
+    <tr><td>Si se pierde la cuenta, lo dice</td><td>Con demasiados cambios de golpe el sistema descarta avisos. Es mejor saber que hay que volver a leer que creer algo falso</td></tr>
+  </tbody>
+</table>
+
+<h2>Cómo se usa</h2>
+<p>No tiene rutas propias: su trabajo se ve en los demás.</p>
+<ul>
+  <li>Carpetas abiertas: <code>PUT /v1/copy/explorer/watched</code>, y los cambios llegan por el <a href="motor-servidor.html#es-el-canal-en-vivo">canal en vivo</a>.</li>
+  <li>El índice se pone al día solo.</li>
+  <li>Lo que otros borran o copian en un destino queda en el historial del día. Se apaga en los <a href="ajustes.html">ajustes</a>, en <code>explorer</code>.</li>
+</ul>
+
+<h2>Lo que no hace</h2>
+<ul>
+  <li>No sabe lo que pasó antes de empezar a escuchar.</li>
+  <li>En muchas carpetas de red el sistema no avisa, y entonces lo dice.</li>
+</ul>
+</div>
+
+<div lang="en">
+<h1>Observe</h1>
+<p class="lead">Tells what changes in a folder or on a whole disk, whoever does it.</p>
+
+<h2>Why it exists</h2>
+<p>The user deletes something in Finder, or copies from another program, and your interface keeps showing what is no longer there. The easy way out, reading everything every few seconds, wears out the disk being used to copy. This engine listens to the system: while nothing changes, it costs nothing.</p>
+<p>It is separate because two others need it: <a href="motor-explorar.html">Explore</a>, for open folders, and <a href="motor-buscar.html">Search</a>, to keep the index up to date.</p>
+
+<h2>What it tells</h2>
+<p>That something appeared, changed, went away or was renamed, and where. When many things happen in a row it gathers them and delivers them in batches, in order.</p>
+
+<h2>Why this way</h2>
+<table>
+  <thead><tr><th>Decision</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>It says what happened, not who did it</td><td>The system does not tell, and guessing would cause mistakes</td></tr>
+    <tr><td>It reads and walks nothing</td><td>Observing a disk must not slow it down</td></tr>
+    <tr><td>Repeated news comes out once</td><td>A growing file reports hundreds of times; the interface only needs to know</td></tr>
+    <tr><td>If it loses count, it says so</td><td>With too many changes at once the system drops notices. Better to know you must read again than to believe something false</td></tr>
+  </tbody>
+</table>
+
+<h2>How it is used</h2>
+<p>It has no routes of its own: its work shows in the others.</p>
+<ul>
+  <li>Open folders: <code>PUT /v1/copy/explorer/watched</code>, and changes arrive through the <a href="motor-servidor.html#en-the-live-channel">live channel</a>.</li>
+  <li>The index updates itself.</li>
+  <li>What others delete or copy on a target goes into the day's history. It is turned off in the <a href="ajustes.html">settings</a>, under <code>explorer</code>.</li>
+</ul>
+
+<h2>What it does not do</h2>
+<ul>
+  <li>It does not know what happened before it started listening.</li>
+  <li>On many network folders the system reports nothing, and then it says so.</li>
+</ul>
+</div>
+</article></main>
+</body>
+</html>

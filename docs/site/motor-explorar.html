@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es" data-lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explorar · Xpress Engine</title>
+<link rel="stylesheet" href="assets/docs.css">
+<script src="assets/docs.js"></script>
+</head>
+<body data-page="motor-explorar">
+<main><article>
+<span hidden data-title-es="Explorar · Xpress Engine" data-title-en="Explore · Xpress Engine"></span>
+
+<div lang="es">
+<h1>Explorar</h1>
+<p class="lead">Todo lo que hace un explorador de archivos, sin su ventana: tú pones la lista y él pone lo demás.</p>
+
+<h2>Por qué existe</h2>
+<p>Quien copia mucho necesita mirar el destino mientras se copia: qué ha llegado, qué sobra, qué falta. Los exploradores del sistema no saben nada de la copia, y pelean con ella por el disco. Este sí lo sabe: en cada carpeta enseña lo que hay <strong>y lo que está a punto de llegar</strong>.</p>
+
+<h2>Qué sabe hacer</h2>
+<table>
+  <thead><tr><th>Para</th><th>Ruta</th></tr></thead>
+  <tbody>
+    <tr><td>Ver una carpeta, con orden y filtro</td><td><code>GET /explorer/list?path=…</code></td></tr>
+    <tr><td>Buscar dentro, o ver todo junto</td><td><code>GET /explorer/search</code> · <code>/explorer/flatten</code></td></tr>
+    <tr><td>Crear, renombrar, borrar, pegar</td><td><code>POST /explorer/folders</code> · <code>/rename</code> · <code>/delete</code> · <code>/paste</code></td></tr>
+    <tr><td>Comparar dos carpetas e igualarlas</td><td><code>POST /tools/compare</code> · <code>/tools/compare/{id}/sync</code></td></tr>
+    <tr><td>Encontrar ficheros repetidos</td><td><code>POST /tools/duplicates</code></td></tr>
+    <tr><td>Calcular y comprobar sumas</td><td><code>POST /tools/checksums</code> · <code>/tools/checksums/check</code></td></tr>
+    <tr><td>Cambiar muchos nombres de una vez</td><td><code>POST /tools/rename</code></td></tr>
+  </tbody>
+</table>
+<p>Todas van bajo <code>/v1/copy</code>.</p>
+
+<h2>Por qué así</h2>
+<table>
+  <thead><tr><th>Decisión</th><th>Por qué</th></tr></thead>
+  <tbody>
+    <tr><td>Lo largo es una <strong>operación</strong></td><td>Borrar 10.000 ficheros no puede dejar la petición colgada: contesta con un número, y se sigue y se cancela con él</td></tr>
+    <tr><td>Para borrar en un destino, su escritura espera un momento</td><td>Dos cosas pesadas a la vez en un disco van más lentas que seguidas. Luego sigue en el mismo byte</td></tr>
+    <tr><td>Hay un modo de memoria (<code>fromMemory</code>)</td><td>Un celular hace una sola cosa a la vez: mirarlo mientras se copia lo frenaría. Así se mira sin tocarlo</td></tr>
+    <tr><td>Pegar copia con el motor de copia</td><td>Las mismas garantías: <code>.xpart</code>, reintentos y lista de trabajo</td></tr>
+    <tr><td>Se ve antes lo que se va a hacer</td><td>Comparar, igualar, renombrar y pegar tienen su vista previa</td></tr>
+  </tbody>
+</table>
+
+<h2>Seguir una operación</h2>
+<pre><code class="bash">curl -X POST http://127.0.0.1:5199/v1/copy/tools/duplicates \
+  -H "Content-Type: application/json" -d '{"folders":["/Volumes/Series"]}'</code></pre>
+<pre><code class="json">{ "ok": true, "data": { "operation": 4 } }</code></pre>
+<p><code>GET /operations/4</code> dice cómo va y, al acabar, qué no se pudo y por qué. Lo encontrado está en <code>GET /tools/duplicates/4</code>. <code>DELETE /operations/4</code> la para.</p>
+
+<h2>Carpetas abiertas al día</h2>
+<p>Di qué carpetas tiene abiertas tu interfaz con <code>PUT /explorer/watched</code>. Cuando una cambie, por ti o por otro programa, su ruta llega en <code>changedFolders</code> por el <a href="motor-servidor.html#es-el-canal-en-vivo">canal en vivo</a>.</p>
+</div>
+
+<div lang="en">
+<h1>Explore</h1>
+<p class="lead">Everything a file explorer does, without its window: you draw the list and it does the rest.</p>
+
+<h2>Why it exists</h2>
+<p>People who copy a lot need to look at the target while it is being copied to: what has arrived, what is extra, what is missing. System explorers know nothing about the copy, and fight it for the disk. This one does know: in each folder it shows what is there <strong>and what is about to arrive</strong>.</p>
+
+<h2>What it can do</h2>
+<table>
+  <thead><tr><th>For</th><th>Route</th></tr></thead>
+  <tbody>
+    <tr><td>Seeing a folder, sorted and filtered</td><td><code>GET /explorer/list?path=…</code></td></tr>
+    <tr><td>Searching inside, or seeing everything together</td><td><code>GET /explorer/search</code> · <code>/explorer/flatten</code></td></tr>
+    <tr><td>Creating, renaming, deleting, pasting</td><td><code>POST /explorer/folders</code> · <code>/rename</code> · <code>/delete</code> · <code>/paste</code></td></tr>
+    <tr><td>Comparing two folders and making them equal</td><td><code>POST /tools/compare</code> · <code>/tools/compare/{id}/sync</code></td></tr>
+    <tr><td>Finding duplicate files</td><td><code>POST /tools/duplicates</code></td></tr>
+    <tr><td>Working out and checking checksums</td><td><code>POST /tools/checksums</code> · <code>/tools/checksums/check</code></td></tr>
+    <tr><td>Changing many names at once</td><td><code>POST /tools/rename</code></td></tr>
+  </tbody>
+</table>
+<p>They are all under <code>/v1/copy</code>.</p>
+
+<h2>Why this way</h2>
+<table>
+  <thead><tr><th>Decision</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>Anything long is an <strong>operation</strong></td><td>Deleting 10,000 files cannot leave the request hanging: it answers with a number, used to follow it and cancel it</td></tr>
+    <tr><td>To delete on a target, its writing waits a moment</td><td>Two heavy things at once on a disk are slower than one after the other. Then it carries on at the same byte</td></tr>
+    <tr><td>There is a from-memory mode (<code>fromMemory</code>)</td><td>A phone does one thing at a time: browsing it while copying would slow it down. This way you look without touching it</td></tr>
+    <tr><td>Pasting copies with the copy engine</td><td>The same guarantees: <code>.xpart</code>, retries and work list</td></tr>
+    <tr><td>You see first what is going to happen</td><td>Comparing, syncing, renaming and pasting have their preview</td></tr>
+  </tbody>
+</table>
+
+<h2>Following an operation</h2>
+<pre><code class="bash">curl -X POST http://127.0.0.1:5199/v1/copy/tools/duplicates \
+  -H "Content-Type: application/json" -d '{"folders":["/Volumes/Series"]}'</code></pre>
+<pre><code class="json">{ "ok": true, "data": { "operation": 4 } }</code></pre>
+<p><code>GET /operations/4</code> says how it is going and, at the end, what could not be done and why. What it found is in <code>GET /tools/duplicates/4</code>. <code>DELETE /operations/4</code> stops it.</p>
+
+<h2>Keeping open folders up to date</h2>
+<p>Say which folders your interface has open with <code>PUT /explorer/watched</code>. When one changes, because of you or of another program, its path arrives in <code>changedFolders</code> through the <a href="motor-servidor.html#en-the-live-channel">live channel</a>.</p>
+</div>
+</article></main>
+</body>
+</html>
