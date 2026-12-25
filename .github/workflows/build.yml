@@ -1,6 +1,5 @@
-# En cada subida a main: los tests del engine en Windows y la app (Xpress Engine Demo) para Windows,
-# macOS (Apple Silicon e Intel) y Linux. Los instaladores se descargan desde la ejecución, en «Artifacts».
-# En cada PR a main: los tests y la comprobación de la app, para que nada llegue roto a main.
+# En cada subida y cada PR a main: los tests del engine en Windows y que la app de ejemplo (Xpress Engine Demo) compile.
+# Sus instaladores no se hacen aquí: quien la quiera, la compila.
 name: Build
 
 on:
@@ -10,7 +9,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Una subida nueva cancela la ejecución anterior que siga en marcha: solo interesa el último instalador.
+# Una subida nueva cancela la ejecución anterior que siga en marcha: solo interesa la última.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -83,7 +82,7 @@ jobs:
           XPRESS_REAL_DISCONNECT: "1"
         run: dotnet test tests/Xpress.Engine.Copy.Tests --filter "FullyQualifiedName~RealDisconnect" --blame-crash --blame-hang --blame-hang-timeout 5m
 
-  # La app compila (TypeScript y Vite) antes de gastar 45 min en los instaladores. Falla en un minuto.
+  # La app de ejemplo sigue al día con la API: TypeScript y Vite.
   app-check:
     name: App · comprobar tipos
     runs-on: ubuntu-latest
@@ -100,116 +99,3 @@ jobs:
           cache-dependency-path: samples/Xpress.Engine.Desktop/app/package-lock.json
       - run: npm ci
       - run: npm run build
-
-  installer:
-    name: App · ${{ matrix.name }}
-    # Los instaladores solo en main (o a mano): en un PR basta con los tests y la comprobación.
-    if: github.event_name != 'pull_request'
-    needs: app-check
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false   # que un sistema falle no deja sin instalador a los demás
-      matrix:
-        include:
-          - name: Windows
-            os: windows-latest
-            rid: win-x64
-            triple: x86_64-pc-windows-msvc
-            exe: .exe
-            bundles: |
-              Xpress-Engine-Demo-Windows-exe|nsis/*.exe
-              Xpress-Engine-Demo-Windows-msi|msi/*.msi
-          - name: macOS Apple Silicon
-            os: macos-latest
-            rid: osx-arm64
-            triple: aarch64-apple-darwin
-            bundles: Xpress-Engine-Demo-macOS-AppleSilicon-dmg|dmg/*.dmg
-          # Intel se compila en el mismo Mac (Apple Silicon) para x86_64: .NET y Rust lo hacen sin un Mac Intel.
-          - name: macOS Intel
-            os: macos-latest
-            rid: osx-x64
-            triple: x86_64-apple-darwin
-            bundles: Xpress-Engine-Demo-macOS-Intel-dmg|dmg/*.dmg
-          # 22.04: el AppImage y el .deb funcionan también en distribuciones algo más viejas.
-          - name: Linux
-            os: ubuntu-22.04
-            rid: linux-x64
-            triple: x86_64-unknown-linux-gnu
-            bundles: |
-              Xpress-Engine-Demo-Linux-deb|deb/*.deb
-              Xpress-Engine-Demo-Linux-rpm|rpm/*.rpm
-              Xpress-Engine-Demo-Linux-AppImage|appimage/*.AppImage
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '11.0.x'
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 'lts/*'
-          cache: npm
-          cache-dependency-path: samples/Xpress.Engine.Desktop/app/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.triple }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: samples/Xpress.Engine.Desktop/app/src-tauri
-          key: ${{ matrix.triple }}
-
-      - name: Paquetes del sistema para Tauri (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf rpm
-
-      # Framework-dependent de momento (pruebas): la máquina que lo ejecute necesita
-      # .NET 11 + ASP.NET Core Runtime 11. Para el instalador de cliente, poner --self-contained true.
-      - name: Publicar el servidor del engine
-        run: |
-          dotnet publish src/Xpress.Engine.Server -c Release -r ${{ matrix.rid }} --self-contained false -p:PublishSingleFile=true -o out/server
-          mkdir -p samples/Xpress.Engine.Desktop/app/src-tauri/binaries
-          cp "out/server/Xpress.Engine.Server${{ matrix.exe }}" "samples/Xpress.Engine.Desktop/app/src-tauri/binaries/xpress-engine-server-${{ matrix.triple }}${{ matrix.exe }}"
-
-      - name: Compilar la app y el instalador
-        working-directory: samples/Xpress.Engine.Desktop/app
-        run: |
-          npm ci
-          npx tauri build --target ${{ matrix.triple }} --config '{"bundle":{"externalBin":["binaries/xpress-engine-server"]}}'
-
-      # Cada instalador en su propia descarga («Nombre|ruta» en bundles): quien baja el .msi no se lleva el .exe.
-      - name: Rutas de lo generado
-        id: out
-        run: |
-          i=0
-          while IFS= read -r line; do
-            [ -z "$line" ] && continue
-            i=$((i+1))
-            echo "name$i=${line%%|*}" >> "$GITHUB_OUTPUT"
-            echo "path$i=samples/Xpress.Engine.Desktop/app/src-tauri/target/${{ matrix.triple }}/release/bundle/${line#*|}" >> "$GITHUB_OUTPUT"
-          done <<< "${{ matrix.bundles }}"
-
-      - name: Subir ${{ steps.out.outputs.name1 }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.out.outputs.name1 }}
-          path: ${{ steps.out.outputs.path1 }}
-          if-no-files-found: error
-      - name: Subir ${{ steps.out.outputs.name2 }}
-        if: steps.out.outputs.name2 != ''
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.out.outputs.name2 }}
-          path: ${{ steps.out.outputs.path2 }}
-          if-no-files-found: error
-      - name: Subir ${{ steps.out.outputs.name3 }}
-        if: steps.out.outputs.name3 != ''
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.out.outputs.name3 }}
-          path: ${{ steps.out.outputs.path3 }}
-          if-no-files-found: error

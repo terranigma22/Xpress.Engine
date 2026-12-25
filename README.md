@@ -133,7 +133,7 @@ Los valores por defecto están pensados para equipos modestos: la tabla está en
 
 ### Requisitos de la app
 
-Cada subida a `main` genera sus instaladores en la acción **Build** de GitHub, en **Artifacts**.
+Es un ejemplo: se compila en el propio equipo, como cuenta [su README](samples/Xpress.Engine.Desktop/app/README.md).
 
 | | Qué hace falta |
 |---|---|

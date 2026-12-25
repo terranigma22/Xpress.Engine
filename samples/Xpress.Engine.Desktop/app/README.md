@@ -32,9 +32,3 @@ Sin firmar ni notarizar: en otro Mac se abre la primera vez con clic derecho →
 
 Deja el instalador `.exe` en `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. Lleva .NET dentro: el
 PC no necesita nada. Sin firmar: la primera vez Windows avisa (Más información → Ejecutar de todas formas).
-
-## Instaladores en GitHub
-
-En cada subida a `main`, el flujo `Build` (`.github/workflows/build.yml`) genera la app para Windows
-(`.exe` y `.msi`), macOS Apple Silicon e Intel (`.dmg`) y Linux (`.deb`, `.rpm` y `.AppImage`). Se
-descargan desde la ejecución, en «Artifacts».
