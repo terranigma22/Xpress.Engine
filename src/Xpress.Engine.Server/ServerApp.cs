@@ -21,7 +21,7 @@ internal static class ServerApp
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.Services
             .AddCopyModule(options.ForCopy)
-            .AddIndexModule(options.IndexFolder)
+            .AddIndexModule(options.IndexFolder, options.HasTables)
             .AddConvertModule(options.ConvertFolder, options.ToolsFolder)
             .AddWebAccess()
             .AddJsonFormat()

@@ -56,5 +56,7 @@
   <data name="PlaceNotFolder" xml:space="preserve"><value>Ahí no hay ninguna carpeta que se pueda leer.</value></data>
   <data name="PlaceNotFound" xml:space="preserve"><value>Ese sitio ya no está en el índice.</value></data>
   <data name="PlaceOverlaps" xml:space="preserve"><value>Ya está en el índice, dentro de {0} o alrededor de él.</value></data>
+  <data name="TableNotExpected" xml:space="preserve"><value>De ese disco no se espera la tabla.</value></data>
+  <data name="TableBroken" xml:space="preserve"><value>La tabla del disco llegó incompleta.</value></data>
   <data name="SearchEmpty" xml:space="preserve"><value>Falta qué buscar.</value></data>
 </root>

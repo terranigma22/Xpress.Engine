@@ -5215,6 +5215,148 @@
         }
       }
     },
+    "/v1/index/places/{id}/changes": {
+      "post": {
+        "tags": [
+          "Index/Places"
+        ],
+        "summary": "Delivers the folders of an indexed NTFS disk that changed since its stamp.",
+        "operationId": "deliverIndexChanges",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliverChangesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/index/places/{id}/table": {
+      "put": {
+        "tags": [
+          "Index/Places"
+        ],
+        "summary": "Delivers the whole NTFS name table of an indexed disk, so it is not walked.",
+        "operationId": "deliverIndexTable",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stamp",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/Stream"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/index/places/{id}/refresh": {
       "post": {
         "tags": [
@@ -6489,6 +6631,24 @@
           "toTrash": {
             "type": "boolean",
             "default": false
+          }
+        }
+      },
+      "DeliverChangesRequest": {
+        "required": [
+          "folders",
+          "stamp"
+        ],
+        "type": "object",
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stamp": {
+            "type": "string"
           }
         }
       },
@@ -8487,8 +8647,25 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "needs": {
+            "$ref": "#/components/schemas/PlaceNeed"
+          },
+          "stamp": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
+      },
+      "PlaceNeed": {
+        "enum": [
+          "nothing",
+          "table",
+          "changes"
+        ],
+        "default": "nothing"
       },
       "PlaceState": {
         "enum": [
@@ -11503,6 +11680,10 @@
             "format": "int32"
           }
         }
+      },
+      "Stream": {
+        "type": "string",
+        "format": "binary"
       },
       "StructureMode": {
         "enum": [

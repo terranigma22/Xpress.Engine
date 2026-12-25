@@ -8,7 +8,13 @@ namespace Xpress.Engine.Server.Modules.Index;
 internal static class IndexModule
 {
     /// <param name="folder">Dónde guarda lo suyo.</param>
-    public static IServiceCollection AddIndexModule(this IServiceCollection services, string folder) => services
-        .AddSingleton(s => new DiskIndex(new IndexOptions { Folder = folder, WaitQuiet = s.GetRequiredService<IDiskTraffic>().WaitQuietAsync }))   // el servidor lo cierra al parar
+    /// <param name="hasTables">Alguien entrega las tablas de los discos NTFS.</param>
+    public static IServiceCollection AddIndexModule(this IServiceCollection services, string folder, bool hasTables) => services
+        .AddSingleton(s => new DiskIndex(new IndexOptions   // el servidor lo cierra al parar
+        {
+            Folder = folder,
+            WaitQuiet = s.GetRequiredService<IDiskTraffic>().WaitQuietAsync,
+            HasTable = path => hasTables && NtfsDisk.Is(path),
+        }))
         .AddSingleton<IndexErrors>();
 }

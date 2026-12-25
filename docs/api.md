@@ -143,7 +143,21 @@ nada indexado hasta que se añade.
 | `POST /places` | Añade un disco (su raíz) o una carpeta. Contesta enseguida; se puede buscar mientras se lee |
 | `DELETE /places/{id}` | Lo olvida, sin tocar el disco |
 | `POST /places/{id}/refresh` | Lo lee entero otra vez. Casi nunca hace falta: se entera solo de los cambios |
+| `PUT /places/{id}/table?stamp=…` · `POST /places/{id}/changes` | Para un programa con permisos de administrador: entrega los nombres de un disco NTFS, que así no se recorre ([abajo](#discos-ntfs)) |
 | `GET /search?text=…` | Unas palabras en cualquier orden, sin tildes ni mayúsculas; al menos una en el nombre, las demás pueden estar en sus carpetas. Una palabra con `*` (cualquier cosa) o `?` (una letra) es el nombre entero: `*.mp4` es lo que acaba así. Con `kind`, `minLength`, `maxLength`, `place`, `order` (`best`, `name`, `length`, `modified`), `descending` y `limit`; con `inPath=true` sale también lo que solo lleva las palabras en sus carpetas. El mismo fichero en varios discos sale una vez, con sus `copies` |
+
+### Discos NTFS
+
+NTFS guarda todos los nombres de un disco en una tabla, y lo que cambia, en un diario. Windows solo deja leerlos a un administrador, y el servidor no lo
+es: con `--ntfs-tables` espera a que otro programa se los traiga. Si en 30 segundos no empieza nadie, lee el disco por carpetas.
+
+- Cada sitio dice en `needs` qué espera: `table`, `changes` o `nothing`; y en `stamp`, hasta dónde está al día. El `stamp` es de quien entrega: el
+  servidor lo guarda y lo devuelve tal cual.
+- `changes` lleva `{ "folders": ["Series\\Norte"], "stamp": "…" }`: las carpetas donde cambió algo desde el último `stamp`, desde la raíz. Se puede mandar
+  también con el sitio al día, para que la próxima vez falte poco. Si el diario ya no llega tan atrás, se entrega la tabla.
+- `table` va en binario, en little-endian: `XNT1`; de cada nombre, su registro (u32), el de su carpeta (u32; la raíz es el 5), sus atributos de Windows
+  (u32), su tamaño (i64), su fecha en tics de UTC (i64), los bytes del nombre (u16) y el nombre en UTF-8; y al final `FFFFFFFF` y cuántos iban (u32). En
+  cualquier orden: el servidor los coloca y decide cuáles entran.
 
 ## Convertir (`/v1/convert`)
 

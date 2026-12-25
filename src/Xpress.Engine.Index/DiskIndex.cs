@@ -33,6 +33,15 @@ internal sealed class DiskIndex : IAsyncDisposable
         return place is not null;
     }
 
+    /// <summary>
+    /// La tabla de nombres de un disco (<see cref="TableReader"/>), leída por quien tiene permiso para hacerlo. Vuelve cuando ha llegado entera.
+    /// </summary>
+    /// <param name="stamp">Hasta dónde está al día: se le devolverá para pedirle lo que cambie después.</param>
+    public Task<DeliveryOutcome> DeliverTableAsync(Guid id, Stream table, string stamp, CancellationToken cancel) => _places.DeliverTableAsync(id, table, stamp, cancel);
+
+    /// <summary>Las carpetas de un disco que cambiaron desde lo último que se entregó.</summary>
+    public DeliveryOutcome DeliverChanges(Guid id, IReadOnlyCollection<string> folders, string stamp) => _places.DeliverChanges(id, folders, stamp);
+
     public Found Search(IndexQuery query) => PlacesSearch.Run(_places.All, query);
 
     public ValueTask DisposeAsync() => _places.DisposeAsync();

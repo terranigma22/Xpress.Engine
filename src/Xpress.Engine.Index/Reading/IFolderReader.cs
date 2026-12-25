@@ -32,19 +32,13 @@ internal sealed class FolderReader : IFolderReader
     private static bool Add(ref FileSystemEntry entry, NameBatch found)
     {
         var attributes = entry.Attributes;
-        if (OperatingSystem.IsWindows() && (attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0)
+        if (OperatingSystem.IsWindows() ? Skipped.IsMarked(attributes, entry.IsDirectory) : entry.IsDirectory && Skipped.IsLink(attributes))
         {
             return false;
         }
 
         Span<byte> buffer = stackalloc byte[_longestName];
         if (!Encoding.UTF8.TryGetBytes(entry.FileName, buffer, out var length) || Skipped.IsName(buffer[..length]))
-        {
-            return false;
-        }
-        // Un enlace a una carpeta no es una carpeta: entrar en él repetiría lo de otro sitio, o no acabaría nunca.
-        var isLink = (attributes & FileAttributes.ReparsePoint) != 0;
-        if (entry.IsDirectory && isLink)
         {
             return false;
         }

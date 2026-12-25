@@ -12,7 +12,8 @@ namespace Xpress.Engine.Server;
 /// <param name="ToolsFolder">Dónde están FFmpeg y ffprobe; null, junto al programa o los del sistema.</param>
 /// <param name="ParentId">La app que lo arrancó: si muere de golpe, el servidor se cierra.</param>
 /// <param name="Key">La clave que hay que traer para que conteste; null, no hace falta.</param>
-internal sealed record ServerOptions(int Port, string DataFolder, DeviceSource Devices, string? Pipe = null, int? ParentId = null, string? ToolsFolder = null, string? Key = null)
+/// <param name="HasTables">Alguien con permisos de administrador entrega las tablas de los discos NTFS del índice.</param>
+internal sealed record ServerOptions(int Port, string DataFolder, DeviceSource Devices, string? Pipe = null, int? ParentId = null, string? ToolsFolder = null, string? Key = null, bool HasTables = false)
 {
     /// <summary>La carpeta de datos de siempre.</summary>
     private static string DefaultFolder =>
@@ -27,7 +28,7 @@ internal sealed record ServerOptions(int Port, string DataFolder, DeviceSource D
 
     public string ConvertFolder => Path.Combine(DataFolder, "convert");
 
-    /// <summary><c>[--port 5199] [--data carpeta] [--parent pid] [--pipe [nombre]] [--ffmpeg carpeta]</c></summary>
+    /// <summary><c>[--port 5199] [--data carpeta] [--parent pid] [--pipe [nombre]] [--ffmpeg carpeta] [--ntfs-tables]</c></summary>
     public static ServerOptions Parse(string[] args)
     {
         return new ServerOptions(
@@ -37,7 +38,8 @@ internal sealed record ServerOptions(int Port, string DataFolder, DeviceSource D
             args.Contains("--pipe") ? After("--pipe") ?? DefaultPipe : null,
             Number("--parent"),
             After("--ffmpeg"),
-            AccessKey.FromEnvironment());
+            AccessKey.FromEnvironment(),
+            args.Contains("--ntfs-tables"));
 
         int? Number(string name) => int.TryParse(After(name), out var number) ? number : null;
 

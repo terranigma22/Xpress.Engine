@@ -46,6 +46,20 @@ public sealed class IndexTests
         Assert.Equal(0, (int)(await server.GetAsync("index/search?text=cancion")).Body!["total"]!);
     }
 
+    /// <summary>Los discos de prueba no tienen tabla: aquí solo se comprueba que las rutas contestan, y con qué. Lo demás, en TableTests.</summary>
+    [Fact]
+    public async Task What_nobody_waits_for_is_not_taken()
+    {
+        await using var server = await TestServer.StartAsync();
+        using var disk = new TempDir("disk");
+        var place = await ReadyAsync(server, disk.Path);
+        Assert.Equal(("nothing", null), ((string)place["needs"]!, place["stamp"]));
+
+        var (status, body) = await server.PostAsync($"index/places/{place["id"]}/changes", new { folders = new[] { "Series" }, stamp = "a" });
+        Assert.Equal((409, "TableNotExpected"), (status, (string)body!["code"]!));
+        Assert.Equal(404, (await server.PostAsync($"index/places/{Guid.NewGuid()}/changes", new { folders = Array.Empty<string>(), stamp = "a" })).Status);
+    }
+
     [Fact]
     public async Task It_remembers_its_places_after_a_restart()
     {

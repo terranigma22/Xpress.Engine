@@ -56,5 +56,7 @@
   <data name="PlaceNotFolder" xml:space="preserve"><value>There is no folder that can be read there.</value></data>
   <data name="PlaceNotFound" xml:space="preserve"><value>That place is no longer in the index.</value></data>
   <data name="PlaceOverlaps" xml:space="preserve"><value>It is already indexed, inside {0} or around it.</value></data>
+  <data name="TableNotExpected" xml:space="preserve"><value>That disk is not waiting for its table.</value></data>
+  <data name="TableBroken" xml:space="preserve"><value>The table of the disk arrived incomplete.</value></data>
   <data name="SearchEmpty" xml:space="preserve"><value>Nothing to search for.</value></data>
 </root>

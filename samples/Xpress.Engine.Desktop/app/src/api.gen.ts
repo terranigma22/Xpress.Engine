@@ -263,6 +263,11 @@ export interface DeletePathsRequest {
   toTrash?: boolean;
 }
 
+export interface DeliverChangesRequest {
+  folders: string[];
+  stamp: string;
+}
+
 export type DeviceBus = 'unknown' | 'usb' | 'sata' | 'nvme' | 'sas' | 'raid' | 'scsi' | 'ata' | 'sdCard' | 'thunderbolt' | 'fireWire' | 'appleFabric' | 'spaces' | 'virtual' | 'network';
 
 export type DeviceKind = 'boot' | 'internal' | 'external' | 'memory' | 'phone' | 'network';
@@ -731,7 +736,11 @@ export interface PlaceInfo {
   folders: number;
   bytes: number;
   readAt: string | null;
+  needs?: PlaceNeed;
+  stamp?: string | null;
 }
+
+export type PlaceNeed = 'nothing' | 'table' | 'changes';
 
 export type PlaceState = 'reading' | 'ready' | 'updating' | 'away';
 
@@ -1374,6 +1383,8 @@ export interface StartRemovalResponse {
   operation: number | null;
   targets: number;
 }
+
+export type Stream = string;
 
 export type StructureMode = 'noStructure' | 'preserve' | 'keepFolder' | 'topFolder' | 'onlyFiles' | 'customFolder' | null;
 

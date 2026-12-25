@@ -77,6 +77,46 @@ internal sealed class PlaceShelf : IAsyncDisposable
         return true;
     }
 
+    public async Task<DeliveryOutcome> DeliverTableAsync(Guid id, Stream table, string stamp, CancellationToken cancel)
+    {
+        if (Begin(id, out var place) is var outcome && outcome != DeliveryOutcome.Taken)
+        {
+            return outcome;
+        }
+
+        Delivery? delivery = null;
+        try
+        {
+            delivery = new Delivery(await TableReader.ReadAsync(table, place!.Saved.Path, cancel).ConfigureAwait(false), [], stamp);
+        }
+        catch (InvalidDataException) { return DeliveryOutcome.Broken; }
+        finally
+        {
+            place!.Deliveries.End(delivery);
+        }
+
+        return outcome;
+    }
+
+    public DeliveryOutcome DeliverChanges(Guid id, IReadOnlyCollection<string> folders, string stamp)
+    {
+        var outcome = Begin(id, out var place);
+        if (outcome == DeliveryOutcome.Taken)
+        {
+            place!.Deliveries.End(new Delivery(null, folders, stamp));
+        }
+
+        return outcome;
+    }
+
+    private DeliveryOutcome Begin(Guid id, out Place? place)
+    {
+        place = Find(id);
+        return place is null ? DeliveryOutcome.NotFound
+            : place.IsConnected && _options.HasTable(place.Saved.Path) && place.Deliveries.Begin() ? DeliveryOutcome.Taken
+            : DeliveryOutcome.NotExpected;
+    }
+
     /// <summary>Una carpeta de otro disco, aunque esté montado dentro, no se repite: desde uno no se entra en otro.</summary>
     private static bool Overlaps(SavedPlace place, VolumeFinder.Spot spot) =>
         place.Mark == spot.Mark && (Folders.IsInside(place.Path, spot.Path) || Folders.IsInside(spot.Path, place.Path));

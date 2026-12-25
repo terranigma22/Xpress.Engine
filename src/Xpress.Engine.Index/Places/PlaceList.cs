@@ -13,6 +13,26 @@ internal sealed class PlaceList(string folder)
 
     public string NamesOf(Guid id) => Path.Combine(folder, $"{id:N}.names");
 
+    /// <summary>Hasta dónde está al día un sitio (<see cref="PlaceInfo.Stamp"/>); null si no se sabe.</summary>
+    public string? StampOf(Guid id)
+    {
+        try
+        {
+            return File.Exists(StampFile(id)) ? File.ReadAllText(StampFile(id)) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Se escribe después de los nombres: un apagón entre medias repite cambios, pero no se salta ninguno.</summary>
+    public void WriteStamp(Guid id, string stamp)
+    {
+        var temp = StampFile(id) + ".tmp";
+        File.WriteAllText(temp, stamp);
+        File.Move(temp, StampFile(id), overwrite: true);
+    }
+
+    private string StampFile(Guid id) => Path.Combine(folder, $"{id:N}.stamp");
+
     /// <summary>Un fichero roto no impide arrancar.</summary>
     public IReadOnlyList<SavedPlace> Read()
     {
@@ -37,6 +57,7 @@ internal sealed class PlaceList(string folder)
         try
         {
             File.Delete(NamesOf(id));
+            File.Delete(StampFile(id));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // se queda un fichero que nadie usa
     }

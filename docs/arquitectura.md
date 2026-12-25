@@ -127,7 +127,10 @@ Fijos y pensados para equipos modestos. Están en `Contract/Options.cs`, `Target
 | `SharedRam` | la del equipo − `KeepFreeRam` | Techo total |
 | `LimitRam` | no | Usar siempre el tope por destino |
 | **El índice** | | |
-| `Readers` | 4 | Carpetas que se leen a la vez en un disco |
+| `Rest` | 2 | Un disco se lee una carpeta cada vez, descansando estas veces lo trabajado |
+| `Readers` | 4 | Carpetas que se leen a la vez cuando alguien pide leerlo otra vez |
+| `HasTable` | ninguno | De qué discos entregan la tabla desde fuera; en el servidor, los NTFS si arranca con `--ntfs-tables` |
+| `TablePatience` | 30 s | Cuánto se espera a que la entreguen antes de leer por carpetas |
 | `UpdateEvery` · `SaveEvery` | 2 s · 1 min | Cuánto se juntan los cambios antes de mirarlos y antes de guardarlos |
 | `RereadEvery` | 1 h | Donde el sistema no avisa de los cambios (red), cada cuánto se lee entero |
 | **Convertir** | | |
@@ -160,8 +163,11 @@ Fijos y pensados para equipos modestos. Están en `Contract/Options.cs`, `Target
 - **No molesta a la copia:** en cada disco se lee un solo sitio a la vez y, si se está copiando en él, va carpeta a carpeta con esperas
   (`IDiskTraffic`, que contesta el módulo de copiar).
 - **No entra** lo oculto, lo del sistema ni los enlaces a carpetas; desde un disco no se pasa a otro montado dentro.
-- **Leer** 1,1 millones de nombres cuesta 6,8 s en ese Mac. Por hacer: leer de golpe la tabla de NTFS y su diario en Windows (pide permisos de
-  administrador), y en Linux, avisar cuando un disco tiene más carpetas de las que el sistema deja escuchar.
+- **Un disco NTFS no se recorre** (`Reading/TableReader`, `Places/Deliveries`): la primera vez se recibe su tabla de nombres y después solo las carpetas
+  que apunta su diario de cambios. Leerlos pide permisos de administrador y el servidor no los tiene, así que se los entrega otro programa: el sitio
+  dice qué necesita (`needs`) y hasta dónde está al día (`stamp`). Si nadie se lo trae, o el disco no es NTFS, se lee por carpetas.
+- **Leer por carpetas** va despacio a propósito, para no poner el disco al 100 %. A toda velocidad, 1,1 millones de nombres cuestan 6,8 s en ese Mac.
+  Por hacer: en Linux, avisar cuando un disco tiene más carpetas de las que el sistema deja escuchar.
 
 ## Convertir
 

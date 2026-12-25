@@ -84,10 +84,17 @@ internal sealed class NameStore
         CountIn(id, 1);
     }
 
-    public void Change(int id, long bytes, long modified)
+    /// <returns>Si no estaba igual.</returns>
+    public bool Change(int id, long bytes, long modified)
     {
+        if (Lengths[id] == bytes && Times[id] == modified)
+        {
+            return false;
+        }
+
         Bytes += bytes - Lengths[id];
         (Lengths[id], Times[id]) = (bytes, modified);
+        return true;
     }
 
     /// <summary>Quita unas entradas y todo lo que cuelga de ellas.</summary>

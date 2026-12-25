@@ -8,8 +8,10 @@ internal sealed class FolderUpdater(IFolderReader reader, TreeReader trees, Inde
 {
     /// <param name="root">El sitio.</param>
     /// <param name="folders">Las que cambiaron, desde el sitio. De una que no se conoce se mira la más cercana que sí.</param>
-    public async Task UpdateAsync(NameStore store, string root, IReadOnlyCollection<string> folders, CancellationToken cancel)
+    /// <returns>Si algo no estaba igual.</returns>
+    public async Task<bool> UpdateAsync(NameStore store, string root, IReadOnlyCollection<string> folders, CancellationToken cancel)
     {
+        var isChanged = false;
         Dictionary<int, List<int>> children;
         lock (store.Sync)
         {
@@ -35,11 +37,15 @@ internal sealed class FolderUpdater(IFolderReader reader, TreeReader trees, Inde
                 reader.Read(path, now);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }   // ya no está: lo dirá la que la lleva dentro
-            foreach (var (id, name) in Apply(store, folder, before, now))
+            var (isOther, added) = Apply(store, folder, before, now);
+            isChanged |= isOther;
+            foreach (var (id, name) in added)
             {
                 await ReadNewAsync(store, Path.Combine(path, name), id, cancel).ConfigureAwait(false);
             }
         }
+
+        return isChanged;
     }
 
     private async Task ReadNewAsync(NameStore store, string folder, int id, CancellationToken cancel)
@@ -51,27 +57,28 @@ internal sealed class FolderUpdater(IFolderReader reader, TreeReader trees, Inde
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // ya se fue, o no deja: se queda sin nada
     }
 
-    /// <summary>Cambia lo que hay en una carpeta y devuelve las nuevas, que hay que leer.</summary>
-    private static List<(int Id, string Name)> Apply(NameStore store, int folder, List<int> before, NameBatch now)
+    /// <summary>Cambia lo que hay en una carpeta; devuelve si algo no estaba igual, y las carpetas nuevas, que hay que leer.</summary>
+    private static (bool IsChanged, List<(int Id, string Name)> Added) Apply(NameStore store, int folder, List<int> before, NameBatch now)
     {
         lock (store.Sync)
         {
             var known = before.ToDictionary(id => (Convert.ToHexString(store.Name(id)), store.KindOf(id) == EntryKind.Folder));
-            var added = new NameBatch();
+            var (added, isChanged) = (new NameBatch(), false);
             foreach (var item in now.Items)
             {
                 if (known.Remove((Convert.ToHexString(now.Name(item)), item.Kind == EntryKind.Folder), out var id))
                 {
-                    store.Change(id, item.Bytes, item.Modified);
+                    isChanged |= store.Change(id, item.Bytes, item.Modified);
                 }
                 else
                 {
                     added.Add(now.Name(item), item.Kind == EntryKind.Folder, item.Bytes, item.Modified);
                 }
             }
+            isChanged |= known.Count > 0 || added.Items.Count > 0;
             store.Remove(known.Values);
             var first = store.Add(folder, added);
-            return [.. added.Items.Index().Where(i => i.Item.Kind == EntryKind.Folder).Select(i => (first + i.Index, added.Text(i.Item)))];
+            return (isChanged, [.. added.Items.Index().Where(i => i.Item.Kind == EntryKind.Folder).Select(i => (first + i.Index, added.Text(i.Item)))]);
         }
     }
 
