@@ -1,0 +1,34 @@
+# La web del motor (docs/site), en GitHub Pages: se publica sola cuando cambia en main.
+name: Web
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/site/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Solo interesa la última, pero nunca se corta una publicación a medias.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publicar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.page.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs/site
+      - id: page
+        uses: actions/deploy-pages@v4

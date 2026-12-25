@@ -161,7 +161,7 @@ Las pruebas copian de verdad en carpetas temporales y comprueban el resultado by
 - [`docs/README.md`](docs/README.md): índice y glosario español ↔ código.
 - [`docs/arquitectura.md`](docs/arquitectura.md): cómo está hecho y por dónde empezar.
 - [`docs/api.md`](docs/api.md): la API.
-- [`docs/site`](docs/site/index.html): la guía de la app, en español e inglés.
+- [La web](https://terranigma22.github.io/Xpress.Engine/): qué hace, la API y la guía de la app de ejemplo, en español e inglés. Sale de `docs/site`.
 - [`CLAUDE.md`](CLAUDE.md): las reglas que nunca se rompen.
 
 ## Licencia
