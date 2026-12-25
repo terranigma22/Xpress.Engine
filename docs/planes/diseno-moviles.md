@@ -7,7 +7,7 @@ M3, el explorador del teléfono, hecho en código (2026-12-13); falta probarlo c
 Lo que sigue es el diseño original. Los drivers (MTP) eran fase posterior
 en CLAUDE.md: nada de esto se implementa sin aprobarlo.
 
-Relacionado: `docs/diseno-agente-remoto.md` (copiar a otros PC por la red). Ese diseño y este
+Relacionado: `docs/planes/diseno-agente-remoto.md` (copiar a otros PC por la red). Ese diseño y este
 comparten la misma pieza nueva del engine, `ITargetDriver`.
 
 ## Objetivo

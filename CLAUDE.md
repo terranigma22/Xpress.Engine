@@ -140,7 +140,7 @@ Cualquier cambio en el motor pasa la batería completa antes de darse por bueno:
 
 - La política de deuda del destino lento.
 - La reanudación de un fichero por puntos de control y la verificación por hash.
-- Leer de un celular, y MTP en macOS o Linux (`docs/diseno-moviles.md`).
+- Leer de un celular, y MTP en macOS o Linux (`docs/planes/diseno-moviles.md`).
 - Los planes sin hacer de `docs/README.md`.
 
 ## Verificar antes de dar algo por terminado

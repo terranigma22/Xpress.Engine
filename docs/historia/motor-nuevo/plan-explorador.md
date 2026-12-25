@@ -44,7 +44,7 @@ La app de hoy trabaja con rutas dentro de un destino: las une y las comprueba el
 **Lo que el motor añade y los demás no tienen:** pegar en varios discos a la vez leyendo una sola, seguir tras un apagón o un desenchufe,
 borrar mientras se copia sin cortar un fichero, y saber qué falta sin salir del panel.
 
-**Para más adelante, si se pide:** entrar en un zip, partir y unir, FTP o nube, etiquetas, y deshacer (`docs/plan-deshacer.md`).
+**Para más adelante, si se pide:** entrar en un zip, partir y unir, FTP o nube, etiquetas, y deshacer (`docs/planes/plan-deshacer.md`).
 
 ## Cómo se reparte
 

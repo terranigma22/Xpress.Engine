@@ -20,7 +20,7 @@ Copy content to many devices at the same time, as fast as the hardware allows, w
 
 ## Positioning
 
-Built on the Xpress Engine: one temporary reader per source volume that reads each file once and fans it out to every disk target; isolated readers for slow devices so they never slow the rest; safe writes (`.xpart` + rename); a disconnected device keeps its session and resumes when it comes back, recognised by a session marker written on the device. The device list reflects what is on the device: deleting a file updates its file and byte counts, and copying the same path again counts once. Session history (the day log) keeps every copy and delete for statistics and payments.
+Built on the Xpress Engine: one temporary reader per source volume that reads each file once and fans it out to every disk target; isolated readers for slow devices so they never slow the rest; safe writes (`.xpart` + rename); a disconnected device keeps its session and resumes when it comes back, recognised by a session marker written on the device. The device list reflects what is on the device: deleting a file updates its file and byte counts, and copying the same path again counts once. Session history (the day log) keeps every copy and delete for statistics.
 
 ## Operating Context
 
@@ -33,11 +33,11 @@ Built on the Xpress Engine: one temporary reader per source volume that reads ea
 
 - Engine capabilities: shared and isolated reading, live queueing, pause, cancel per file and per device, priority, retries with delay, safe writes, disconnection/reconnection with session marker and optional device identity, session counters, average speed and ETA.
 - First proof of concept: device list + drop targets + event log; panels, explorer and themes come later but the layout must not block them.
-- Undecided: payments/statistics UI, in-app file explorer, keyboard shortcut map, Windows-specific device identity.
+- Undecided: statistics UI, in-app file explorer, keyboard shortcut map, Windows-specific device identity.
 
 ## Brand Commitments
 
-Name: Xpress Engine Demo (part of Xpress Suite). The existing Xpress Copier and Converter look can serve as loose reference only; the user explicitly wants something new and efficient, not the same look.
+Name: Xpress Engine Demo, the sample app of the engine. The existing Xpress Copier and Converter look can serve as loose reference only; the user explicitly wants something new and efficient, not the same look.
 
 ## Evidence on Hand
 

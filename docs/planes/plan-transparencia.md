@@ -1,5 +1,7 @@
 # Preparar la app de Tauri para la transparencia
 
+> Solo diseño, y de la app de ejemplo de antes del 23-12-2026: repasarlo antes de hacerlo.
+
 ## Context
 Se hicieron (y se deshicieron el 15-12-2026, ver «Punto de partida») la ventana transparente de macOS (`hudWindow`, siempre activa) y el ajuste
 Configuración › General › Transparencia (Ninguna/Poca/Media/Mucha, `applyGlass` en `src/theme.ts`).

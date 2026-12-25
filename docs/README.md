@@ -13,14 +13,15 @@
 
 ## Planes sin hacer
 
-No se implementan sin pedirlo. Se escribieron para el motor anterior: hay que repasarlos antes.
+En [`planes/`](planes). No se implementan sin pedirlo. Se escribieron para el motor anterior: hay que repasarlos antes.
 
 | Documento | Estado |
 |---|---|
-| [`plan-aot.md`](plan-aot.md) · [`NATIVEAOT-VS-RUST.md`](NATIVEAOT-VS-RUST.md) | Opinión sobre NativeAOT y el estudio del que sale |
-| [`plan-deshacer.md`](plan-deshacer.md) | Solo diseño |
-| [`diseno-moviles.md`](diseno-moviles.md) | Celulares por MTP: hecho en Windows; quedan macOS y Linux |
-| [`diseno-agente-remoto.md`](diseno-agente-remoto.md) · [`diseno-control-remoto.md`](diseno-control-remoto.md) | Borradores |
+| [`plan-aot.md`](planes/plan-aot.md) · [`NATIVEAOT-VS-RUST.md`](planes/NATIVEAOT-VS-RUST.md) | Opinión sobre NativeAOT y el estudio del que sale |
+| [`plan-deshacer.md`](planes/plan-deshacer.md) | Solo diseño |
+| [`plan-transparencia.md`](planes/plan-transparencia.md) | La ventana transparente de la app de ejemplo: se probó y se quitó |
+| [`diseno-moviles.md`](planes/diseno-moviles.md) | Celulares por MTP: hecho en Windows; quedan macOS y Linux |
+| [`diseno-agente-remoto.md`](planes/diseno-agente-remoto.md) · [`diseno-control-remoto.md`](planes/diseno-control-remoto.md) | Borradores |
 
 ## Historia
 
