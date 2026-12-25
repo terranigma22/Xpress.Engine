@@ -201,6 +201,46 @@ public sealed class NoRoomScenarios
         Assertions.SameFile(Path.Combine(show, Name(2)), Path.Combine(dst.Path, Rel(2)));
     }
 
+    /// <summary>Otro programa vacía o llena una memoria con la que no se está haciendo nada: lo que se enseña lo dice.</summary>
+    [Fact]
+    public async Task The_free_space_of_an_idle_one_is_kept_up_to_date()
+    {
+        using var dst = new TempDir("dst");
+        var free = 10L;
+        await using var engine = Engines.Create(new EngineSetup { FreeSpace = _ => Volatile.Read(ref free), FreeSpaceInterval = TimeSpan.FromMilliseconds(50) });
+        var target = await engine.AddTargetAsync(dst.Path);
+        foreach (var now in new[] { 10L, 450_000L, 20L })
+        {
+            Volatile.Write(ref free, now);
+            await WaitUntilAsync(async () => (await engine.ShowAsync(target)).Free == now, $"libre: {now}");
+        }
+    }
+
+    /// <summary>Quien vigila el disco cuenta que otro programa borró o puso algo: se mide ya, sin esperar a la siguiente vuelta.</summary>
+    [Fact]
+    public async Task What_another_program_changes_is_measured_at_once()
+    {
+        using var src = new TempDir("src");
+        using var dst = new TempDir("dst");
+        await using var engine = Engines.Create(new EngineSetup { FreeSpace = new Disk(450_000).Free, FreeSpaceInterval = TimeSpan.FromMinutes(5) });
+        var target = await engine.AddTargetAsync(dst.Path);
+        await engine.Copy([MakeShow(src, 100_000)], [target]).Completion.WaitAsync(_timeout, Ct);
+        await WaitUntilAsync(async () => (await engine.ShowAsync(target)).Free is < 351_000, "copiado");
+        var handle = (CopyTarget)target.Handle;
+
+        File.Delete(Path.Combine(dst.Path, Rel(0)));   // lo que dejó la sesión
+        await handle.RefreshAsync();
+        await WaitUntilAsync(async () => (await engine.ShowAsync(target)).Free is > 440_000, "borrado");
+
+        File.WriteAllBytes(Path.Combine(dst.Path, "de otro.bin"), new byte[200_000]);   // y lo que no
+        handle.NoteOutside([], [new SyncFile("de otro.bin", 200_000)]);
+        await WaitUntilAsync(async () => (await engine.ShowAsync(target)).Free is < 251_000, "puesto por otro");
+
+        File.Delete(Path.Combine(dst.Path, "de otro.bin"));   // nunca fue suyo, y también deja sitio
+        await handle.RefreshAsync(["de otro.bin"]);
+        await WaitUntilAsync(async () => (await engine.ShowAsync(target)).Free is > 440_000, "borrado lo de otro");
+    }
+
     [Fact]
     public async Task With_auto_requeue_off_nothing_moves_by_itself()
     {

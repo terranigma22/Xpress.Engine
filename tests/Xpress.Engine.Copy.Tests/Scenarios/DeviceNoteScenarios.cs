@@ -89,6 +89,28 @@ public sealed class DeviceNoteScenarios
         }
     }
 
+    // Alguien la está leyendo y Windows no la deja cambiar: se vuelve a intentar.
+    [Fact]
+    public async Task One_that_refuses_it_for_a_moment_gets_it()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Se hace con permisos de Unix; en Windows lo prueba la de arriba");
+        using var src = new TempDir("src");
+        using var usb = new TempDir("usb");
+        await using var engine = CopyEngine.Create();
+        var target = await engine.AddTargetAsync(usb.Path);
+        await CopyAsync(engine, target, src.File("a.bin", 5_000));
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(usb.Path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            engine.Notes.Write(target, _note);
+            await Task.Delay(150, Ct);
+            Assert.Equal("", (await engine.Notes.ReadAsync(usb.Path))?.Text);
+            File.SetUnixFileMode(usb.Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        await NoteAsync(engine, usb.Path, n => n.Text == _note);
+    }
+
     // Uno que no deja cambiarla sigue copiando igual, y conserva la que tenía.
     [Fact]
     public async Task A_disk_that_refuses_it_keeps_copying()

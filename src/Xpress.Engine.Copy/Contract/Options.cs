@@ -355,7 +355,7 @@ internal sealed record EngineTimings
     /// <summary>Lo mínimo entre dos guardados de la sesión: lo que se puede perder con un apagón. Por defecto 1 s.</summary>
     public TimeSpan JournalDelay { get; init; } = TimeSpan.FromSeconds(1);
 
-    /// <summary>Con algo en «No caben» que entra solo, cada cuánto se mira el espacio libre. Por defecto 5 s.</summary>
+    /// <summary>Cada cuánto se mira el espacio libre de cada destino, también parado: otro programa puede llenarlo o vaciarlo. Por defecto 5 s.</summary>
     public TimeSpan FreeSpaceInterval { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>Tras una sonda de destino colgada, cuánto se espera antes de volver a sondearlo. Por defecto 10 s.</summary>

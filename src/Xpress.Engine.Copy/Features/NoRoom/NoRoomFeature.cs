@@ -1,6 +1,7 @@
 using Xpress.Engine.Copy.Core;
 using Xpress.Engine.Copy.Features.Changes;
 using Xpress.Engine.Copy.Features.Connection;
+using Xpress.Engine.Copy.Features.Inventory;
 using Xpress.Engine.Copy.Features.Jobs;
 using Xpress.Engine.Copy.Features.Planning;
 using Xpress.Engine.Copy.Features.Progress;
@@ -47,6 +48,8 @@ internal sealed class NoRoomFeature(TargetRegistry targets, EngineTimings timing
         routes.Fact<RoomWanted>(OnWanted);
         routes.Fact<CutDue>(OnCut);
         routes.Fact<ChangeEnded>((f, turn) => On(f.Target, t => Look(t, turn)));        // pudo dejar sitio
+        routes.Fact<DiskChecked>((f, turn) => On(f.Target, t => Look(t, turn)));        // borraron o movieron algo, también otro programa
+        routes.Fact<ChangedOutside>((f, turn) => On(f.Target, t => Look(t, turn)));
         routes.Command<FreeMeasured>(OnMeasured);
         routes.Fact<FilesTaken>(OnTaken);
         routes.Command<MeasureDue>(OnDue);
@@ -224,7 +227,7 @@ internal sealed class NoRoomFeature(TargetRegistry targets, EngineTimings timing
 
     private void Schedule(Turn turn)
     {
-        if (_scheduled || !targets.All.Values.Any(t => t.NeedsRoomWatch))
+        if (_scheduled || !targets.All.Values.Any(t => t.IsConnected))
         {
             return;
         }
@@ -236,7 +239,7 @@ internal sealed class NoRoomFeature(TargetRegistry targets, EngineTimings timing
     private void OnDue(MeasureDue due, Turn turn)
     {
         _scheduled = false;
-        foreach (var target in targets.All.Values.Where(t => t.NeedsRoomWatch))
+        foreach (var target in targets.All.Values)
         {
             Look(target, turn);
         }

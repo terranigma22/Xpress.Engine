@@ -77,6 +77,7 @@ internal sealed class InventoryFeature(TargetRegistry targets)
             if (Of(r.Target) is { } contents)
             {
                 Tell(r.Target, contents.Report([.. r.Gone.Select(g => (g.Relative, g.Version))], [.. r.Moved.Select(m => (m.What.Relative, m.What.Version, m.To))]), r.By, turn);
+                turn.Publish(new DiskChecked(r.Target));
             }
 
             return Totals(r.Target);

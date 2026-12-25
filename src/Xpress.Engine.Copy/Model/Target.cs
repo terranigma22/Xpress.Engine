@@ -45,9 +45,6 @@ internal sealed class Target(TargetId id, IDevice device, TargetConfig config, G
     /// <summary>Bytes que quedan para algo nuevo: los libres menos lo que ya va hacia él. Null: no se sabe.</summary>
     public long? RoomLeft => Room.Free - Contents.Counts.BytesPending;
 
-    /// <summary>Hay que ir mirando su espacio: copia, o algo espera sitio para entrar solo.</summary>
-    public bool NeedsRoomWatch => IsConnected && (!Work.IsEmpty || (Config.AutoRequeueNoRoom && Room.HasEntries));
-
     /// <summary>Si se le puede dar un fichero nuevo: la pausa, la conexión, la marca y que nadie lo esté tocando.</summary>
     public PauseRules Gate { get; set; } = new(false, false, false);
 

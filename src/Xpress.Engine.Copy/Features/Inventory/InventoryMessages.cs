@@ -30,6 +30,9 @@ internal sealed record GetPresent(TargetId Target, IReadOnlyList<string>? Items)
 /// </summary>
 internal sealed record ReportDisk(TargetId Target, IReadOnlyList<Present> Gone, IReadOnlyList<(Present What, string To)> Moved, ChangedBy By) : IRequest<InventoryTotals>;
 
+/// <summary>Se ha mirado un destino porque algo cambió en él. Lo suyo sigue o no; lo que no era suyo también pudo irse.</summary>
+internal sealed record DiskChecked(TargetId Target) : IFact;
+
 /// <summary>Quien usa el motor dice que esas rutas de un destino (o lo de dentro) ya no están. Contesta cuántas había.</summary>
 internal sealed record ForgetDelivered(TargetId Target, IReadOnlyList<string> Items) : IRequest<int>;
 

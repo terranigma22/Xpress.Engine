@@ -9,6 +9,12 @@ namespace Xpress.Engine.Copy.Features.Connection;
 /// </summary>
 internal sealed class ConnectionWorker(ProbeKit kit, IDevices devices, TimeSpan patience)
 {
+    /// <summary>
+    /// Windows no deja cambiar un fichero mientras alguien lo lee, aunque sea un instante: el antivirus, o quien mira la nota.
+    /// </summary>
+    private const int _markerTries = 5;
+    private static readonly TimeSpan _markerWait = TimeSpan.FromMilliseconds(100);
+
     public void Register(Routes routes)
     {
         routes.Effect<WatchTargets>(watch => kit.Work.Track(WatchAsync(watch.Looks)));
@@ -80,18 +86,30 @@ internal sealed class ConnectionWorker(ProbeKit kit, IDevices devices, TimeSpan 
 
     private async Task WriteMarkerAsync(WriteMarker write)
     {
-        var (answered, written) = await kit.TryAsync(() =>
+        for (var left = _markerTries; ; left--)
         {
-            try
+            // No es mirar: se asegura en el aparato, y uno lento tarda. Sin marca no se le reconocería.
+            var (answered, written) = await kit.TryAsync(() => TryWriteMarker(write), patience).ConfigureAwait(false);
+            if (written || !answered || left == 1)
             {
-                devices.At(write.Root).Marker.Write(write.Root, write.Session, write.Note);
-                return true;
+                kit.Inbox.Post(new MarkerWritten(write, answered && written));
+                return;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }, patience).ConfigureAwait(false);   // no es mirar: se asegura en el aparato, y uno lento tarda. Sin marca no se le reconocería
-        kit.Inbox.Post(new MarkerWritten(write, answered && written));
+
+            await Task.Delay(_markerWait, kit.Time).ConfigureAwait(false);
+        }
+    }
+
+    private bool TryWriteMarker(WriteMarker write)
+    {
+        try
+        {
+            devices.At(write.Root).Marker.Write(write.Root, write.Session, write.Note);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }
