@@ -1,5 +1,5 @@
-# En cada subida y cada PR a main: los tests del engine en Windows y que la app de ejemplo (Xpress Engine Demo) compile.
-# Sus instaladores no se hacen aquí: quien la quiera, la compila.
+# En cada subida y cada PR a main: compila el motor y pasa sus tests en Windows.
+# Los binarios del motor los hace release.yml, al subir una etiqueta v*. La app de ejemplo no se hace en GitHub.
 name: Build
 
 on:
@@ -81,21 +81,3 @@ jobs:
         env:
           XPRESS_REAL_DISCONNECT: "1"
         run: dotnet test tests/Xpress.Engine.Copy.Tests --filter "FullyQualifiedName~RealDisconnect" --blame-crash --blame-hang --blame-hang-timeout 5m
-
-  # La app de ejemplo sigue al día con la API: TypeScript y Vite.
-  app-check:
-    name: App · comprobar tipos
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: samples/Xpress.Engine.Desktop/app
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 'lts/*'
-          cache: npm
-          cache-dependency-path: samples/Xpress.Engine.Desktop/app/package-lock.json
-      - run: npm ci
-      - run: npm run build
