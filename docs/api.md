@@ -53,6 +53,8 @@ Las de abajo van sin su prefijo: `POST /copies` es `POST /v1/copy/copies`.
 
 Si el canal se corta, al volver se manda una foto nueva: la pantalla queda bien sin recuperar nada.
 
+En la foto, `moving` son los orígenes que unas copias se están llevando: se quitarán cuando sus destinos los tengan. Lo que se mueve pegando va en `operations`.
+
 ### Copiar
 
 | Ruta | Qué hace |

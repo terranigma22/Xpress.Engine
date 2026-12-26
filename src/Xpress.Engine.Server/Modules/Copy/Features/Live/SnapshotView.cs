@@ -9,11 +9,12 @@ namespace Xpress.Engine.Server.Modules.Copy.Features.Live;
 /// <param name="IsPaused">La pausa general.</param>
 /// <param name="Devices">Los conectados, sean destinos o no.</param>
 /// <param name="Operations">Lo que se hace por detrás o espera su turno. Cómo acabó una se pregunta por su id.</param>
+/// <param name="Moving">Los orígenes que unas copias se llevan a sus destinos. Lo que se mueve pegando está en <paramref name="Operations"/>.</param>
 /// <param name="RamInUse">Lo leído que espera a escribirse, en bytes.</param>
 /// <param name="RamCapacity">El techo de esa memoria.</param>
 /// <param name="Faults">Fallos del propio motor desde que arrancó: no los de los ficheros.</param>
 internal sealed record SnapshotView(bool IsPaused, IReadOnlyList<DeviceView> Devices, IReadOnlyList<TargetView> Targets, IReadOnlyList<SnapshotView.Reader> Readers,
-    IReadOnlyList<OperationView> Operations, long RamInUse, long RamCapacity, SnapshotView.MachineRam Machine, int Faults)
+    IReadOnlyList<OperationView> Operations, IReadOnlyList<string> Moving, long RamInUse, long RamCapacity, SnapshotView.MachineRam Machine, int Faults)
 {
     /// <summary>La RAM del equipo, en bytes. Va a saltos: cambia sin parar y el canal solo avisa si algo cambia.</summary>
     /// <param name="Free">Libre; no viene si no se sabe.</param>

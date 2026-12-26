@@ -11445,6 +11445,7 @@
           "targets",
           "readers",
           "operations",
+          "moving",
           "ramInUse",
           "ramCapacity",
           "machine",
@@ -11477,6 +11478,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperationView"
+            }
+          },
+          "moving": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "ramInUse": {

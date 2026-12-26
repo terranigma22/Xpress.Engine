@@ -28,6 +28,7 @@ internal sealed class AddPaths : IEndpoint
         }
 
         await copy.Data.AddAsync(request.Paths);
+        running.Added(id, request.Paths);
         return Result.Done;
     }
 }

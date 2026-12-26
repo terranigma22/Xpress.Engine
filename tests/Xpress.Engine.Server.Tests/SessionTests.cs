@@ -55,6 +55,45 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public async Task The_snapshot_tells_what_is_leaving_also_after_opening_again()
+    {
+        async Task<string[]> MovingAsync(TestServer server) => [.. (await server.GetAsync("copy/snapshot")).Body!["moving"]!.AsArray().Select(p => (string)p!)];
+        var folder = Path.GetDirectoryName(_src.File("Series/a.bin", 10))!;
+        var single = _src.File("b.bin", 20);
+        await using (var before = await OpenAsync())
+        {
+            var target = await before.AddTargetAsync(_dst.Path);
+            await before.PostAsync($"copy/targets/{target}/pause");
+            Assert.Empty(await MovingAsync(before));
+            await before.PostAsync("copy/copies", new { paths = new[] { _src.File("copied.bin", 5) }, targets = new[] { target } });
+            var id = (long)(await before.PostAsync("copy/copies", new { paths = new[] { folder }, targets = new[] { target }, move = "delete" })).Body!["id"]!;
+            await before.PostAsync($"copy/copies/{id}/paths", new { paths = new[] { single } });
+            Assert.Equal([folder, single], await MovingAsync(before));
+            while ((await before.GetAsync($"copy/targets/{target}/work")).Body!.AsArray().Count < 3)
+            {
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            }
+
+            await before.StopAsync();
+        }
+
+        await using var server = await OpenAsync();
+        Assert.Empty(await MovingAsync(server));
+        await server.PostAsync("copy/pause");
+        var copies = (await server.PostAsync("copy/unfinished/continue")).Body!["copies"]!.AsArray();
+        Assert.Equal([folder, single], (await MovingAsync(server)).OrderBy(p => p == single));
+
+        await server.PostAsync("copy/resume");
+        foreach (var copy in copies)
+        {
+            await server.FinishedAsync((long)copy!);
+        }
+
+        Assert.Empty(await MovingAsync(server));
+        Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
     public async Task It_goes_on_by_itself_when_the_device_comes_back()
     {
         await LeaveUnfinishedAsync(copyFirst: true);

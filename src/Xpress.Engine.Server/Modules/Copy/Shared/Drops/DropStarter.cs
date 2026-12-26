@@ -24,7 +24,7 @@ internal sealed class DropStarter(CopyEngine engine, TargetFinder targets, DropR
         }
 
         var copy = engine.Copy(request.Paths, to.Data, await rules.OptionsAsync(request));
-        running.Add(copy, moves: request.Move is not null);
+        running.Add(copy, moving: request.Move is null ? null : request.Paths);
         await recent.NoteAsync(request);
         return new CopyStarted(copy.Id.Value);
     }

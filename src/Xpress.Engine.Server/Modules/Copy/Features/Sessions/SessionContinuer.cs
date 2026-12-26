@@ -46,7 +46,8 @@ internal sealed class SessionContinuer(CopyEngine engine, SavedSessions sessions
                 return session.Error;
             }
 
-            string[] moving = [.. session.Data.Moves.Select(m => m.Source), .. session.Data.Drops.Where(d => d.Options.Move is not null).SelectMany(d => d.Paths)];
+            // Lo que salió de una carpeta tirada cuenta por ella: también se va.
+            string[] moving = [.. session.Data.Moves.Select(m => m.Drop ?? m.Source).Concat(session.Data.Drops.Where(d => d.Options.Move is not null).SelectMany(d => d.Paths)).Distinct()];
             if (moving.Length > 0 && devices.RefusesMove(moving) is { } refused)
             {
                 return refused;
@@ -55,7 +56,7 @@ internal sealed class SessionContinuer(CopyEngine engine, SavedSessions sessions
             var copies = await engine.RestoreAsync(session.Data);
             foreach (var copy in copies)
             {
-                running.Add(copy, moves: moving.Length > 0);
+                running.Add(copy, moving);
             }
 
             done();
